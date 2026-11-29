@@ -1654,28 +1654,6 @@
       }
     },
     {
-      "id": "23dc9383f219bc514b0d15d0",
-      "exampleId": "Cuemon.Data.TokenBuilder#1",
-      "uid": "Cuemon.Data.TokenBuilder",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Core@11.0.0",
-          "Cuemon.Data@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing Cuemon.Data;\n\n// Build a token string with 4 fields, comma-delimited, double-quote qualified\nvar builder = new TokenBuilder(',', '\"', 4);\n\nbuilder.Append(\"Alice\");\nbuilder.Append(\",30,\");\nbuilder.Append(\"New York\");\n\nConsole.WriteLine($\"Is valid: {builder.IsValid}\");  // True\nConsole.WriteLine($\"Current:  '{builder}'\");\n\n// Append the last field to complete the token row\nbuilder.Append(\"Engineer\");\nConsole.WriteLine($\"Is valid: {builder.IsValid}\");  // true\nConsole.WriteLine($\"Complete: '{builder}'\");\n\n// TokenBuilder is used internally by DsvDataReader for multi-line quoted fields\n// It accumulates input until the expected number of tokens is reached\nvar csvBuilder = new TokenBuilder(';', '\\\"', 3);\ncsvBuilder.Append(\"Product A\");\ncsvBuilder.Append(\"Description with ; semicolon\");\ncsvBuilder.Append(\"$49.99\");\n\nConsole.WriteLine($\"CSV line: '{csvBuilder}'\");\nConsole.WriteLine($\"Tokens:   {csvBuilder.Tokens}\");"
-      }
-    },
-    {
       "id": "23f5f166aca856278ab12087",
       "exampleId": "Cuemon.Extensions.Text.Json.Converters.DateTimeConverter#1",
       "uid": "Cuemon.Extensions.Text.Json.Converters.DateTimeConverter",
@@ -3401,6 +3379,35 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing Cuemon.Globalization;\n\nvar regionKind = StatisticalRegionKind.CountryOrTerritory;\n\nswitch (regionKind)\n{\n    case StatisticalRegionKind.World:\n        Console.WriteLine(\"The entire world (code 001).\");\n        break;\n    case StatisticalRegionKind.Region:\n        Console.WriteLine(\"A major geographic region or continent.\");\n        break;\n    case StatisticalRegionKind.Subregion:\n        Console.WriteLine(\"A subdivision of a region (e.g., Western Europe).\");\n        break;\n    case StatisticalRegionKind.IntermediateRegion:\n        Console.WriteLine(\"An intermediate grouping of subregions.\");\n        break;\n    case StatisticalRegionKind.CountryOrTerritory:\n        Console.WriteLine(\"An individual country or territory (leaf node).\");\n        break;\n\n}"
+      }
+    },
+    {
+      "id": "4de759749372ee9adf34968e",
+      "exampleId": "Cuemon.AspNetCore.Mvc.Filters.Diagnostics.ServerTimingFilter#1",
+      "uid": "Cuemon.AspNetCore.Mvc.Filters.Diagnostics.ServerTimingFilter",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.AspNetCore@11.0.0",
+          "Cuemon.Extensions.AspNetCore@11.0.0",
+          "Cuemon.Extensions.AspNetCore.Mvc@11.0.0",
+          "Microsoft.Extensions.DependencyInjection@11.0.0",
+          "Microsoft.Extensions.Hosting@11.0.0"
+        ],
+        "sdk": "Microsoft.NET.Sdk.Web",
+        "frameworkReferences": [
+          "Microsoft.AspNetCore.App"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing System.Net.Http;\nusing System.Threading.Tasks;\nusing Cuemon.AspNetCore.Diagnostics;\nusing Cuemon.Extensions.AspNetCore.Diagnostics;\nusing Cuemon.Extensions.AspNetCore.Mvc.Filters;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.AspNetCore.Mvc;\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Extensions.Hosting;\nusing MyApp.Examples;\n\nvar builder = WebApplication.CreateBuilder(new WebApplicationOptions\n{\n    EnvironmentName = Environments.Development\n});\nbuilder.Services.AddServerTiming(options =>\n{\n    options.UseTimeMeasureProfiler = true;\n});\nbuilder.Services.AddControllers(options =>\n{\n    options.Filters.AddServerTiming();\n});\n\nawait using var app = builder.Build();\napp.Urls.Add(\"http://127.0.0.1:0\");\napp.MapControllers();\n\nawait app.StartAsync();\ntry\n{\n    using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };\n    using var response = await client.GetAsync(\"/orders\");\n    response.EnsureSuccessStatusCode();\n    Console.WriteLine($\"Status: {(int)response.StatusCode} {response.StatusCode}\");\n    Console.WriteLine($\"{ServerTiming.HeaderName}: {string.Join(\", \", response.Headers.GetValues(ServerTiming.HeaderName))}\");\n    Console.WriteLine($\"Body: {await response.Content.ReadAsStringAsync()}\");\n}\nfinally\n{\n    await app.StopAsync();\n}\n\nnamespace MyApp.Examples\n{\n    [ApiController]\n    [Route(\"orders\")]\n    public sealed class OrdersController : ControllerBase\n    {\n        [HttpGet]\n        public async Task<IActionResult> GetOrdersAsync()\n        {\n            await Task.Delay(25);\n            return Ok(\"Orders processed\");\n        }\n    }\n}"
       }
     },
     {
@@ -5838,6 +5845,28 @@
           "Cuemon.Extensions.Xml@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.IO;\nusing System.Xml;\nusing Cuemon.Extensions.Xml;\nusing MyApp.Examples;\n\nnew XmlCopyOptionsExample().CopyXmlWithCustomSettings();\n\nnamespace MyApp.Examples\n{\n    public class XmlCopyOptionsExample\n    {\n        public void CopyXmlWithCustomSettings()\n        {\n            // Configure writer settings for indentation and encoding\n            var copyOptions = new XmlCopyOptions\n            {\n                WriterSettings = settings =>\n                {\n                    settings.Indent = true;\n                    settings.IndentChars = \"  \";\n                    settings.OmitXmlDeclaration = false;\n                    settings.NewLineOnAttributes = false;\n                }\n            };\n\n            // Use the options to configure an XmlWriter during a copy operation\n            string input = @\"<root><item id=\"\"1\"\">text</item></root>\";\n\n            using (var reader = XmlReader.Create(new StringReader(input)))\n            using (var writer = XmlWriter.Create(Console.Out, ConfigureWriter(copyOptions)))\n            {\n                writer.WriteNode(reader, false);\n            }\n            // Output:\n            // <?xml version=\"1.0\" encoding=\"...\"?>\n            // <root>\n            //   <item id=\"1\">text</item>\n            // </root>\n        }\n\n        private static XmlWriterSettings ConfigureWriter(XmlCopyOptions options)\n        {\n            var settings = new XmlWriterSettings();\n            options.WriterSettings?.Invoke(settings);\n            return settings;\n        }\n\n        public void UseDefaults()\n        {\n            // Default options have null WriterSettings (no custom configuration)\n            var options = new XmlCopyOptions();\n            Console.WriteLine($\"WriterSettings: {(options.WriterSettings == null ? \"null (no customization)\" : \"configured\")}\");\n        }\n    }\n}"
+      }
+    },
+    {
+      "id": "7eb779a5d9adf7e858678029",
+      "exampleId": "Cuemon.Data.TokenBuilder#1",
+      "uid": "Cuemon.Data.TokenBuilder",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.0.0",
+          "Cuemon.Data@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing Cuemon.Data;\n\n// Accumulate a 4-token comma-delimited record where a double-quoted field spans two chunks\nvar builder = new TokenBuilder(',', '\"', 4);\n\nbuilder.Append(\"Alice,30,\\\"New York,\");\nConsole.WriteLine($\"Is valid: {builder.IsValid}\");  // False\nConsole.WriteLine($\"Current:  '{builder}'\");\n\n// Append the remaining chunk to close the quoted field and complete the token row\nbuilder.Append(\" NY\\\",Engineer\");\nConsole.WriteLine($\"Is valid: {builder.IsValid}\");  // True\nConsole.WriteLine($\"Complete: '{builder}'\");\n\n// TokenBuilder is used internally by DsvDataReader for multi-line quoted fields\n// Delimiters inside a qualified token do not count toward the target token count\nvar csvBuilder = new TokenBuilder(';', '\"', 3);\ncsvBuilder.Append(\"Product A;\\\"Description with ;\");\ncsvBuilder.Append(\" semicolon\\\";$49.99\");\n\nConsole.WriteLine($\"CSV line: '{csvBuilder}'\");\nConsole.WriteLine($\"Valid:    {csvBuilder.IsValid}\");\nConsole.WriteLine($\"Tokens:   {csvBuilder.Tokens}\");"
       }
     },
     {
@@ -11973,30 +12002,6 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing Cuemon.AspNetCore.Authentication.Digest;\n\nvar builder = new DigestAuthorizationHeaderBuilder(DigestCryptoAlgorithm.Sha512Slash256);\n\nConsole.WriteLine(builder.DigestAlgorithm);"
-      }
-    },
-    {
-      "id": "f9f877b1d59859b205bfb04c",
-      "exampleId": "Cuemon.AspNetCore.Mvc.Filters.Diagnostics.ServerTimingFilter#1",
-      "uid": "Cuemon.AspNetCore.Mvc.Filters.Diagnostics.ServerTimingFilter",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.AspNetCore@11.0.0",
-          "Cuemon.AspNetCore.Mvc@11.0.0",
-          "Microsoft.Data.Sqlite@11.0.0",
-          "Microsoft.Extensions.Hosting@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Reflection;\nusing System.Threading.Tasks;\nusing Cuemon.AspNetCore.Diagnostics;\nusing Cuemon.AspNetCore.Mvc.Filters.Diagnostics;\nusing Microsoft.AspNetCore.Http;\nusing Microsoft.AspNetCore.Mvc;\nusing Microsoft.AspNetCore.Mvc.Controllers;\nusing Microsoft.AspNetCore.Mvc.Filters;\nusing Microsoft.AspNetCore.Routing;\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Extensions.FileProviders;\nusing Microsoft.Extensions.Hosting;\nusing Microsoft.Extensions.Logging;\nusing Microsoft.Extensions.Options;\nusing MyApp.Examples;\n\nawait ServerTimingFilterExample.DemonstrateAsync();\n\nnamespace MyApp.Examples\n{\n    public static class ServerTimingFilterExample\n    {\n        public static async Task DemonstrateAsync()\n        {\n            var services = new ServiceCollection();\n            services.AddSingleton<IServerTiming, ServerTiming>();\n            using var provider = services.BuildServiceProvider();\n\n            var options = Options.Create(new ServerTimingOptions\n            {\n                UseTimeMeasureProfiler = true,\n                SuppressHeaderPredicate = _ => false\n            });\n\n            using var loggerFactory = LoggerFactory.Create(_ => { });\n            var filter = new ServerTimingFilter(\n                options,\n                new SampleHostEnvironment(),\n                loggerFactory.CreateLogger<ServerTimingFilter>());\n\n            var httpContext = new DefaultHttpContext { RequestServices = provider };\n            httpContext.Request.Scheme = \"https\";\n            httpContext.Request.Host = new HostString(\"api.example.com\");\n            httpContext.Request.Path = \"/orders\";\n\n            var actionDescriptor = new ControllerActionDescriptor\n            {\n                ControllerTypeInfo = typeof(ServerTimingFilterExample).GetTypeInfo(),\n                MethodInfo = typeof(ServerTimingFilterExample).GetMethod(nameof(SampleAction))!\n            };\n            var actionContext = new ActionContext(httpContext, new RouteData(), actionDescriptor);\n            var filters = new List<IFilterMetadata> { filter };\n\n            var executingContext = new ActionExecutingContext(actionContext, filters, new Dictionary<string, object?>(), controller: new object());\n            filter.OnActionExecuting(executingContext);\n            await Task.Delay(25);\n            var executedContext = new ActionExecutedContext(actionContext, filters, executingContext.Controller);\n            filter.OnActionExecuted(executedContext);\n\n            Console.WriteLine($\"{ServerTiming.HeaderName}: {httpContext.Response.Headers[ServerTiming.HeaderName]}\");\n        }\n\n        public static void SampleAction()\n        {\n        }\n\n        private sealed class SampleHostEnvironment : IHostEnvironment\n        {\n            public string EnvironmentName { get; set; } = Environments.Development;\n\n            public string ApplicationName { get; set; } = nameof(ServerTimingFilterExample);\n\n            public string ContentRootPath { get; set; } = AppContext.BaseDirectory;\n\n            public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();\n        }\n    }\n}"
       }
     },
     {

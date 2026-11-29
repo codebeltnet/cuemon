@@ -2318,7 +2318,7 @@
     },
     {
       "uid": "Cuemon.Data.TokenBuilder",
-      "sourceSha256": "3A6B5E9E9C73C5F3D882F197C416BB2EE0540F33EB271D91F87A38A9A97B8043",
+      "sourceSha256": "50E687C0F02896153CEFC391D8A8D54A1F4E2D8190066D12771E80F2E1CA74F6",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -3262,17 +3262,22 @@
       "uid": "Cuemon.AspNetCore.Mvc.Filters.Diagnostics.ServerTimingFilter",
       "exampleId": "Cuemon.AspNetCore.Mvc.Filters.Diagnostics.ServerTimingFilter#1",
       "fenceOrdinal": 1,
-      "sourceSha256": "79016C70B3CA2919E55F39E98422B9370CA42FD39ED7DCEE330D4D96EE98A34B",
-      "whitespaceSha256": "2378721556A6F3B51A126D748D790F9E62B4608EC07DA893693BE84DAF5C3955",
+      "sourceSha256": "B606B81375E6F3880FF90D2FC596A9F640FF616A1D526D5E43236C8983753EF9",
+      "whitespaceSha256": "B606B81375E6F3880FF90D2FC596A9F640FF616A1D526D5E43236C8983753EF9",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
         "framework": "net10.0",
         "dependsOn": [
           "Cuemon.AspNetCore@11.0.0",
-          "Cuemon.AspNetCore.Mvc@11.0.0",
-          "Microsoft.Data.Sqlite@11.0.0",
+          "Cuemon.Extensions.AspNetCore@11.0.0",
+          "Cuemon.Extensions.AspNetCore.Mvc@11.0.0",
+          "Microsoft.Extensions.DependencyInjection@11.0.0",
           "Microsoft.Extensions.Hosting@11.0.0"
+        ],
+        "sdk": "Microsoft.NET.Sdk.Web",
+        "frameworkReferences": [
+          "Microsoft.AspNetCore.App"
         ]
       }
     },

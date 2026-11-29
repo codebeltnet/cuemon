@@ -20,7 +20,7 @@ This major release adds .NET 11 targets, removes .NET 9-specific targets, and ch
 - Central transitive pins for `System.Security.Cryptography.Pkcs` use 10.0.15 for .NET 10 and 11.0.0 for .NET 11,
 - A .NET 11 test workflow accepts preview SDKs and uses absolute project paths as a workaround for an SDK test-runner issue,
 - `Resolve-PackageReleaseNotesConflicts.ps1` resolves package release-note conflict markers and stages the resolved files when run,
-- DocFX run-actions build, validation, and site-verification scripts (`BuildRunActions.ps1`, `TestRunActions.ps1`, `verify-docfx-site.sh`), manifest, settings, and client-side template integration for generating and verifying native, host-sample, and Docker run scripts across API example pages.
+- DocFX run-actions build, validation, and site-verification scripts (`BuildRunActions.ps1`, `TestRunActions.ps1`, `verify-docfx-site.sh`), manifest, settings, and client-side template integration for generating and verifying native and Docker run scripts, including host-sample probes, across API example pages.
 
 ### Changed
 

@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-The following example requires `Cuemon.AspNetCore.Mvc` and sets up a `ServiceCollection` with `ApiKeySentinelOptions` (configuring `"secret-key"` in `AllowedKeys`) and `ApiKeySentinelFilter`. It resolves the filter from <xref cref="Cuemon.AspNetCore.Mvc.Filters.Headers.ApiKeySentinelAttribute"/> via `CreateInstance` and invokes `OnAuthorizationAsync` on two `AuthorizationFilterContext` instances. As the outcome, the request without `X-Api-Key` receives a `ContentResult` rejection, while the request with a valid key is authorized (`Result` remains `null`).
+The following example requires `Cuemon.AspNetCore.Mvc` and sets up a `ServiceCollection` with `ApiKeySentinelOptions` (configuring `"secret-key"` in `AllowedKeys`) and `ApiKeySentinelFilter`. It resolves the filter from <xref cref="Cuemon.AspNetCore.Mvc.Filters.Headers.ApiKeySentinelAttribute"/> via `CreateInstance` and invokes `OnAuthorizationAsync` on two `AuthorizationFilterContext` instances. As the outcome, the request without `X-Api-Key` receives a `ForbiddenObjectResult` rejection, while the request with a valid key is authorized (`Result` remains `null`).
 
 ```csharp
 // Program.cs
@@ -53,18 +53,9 @@ namespace MyApp.Examples
             Console.WriteLine($"With valid API key authorized: {authContext.Result is null}");
         }
     }
-
-    [ApiController]
-    [Route("orders")]
-    [ApiKeySentinel]
-    public sealed class OrdersController : ControllerBase
-    {
-        [HttpGet]
-        public IActionResult GetOrders() => Ok();
-    }
 }
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="e2f263f4fa09ece34203902d"><a href="~/run-actions/e2f263f4fa09ece34203902d/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/e2f263f4fa09ece34203902d/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="f2f32822e836cb58fe7b26f1"><a href="~/run-actions/f2f32822e836cb58fe7b26f1/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/f2f32822e836cb58fe7b26f1/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

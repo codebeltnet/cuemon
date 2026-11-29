@@ -12,22 +12,23 @@ using System;
 using System.Linq;
 using Cuemon;
 
-        var now = DateTime.Now.TimeOfDay;
+var now = DateTime.Now.TimeOfDay;
 
-        var current = DayPart.All.FirstOrDefault(dp =>
-            now >= dp.Range.Start && now < dp.Range.End);
+var current = DayPart.All.FirstOrDefault(dp =>
+    dp.Range.Start <= dp.Range.End
+        ? now >= dp.Range.Start && now < dp.Range.End
+        : now >= dp.Range.Start || now < dp.Range.End);
 
-        Console.WriteLine($"Current time: {now:hh\\:mm}");
-        Console.WriteLine($"Day part: {current?.Name ?? "Unknown"}");
+Console.WriteLine($"Current time: {now:hh\\:mm}");
+Console.WriteLine($"Day part: {current?.Name ?? "Unknown"}");
 
-        Console.WriteLine("All day parts:");
-        foreach (var part in DayPart.All)
-        {
-            Console.WriteLine($"  {part}");
-
+Console.WriteLine("All day parts:");
+foreach (var part in DayPart.All)
+{
+    Console.WriteLine($"  {part}");
 }
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="0f19ce721851c5e0891be345"><a href="~/run-actions/0f19ce721851c5e0891be345/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/0f19ce721851c5e0891be345/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="557fb3085f86c93fc836f33d"><a href="~/run-actions/557fb3085f86c93fc836f33d/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/557fb3085f86c93fc836f33d/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

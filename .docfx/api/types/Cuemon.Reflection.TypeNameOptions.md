@@ -12,19 +12,12 @@ using System;
 using Cuemon;
 using Cuemon.Reflection;
 
-// Direct instantiation of TypeNameOptions
-var options = new TypeNameOptions
-{
-    FullName = true,
-    ExcludeGenericArguments = false
-};
-
 Type type = typeof(Console);
 
-string friendlyName = Decorator.Enclose(type).ToFriendlyName(o =>
+string friendlyName = Decorator.Enclose(type).ToFriendlyName((TypeNameOptions options) =>
 {
-    o.FullName = true;
-    o.ExcludeGenericArguments = false;
+    options.FullName = true;
+    options.ExcludeGenericArguments = false;
 });
 // friendlyName == "System.Console"
 Console.WriteLine(friendlyName);
@@ -38,5 +31,5 @@ Console.WriteLine(friendlyName);
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="72d7ace2963ab100fc7c4da1"><a href="~/run-actions/72d7ace2963ab100fc7c4da1/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/72d7ace2963ab100fc7c4da1/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="26f021acedbc66b1f9a3cabc"><a href="~/run-actions/26f021acedbc66b1f9a3cabc/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/26f021acedbc66b1f9a3cabc/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

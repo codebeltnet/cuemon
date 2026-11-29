@@ -4,24 +4,33 @@ example:
 - *content
 ---
 
-The following example demonstrates how to create `AppImageTagHelper` with application-scoped options.
+`AppImageTagHelper` renders an HTML `<img>` element whose `src` is resolved from application-scoped `AppTagHelperOptions`. This example configures `AppTagHelperOptions` with `ProtocolUriScheme.Relative` and `BaseUrl = "static.cuemon.net"`, constructs an `AppImageTagHelper` with `Src = "images/logo.svg"` and `Alt = "Codebelt logo"`, and invokes `ProcessAsync` with a `TagHelperContext` and `TagHelperOutput` to write and print the rendered `<img>` tag.
 
 ```csharp
 // Program.cs
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Encodings.Web;
+using System.Threading.Tasks;
 using Cuemon.AspNetCore.Razor.TagHelpers;
+using Microsoft.AspNetCore.Razor.TagHelpers;
 using Microsoft.Extensions.Options;
 using MyApp.Examples;
 
-AppImageTagHelperExample.Demonstrate();
+await AppImageTagHelperExample.DemonstrateAsync();
 
 namespace MyApp.Examples
 {
     public static class AppImageTagHelperExample
     {
-        public static void Demonstrate()
+        public static async Task DemonstrateAsync()
         {
-            var options = Options.Create(CreateOptions());
+            var options = Options.Create(new AppTagHelperOptions
+            {
+                Scheme = ProtocolUriScheme.Relative,
+                BaseUrl = "static.cuemon.net"
+            });
 
             var tagHelper = new AppImageTagHelper(options)
             {
@@ -29,23 +38,19 @@ namespace MyApp.Examples
                 Alt = "Codebelt logo"
             };
 
-            Console.WriteLine(FormatAssetUrl(tagHelper.Options, tagHelper.Src));
-        }
+            var context = new TagHelperContext("app-img", new TagHelperAttributeList(), new Dictionary<object, object>(), Guid.NewGuid().ToString("N"));
+            var output = new TagHelperOutput("app-img", new TagHelperAttributeList(), (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
 
-        private static AppTagHelperOptions CreateOptions() => new()
-        {
-            Scheme = ProtocolUriScheme.Relative,
-            BaseUrl = "static.cuemon.net"
-        };
+            await tagHelper.ProcessAsync(context, output);
 
-        private static string FormatAssetUrl(AppTagHelperOptions options, string asset)
-        {
-            return options.GetFormattedBaseUrl() + asset;
+            using var writer = new StringWriter();
+            output.WriteTo(writer, HtmlEncoder.Default);
+            Console.WriteLine(writer.ToString());
         }
     }
 }
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="6a2510c253e8a562ea66e53c"><a href="~/run-actions/6a2510c253e8a562ea66e53c/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/6a2510c253e8a562ea66e53c/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="0e3da63b6d003087d3725546"><a href="~/run-actions/0e3da63b6d003087d3725546/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/0e3da63b6d003087d3725546/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

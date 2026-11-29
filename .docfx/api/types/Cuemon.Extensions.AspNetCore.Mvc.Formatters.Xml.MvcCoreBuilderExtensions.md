@@ -23,15 +23,12 @@ services.AddLogging();
 services.AddFaultDescriptorOptions();
 var builder = services.AddMvcCore();
 
-builder.AddXmlFormatters(options =>
-{
-    options.SynchronizeWithXmlConvert = true;
-});
-
 builder.AddXmlFormattersOptions(options =>
 {
     options.SynchronizeWithXmlConvert = true;
 });
+
+builder.AddXmlFormatters();
 
 using var provider = services.BuildServiceProvider();
 var mvcOptions = provider.GetRequiredService<IOptions<MvcOptions>>().Value;
@@ -45,5 +42,5 @@ Console.WriteLine($"Exception formatter resolved: {exceptionFormatter is not nul
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="238fee7ee663007eac1449cf"><a href="~/run-actions/238fee7ee663007eac1449cf/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/238fee7ee663007eac1449cf/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="688a0a5316e07517b73fb32a"><a href="~/run-actions/688a0a5316e07517b73fb32a/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/688a0a5316e07517b73fb32a/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

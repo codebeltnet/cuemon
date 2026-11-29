@@ -46,7 +46,7 @@ bool isHex = value.IsHex(); // false
 bool isNumeric = value.IsNumeric(); // false
 bool isBase64 = value.IsBase64(); // false
 
-// Substring operations
+// Substring and suffixing operations
 var before = value.SubstringBefore(","); // " Hello"
 var after = value.SuffixWithForwardingSlash(); // " Hello, World! /"
 var prefixed = value.PrefixWith(">>"); // ">> Hello, World! "
@@ -69,7 +69,7 @@ bool starts = value.StartsWith(" Hello"); // true
 
 // Chunk
 IEnumerable<string> chunks = chunkSource.Chunk(3); // ["abc", "def", "gh"]
-var chunksDefault = chunkSource.Chunk(); // ["abc", "def", "gh"]
+var chunksDefault = chunkSource.Chunk(); // ["abcdefgh"] (default length is 1024)
 
 // Encoding conversions
 byte[] bytes = plainText.ToByteArray(o => o.Encoding = Encoding.UTF8);
@@ -78,7 +78,7 @@ string fromHex = hex.FromHexadecimal();
 
 // Base64
 byte[] base64Bytes = encodedText.FromBase64();
-var urlB64 = encodedText.FromUrlEncodedBase64(); // "Hello"
+byte[] urlB64 = encodedText.FromUrlEncodedBase64(); // [72, 101, 108, 108, 111]
 
 // Enum parsing
 var day = dayName.ToEnum<DayOfWeek>(); // DayOfWeek.Monday
@@ -88,30 +88,39 @@ var ts = timeSource.ToTimeSpan(TimeUnit.Minutes); // 00:42:00
 
 // Delimited string splitting
 string csv = "apple,\"orange, citrus\",banana";
-string[] parts = csv.SplitDelimited(); // ["apple", "orange, citrus", "banana"]
+string[] parts = csv.SplitDelimited(); // ["apple", "\"orange, citrus\"", "banana"]
 
 // Validate a sequence of strings against a target type
 bool isIntegerSequence = sequence.IsSequenceOf<int>(); // true
 
 // Additional string utilities
 int charCount = counted.Count('l'); // 2
-string diff = counted.Difference("world"); // "world"
+string diff = counted.Difference("world"); // "wrd"
 var biDigits = binarySource.FromBinaryDigits(); // new byte[] { 13 }
 bool emptyCheck = emptySource.IsNullOrEmpty(); // true
 bool emptySequenceCheck = sequence.IsNullOrEmpty(); // false
 var whitespaceSource = "   ";
 bool whiteSpaceCheck = whitespaceSource.IsNullOrWhiteSpace(); // true
-string jsEsc = quoted.JsEscape(); // "hello\\u0027s"
-string jsUnesc = quoted.JsUnescape(); // "hello's"
+string jsEsc = quoted.JsEscape(); // "hello%27s"
+string jsUnesc = jsEsc.JsUnescape(); // "hello's"
 string suffixed = counted.SuffixWith(" world"); // "hello world"
 Guid asGuid = guidSource.ToGuid();
 Uri asUri = uriSource.ToUri();
 Console.WriteLine(trimmed);
+Console.WriteLine($"{lower} | {upper} | {title}");
+Console.WriteLine($"Checks: email={isEmail}, guid={isGuid}, hex={isHex}, num={isNumeric}, b64={isBase64}");
+Console.WriteLine($"Parts: {before} | {after} | {prefixed} | {removed} | {replaced}");
+Console.WriteLine($"Contains/Equals: {hasHello},{hasAll},{hasChar},{equalsAny},{equalsAnyIgnoreCase},{starts}");
+Console.WriteLine($"Chunks: {string.Join(",", chunks)} | {string.Join(",", chunksDefault)}");
+Console.WriteLine($"Encoding: bytes={bytes.Length}, hex={hex}, fromHex={fromHex}, b64={base64Bytes.Length}, urlB64={urlB64.Length}");
+Console.WriteLine($"Parse/Split: ts={ts}, csv={string.Join("|", parts)}, count={charCount}, diff={diff}, bi={biDigits[0]}");
+Console.WriteLine($"Empty/WS: {emptyCheck},{emptySequenceCheck},{whiteSpaceCheck}, js={jsEsc}->{jsUnesc}");
 Console.WriteLine(suffixed);
+Console.WriteLine($"Guid={asGuid}, Uri={asUri}");
 Console.WriteLine($"{day.GetType().Name}.{day}");
 Console.WriteLine(isIntegerSequence);
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="07ff7426b5f18260ee9847ab"><a href="~/run-actions/07ff7426b5f18260ee9847ab/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/07ff7426b5f18260ee9847ab/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="576ecf2caa548bb6107eab8f"><a href="~/run-actions/576ecf2caa548bb6107eab8f/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/576ecf2caa548bb6107eab8f/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

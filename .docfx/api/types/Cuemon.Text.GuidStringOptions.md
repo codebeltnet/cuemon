@@ -12,24 +12,18 @@ using System;
 using Cuemon;
 using Cuemon.Text;
 
-// Direct instantiation of GuidStringOptions
-var options = new GuidStringOptions
-{
-    Formats = GuidFormats.D
-};
-
 var parser = ParserFactory.FromGuid();
 var guidString = "{3f2504e0-4f89-41d3-9a0c-0305e82c3301}";
 
-var result = parser.Parse(guidString, o =>
+var result = parser.Parse(guidString, (GuidStringOptions o) =>
 {
     o.Formats = GuidFormats.B;
 });
 
 Console.WriteLine(result);
-// outputs: 3f2504e0-4f89-41d3-9a0c-0305e82c3301
+Console.WriteLine($"Allowed with D only: {parser.TryParse(guidString, out _, (GuidStringOptions o) => o.Formats = GuidFormats.D)}");
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="d3ac33bea615aa19576fdd5d"><a href="~/run-actions/d3ac33bea615aa19576fdd5d/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/d3ac33bea615aa19576fdd5d/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="655b2a61f907f3a8df345227"><a href="~/run-actions/655b2a61f907f3a8df345227/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/655b2a61f907f3a8df345227/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

@@ -4,27 +4,26 @@ example:
 - *content
 ---
 
-The following example demonstrates how to use <see cref="Cuemon.Net.FieldValueSeparator"/> to specify the separator for query string key-value pairs.
+The following example demonstrates how to use <see cref="Cuemon.Net.FieldValueSeparator"/> with `NameValueCollection` to format query string key-value pairs using `&` or `;` separators.
 
 ```csharp
 // Program.cs
 using System;
+using System.Collections.Specialized;
+using Cuemon;
 using Cuemon.Net;
+using Cuemon.Net.Collections.Specialized;
 
-var separator = FieldValueSeparator.Ampersand;
-
-switch (separator)
+var query = new NameValueCollection
 {
-    case FieldValueSeparator.Ampersand:
-        Console.WriteLine("Using & separator for query string parameters (default).");
-        break;
-    case FieldValueSeparator.Semicolon:
-        Console.WriteLine("Using ; separator for query string parameters.");
-        break;
+    ["page"] = "1",
+    ["sort"] = "asc"
+};
 
-}
+Console.WriteLine(Decorator.Enclose(query).ToString(FieldValueSeparator.Ampersand, false));
+Console.WriteLine(Decorator.Enclose(query).ToString(FieldValueSeparator.Semicolon, false));
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="f04cce3d8591dbab7fecf590"><a href="~/run-actions/f04cce3d8591dbab7fecf590/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/f04cce3d8591dbab7fecf590/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="56aa06447b1332d53e3c8b4c"><a href="~/run-actions/56aa06447b1332d53e3c8b4c/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/56aa06447b1332d53e3c8b4c/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

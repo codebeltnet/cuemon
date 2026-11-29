@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-`FileDependency` defers `FileWatcher` creation until monitoring begins by accepting a `Lazy<FileWatcher>` factory. This example creates a temporary `settings.json` file, wraps a `FileWatcher` in a `Lazy<>` with a 500ms polling period, and passes it to `FileDependency` with `breakTieOnChanged: true`. Key steps include checking `lazyWatcher.IsValueCreated` before and after `StartAsync` to confirm deferred creation, subscribing to `DependencyChanged`, and inspecting `HasChanged` after signaling. Console output shows the watcher creation status, `BreakTieOnChanged` value, and the changed state.
+`FileDependency` defers `FileWatcher` creation until monitoring begins by accepting a `Lazy<FileWatcher>` factory. This example creates a temporary `settings.json` file, wraps a `FileWatcher` in a `Lazy<>` with a 50ms polling period, and passes it to `FileDependency` with `breakTieOnChanged: true`. Key steps include checking `lazyWatcher.IsValueCreated` before and after `StartAsync` to confirm deferred creation, subscribing to `DependencyChanged`, and inspecting `HasChanged` after signaling. Console output shows the watcher creation status, `BreakTieOnChanged` value, and the changed state.
 
 ```csharp
 // Program.cs
@@ -18,23 +18,33 @@ Directory.CreateDirectory(directory);
 string filePath = Path.Combine(directory, "settings.json");
 File.WriteAllText(filePath, "{ }");
 
+var changed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 var lazyWatcher = new Lazy<FileWatcher>(() => new FileWatcher(filePath, false, options =>
 {
-    options.Period = TimeSpan.FromMilliseconds(500);
+    options.DueTime = TimeSpan.FromMilliseconds(20);
+    options.Period = TimeSpan.FromMilliseconds(50);
 }));
 
 var dependency = new FileDependency(lazyWatcher, breakTieOnChanged: true);
-dependency.DependencyChanged += static (_, e) => Console.WriteLine(e.UtcLastModified.ToString("O"));
+dependency.DependencyChanged += (_, e) =>
+{
+    Console.WriteLine($"Changed at: {e.UtcLastModified:O}");
+    changed.TrySetResult(true);
+};
 
 Console.WriteLine(lazyWatcher.IsValueCreated);
 Console.WriteLine(dependency.BreakTieOnChanged);
 
 await dependency.StartAsync();
-
 Console.WriteLine(lazyWatcher.IsValueCreated);
+
+await Task.Delay(60);
+File.WriteAllText(filePath, "{ \"updated\": true }");
+await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
 Console.WriteLine(dependency.HasChanged);
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="5c2d665e0a7c6e7ced10395f"><a href="~/run-actions/5c2d665e0a7c6e7ced10395f/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/5c2d665e0a7c6e7ced10395f/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="c7b0f9852fae4abb5cdf8382"><a href="~/run-actions/c7b0f9852fae4abb5cdf8382/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/c7b0f9852fae4abb5cdf8382/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

@@ -31,7 +31,7 @@ namespace MyApp.DataAccess
                 options.Type = CommandType.StoredProcedure;
                 options.Timeout = TimeSpan.FromSeconds(120);
             });
-            Console.WriteLine($"{storedProcedure.Text} ({storedProcedure.Type})");
+            Console.WriteLine($"{storedProcedure.Text} ({storedProcedure.Type}, {storedProcedure.Timeout.TotalSeconds}s)");
 
             var parameterized = new DataStatement("UPDATE Inventory SET Quantity = Quantity - @qty WHERE ProductId = @id", options =>
             {
@@ -73,5 +73,5 @@ namespace MyApp.DataAccess
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="9d4e7595528c9d2aa17730fe"><a href="~/run-actions/9d4e7595528c9d2aa17730fe/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/9d4e7595528c9d2aa17730fe/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="534f8790ab9ee18a8cb03ccf"><a href="~/run-actions/534f8790ab9ee18a8cb03ccf/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/534f8790ab9ee18a8cb03ccf/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

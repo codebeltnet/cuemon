@@ -16,25 +16,20 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 var services = new ServiceCollection();
-services.AddServerTiming(options =>
+services.AddServerTimingOptions(options =>
 {
-    options.TimeMeasureCompletedThreshold = TimeSpan.FromMilliseconds(10);
+    options.TimeMeasureCompletedThreshold = TimeSpan.FromMilliseconds(50);
 });
-
-services.AddFaultDescriptorOptions(options =>
-{
-    options.SensitivityDetails = FaultSensitivityDetails.All;
-    options.RootHelpLink = new Uri("https://example.com/help");
-});
+services.AddServerTiming();
 
 services.AddExceptionDescriptorOptions(options =>
 {
     options.SensitivityDetails = FaultSensitivityDetails.None;
 });
-
-services.AddServerTimingOptions(options =>
+services.AddFaultDescriptorOptions(options =>
 {
-    options.TimeMeasureCompletedThreshold = TimeSpan.FromMilliseconds(50);
+    options.SensitivityDetails = FaultSensitivityDetails.All;
+    options.RootHelpLink = new Uri("https://example.com/help");
 });
 
 services.PostConfigureAllExceptionDescriptorOptions(options =>
@@ -44,14 +39,15 @@ services.PostConfigureAllExceptionDescriptorOptions(options =>
 
 using var provider = services.BuildServiceProvider();
 var serverTiming = provider.GetRequiredService<IOptions<ServerTimingOptions>>().Value;
+var serverTimingService = provider.GetRequiredService<IServerTiming>();
 var fault = provider.GetRequiredService<IOptions<FaultDescriptorOptions>>().Value;
 var exception = provider.GetRequiredService<IOptions<ExceptionDescriptorOptions>>().Value;
 
-Console.WriteLine(serverTiming.TimeMeasureCompletedThreshold.TotalMilliseconds);
-Console.WriteLine(fault.SensitivityDetails);
-Console.WriteLine(exception.SensitivityDetails);
+Console.WriteLine($"ServerTiming resolved: {serverTimingService is not null}, Threshold: {serverTiming.TimeMeasureCompletedThreshold.TotalMilliseconds}ms");
+Console.WriteLine($"Fault SensitivityDetails: {fault.SensitivityDetails}, RootHelpLink: {fault.RootHelpLink}");
+Console.WriteLine($"Exception SensitivityDetails: {exception.SensitivityDetails}");
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="20db73386a90b6c65197f9ac"><a href="~/run-actions/20db73386a90b6c65197f9ac/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/20db73386a90b6c65197f9ac/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="4932a6328ebb7e9a3319c254"><a href="~/run-actions/4932a6328ebb7e9a3319c254/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/4932a6328ebb7e9a3319c254/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

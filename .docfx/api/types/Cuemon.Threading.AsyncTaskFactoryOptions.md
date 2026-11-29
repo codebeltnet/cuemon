@@ -13,26 +13,19 @@ using System.Threading.Tasks;
 using Cuemon;
 using Cuemon.Threading;
 
-// Direct instantiation of AsyncTaskFactoryOptions
-var factoryOptions = new AsyncTaskFactoryOptions
-{
-    CreationOptions = TaskCreationOptions.None,
-    PartitionSize = 2
-};
-
 var rules = new ForLoopRuleset<int>(0, 10, 1);
 
 AdvancedParallelFactory.For(rules, i =>
 {
     Console.WriteLine($"Processing item {i}");
-}, o =>
+}, (AsyncTaskFactoryOptions options) =>
 {
-    o.CreationOptions = TaskCreationOptions.None;
-    o.Scheduler = TaskScheduler.Default;
-    o.PartitionSize = 2;
+    options.CreationOptions = TaskCreationOptions.None;
+    options.Scheduler = TaskScheduler.Default;
+    options.PartitionSize = 2;
 });
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="2971220cd0c6bfed6f7cd376"><a href="~/run-actions/2971220cd0c6bfed6f7cd376/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/2971220cd0c6bfed6f7cd376/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="eb12e78ae9ef81f8808f15ea"><a href="~/run-actions/eb12e78ae9ef81f8808f15ea/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/eb12e78ae9ef81f8808f15ea/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

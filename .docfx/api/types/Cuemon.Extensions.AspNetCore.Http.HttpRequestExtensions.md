@@ -36,11 +36,11 @@ var checksumBuilder = new ChecksumBuilder(() => HashFactory.CreateFnv128());
 checksumBuilder.CombineWith(Encoding.UTF8.GetBytes("content-data"));
 Console.WriteLine(request.IsClientSideResourceCached(checksumBuilder));
 
-request.Headers["If-Modified-Since"] = "Tue, 15 Jun 2024 10:00:00 GMT";
+request.Headers["If-Modified-Since"] = "Sat, 15 Jun 2024 10:00:00 GMT";
 var lastModified = new DateTime(2024, 6, 15, 9, 0, 0, DateTimeKind.Utc);
 Console.WriteLine(request.IsClientSideResourceCached(lastModified));
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="d5eba7c050506e62130e25e3"><a href="~/run-actions/d5eba7c050506e62130e25e3/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/d5eba7c050506e62130e25e3/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="224216ec1f23e112b3ed7b6a"><a href="~/run-actions/224216ec1f23e112b3ed7b6a/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/224216ec1f23e112b3ed7b6a/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

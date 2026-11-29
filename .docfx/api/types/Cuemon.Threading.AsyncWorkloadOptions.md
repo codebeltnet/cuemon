@@ -23,28 +23,21 @@ namespace MyApp.Examples
     {
         public async Task DemonstrateAsync()
         {
-            // Direct instantiation of AsyncWorkloadOptions
-            var workloadOptions = new AsyncWorkloadOptions
-            {
-                PartitionSize = 4
-            };
-
             var rules = new ForLoopRuleset<int>(0, 20, 1);
 
             await AdvancedParallelFactory.ForAsync(rules, (i, ct) =>
             {
                 Console.WriteLine($"Processing item {i}");
                 return Task.CompletedTask;
-            }, o =>
+            }, (AsyncWorkloadOptions options) =>
             {
-                o.PartitionSize = 4;
+                options.PartitionSize = 4;
             });
-
-    }
+        }
     }
 }
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="f7ca66249506a7f49827f0f6"><a href="~/run-actions/f7ca66249506a7f49827f0f6/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/f7ca66249506a7f49827f0f6/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="8180e2ae0340989cb9e71cdf"><a href="~/run-actions/8180e2ae0340989cb9e71cdf/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/8180e2ae0340989cb9e71cdf/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

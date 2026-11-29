@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-The following example demonstrates how to reference the field constants of `HmacFields` when building an HMAC authorization header.
+The following example demonstrates how to build an HMAC authorization header and inspect the field constants defined by `HmacFields`.
 
 ```csharp
 // Program.cs
@@ -24,11 +24,13 @@ var builder = new HmacAuthorizationHeaderBuilder()
 
 var header = builder.Build();
 
-Console.WriteLine(HmacFields.Scheme);
-Console.WriteLine(HmacFields.SignedHeaders);
-Console.WriteLine(HmacFields.CanonicalRequest);
+string schemeField = HmacFields.Scheme;
+string signedHeadersField = HmacFields.SignedHeaders;
+string canonicalRequestField = HmacFields.CanonicalRequest;
+Console.WriteLine($"Header: {header}");
+Console.WriteLine($"Fields: {schemeField}, {signedHeadersField}, {canonicalRequestField}");
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="f8d73f39bc8e190257b57d33"><a href="~/run-actions/f8d73f39bc8e190257b57d33/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/f8d73f39bc8e190257b57d33/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="045abaf6a055009315949871"><a href="~/run-actions/045abaf6a055009315949871/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/045abaf6a055009315949871/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

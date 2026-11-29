@@ -9,12 +9,13 @@ The following example demonstrates how to configure <xref:Cuemon.Reflection.Asse
 ```csharp
 // Program.cs
 using System;
-using System.Linq;
-using System.Reflection;
 using Cuemon.Reflection;
 using MyApp.Examples;
 
-new AssemblyContextOptionsExample().FilterAssemblies();
+var example = new AssemblyContextOptionsExample();
+example.UseDefaults();
+example.FilterAssemblies();
+example.GetCuemonAssemblies();
 
 namespace MyApp.Examples
 {
@@ -22,12 +23,12 @@ namespace MyApp.Examples
     {
         public void FilterAssemblies()
         {
-            // Configure to include only assemblies whose name contains "Cuemon"
-            // and exclude the current assembly from results
+            // Configure to include only assemblies whose name starts with "Cuemon"
+            // and clear the default assembly exclusions
             var assemblies = AssemblyContext.GetCurrentDomainAssemblies(o =>
             {
                 o.AssemblyFilter = assembly =>
-                    assembly.FullName.StartsWith("Cuemon", StringComparison.Ordinal);
+                    assembly.FullName?.StartsWith("Cuemon", StringComparison.Ordinal) == true;
 
                 o.ReferencedAssemblyFilter = assemblyName =>
                     assemblyName.FullName.StartsWith("Cuemon", StringComparison.Ordinal);
@@ -59,7 +60,7 @@ namespace MyApp.Examples
             // Get all Cuemon assemblies in the current domain
             var cuemonAssemblies = AssemblyContext.GetCurrentDomainAssemblies(o =>
             {
-                o.AssemblyFilter = a => a.FullName.StartsWith("Cuemon", StringComparison.Ordinal);
+                o.AssemblyFilter = a => a.FullName?.StartsWith("Cuemon", StringComparison.Ordinal) == true;
                 o.ReferencedAssemblyFilter = an => an.FullName.StartsWith("Cuemon", StringComparison.Ordinal);
                 o.IncludeReferencedAssemblies = true;
                 o.ExcludedAssemblies.Clear();
@@ -76,5 +77,5 @@ namespace MyApp.Examples
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="8799955b6476bef870749b1b"><a href="~/run-actions/8799955b6476bef870749b1b/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/8799955b6476bef870749b1b/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="38d5fe206790a18e10c0df97"><a href="~/run-actions/38d5fe206790a18e10c0df97/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/38d5fe206790a18e10c0df97/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

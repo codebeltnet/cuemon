@@ -15,7 +15,7 @@ using Cuemon.Reflection;
 var parsed = TargetFrameworkMoniker.Parse(".NETCoreApp,Version=v10.0");
 var current = TargetFrameworkMoniker.ResolveCurrent();
 var library = TargetFrameworkMoniker.Resolve(typeof(TargetFrameworkMoniker).Assembly);
-var outputPath = TargetFrameworkMoniker.ResolveFromPath(AppContext.BaseDirectory);
+var outputPath = TargetFrameworkMoniker.ResolveFromPath("bin/Release/net10.0/MyApp.dll");
 
 Console.WriteLine($"Parsed TFM: {parsed}");
 Console.WriteLine($"Current TFM: {current}");
@@ -29,5 +29,5 @@ if (TargetFrameworkMoniker.TryResolve(Assembly.GetExecutingAssembly(), out var e
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="aff4a5a5f457fb4d51f3f330"><a href="~/run-actions/aff4a5a5f457fb4d51f3f330/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/aff4a5a5f457fb4d51f3f330/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="eb494fd60d0339044ab088a4"><a href="~/run-actions/eb494fd60d0339044ab088a4/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/eb494fd60d0339044ab088a4/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

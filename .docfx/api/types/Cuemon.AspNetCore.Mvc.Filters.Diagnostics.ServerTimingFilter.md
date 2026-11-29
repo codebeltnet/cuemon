@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-The following example requires `Cuemon.AspNetCore.Mvc`, `Cuemon.Extensions.AspNetCore`, and `Cuemon.Extensions.AspNetCore.Mvc`, and registers <xref cref="Cuemon.AspNetCore.Mvc.Filters.Diagnostics.ServerTimingFilter"/> globally in an ASP.NET Core MVC `WebApplication` via `AddServerTiming` with `Development` hosting and `UseTimeMeasureProfiler = true`. Sending a `GET /orders` request executes `OrdersController.GetOrdersAsync` through the MVC filter pipeline and emits a `Server-Timing` response header with the recorded action duration alongside the `200 OK` response body.
+The following example requires `Cuemon.AspNetCore.Mvc` and `Cuemon.Extensions.AspNetCore`, and registers <xref cref="Cuemon.AspNetCore.Mvc.Filters.Diagnostics.ServerTimingFilter"/> globally in an ASP.NET Core MVC `WebApplication` via `options.Filters.Add<ServerTimingFilter>()` with `Development` hosting, `AddServerTiming`, and `UseTimeMeasureProfiler = true`. Sending a `GET /orders` request executes `OrdersController.GetOrdersAsync` through the MVC filter pipeline and emits a `Server-Timing` response header with the recorded action duration alongside the `200 OK` response body.
 
 ```csharp
 // Program.cs
@@ -13,8 +13,8 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Cuemon.AspNetCore.Diagnostics;
+using Cuemon.AspNetCore.Mvc.Filters.Diagnostics;
 using Cuemon.Extensions.AspNetCore.Diagnostics;
-using Cuemon.Extensions.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,7 +31,7 @@ builder.Services.AddServerTiming(options =>
 });
 builder.Services.AddControllers(options =>
 {
-    options.Filters.AddServerTiming();
+    options.Filters.Add<ServerTimingFilter>();
 });
 
 await using var app = builder.Build();
@@ -70,5 +70,5 @@ namespace MyApp.Examples
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="4de759749372ee9adf34968e"><a href="~/run-actions/4de759749372ee9adf34968e/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/4de759749372ee9adf34968e/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="da3052199037f756994d5ae2"><a href="~/run-actions/da3052199037f756994d5ae2/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/da3052199037f756994d5ae2/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

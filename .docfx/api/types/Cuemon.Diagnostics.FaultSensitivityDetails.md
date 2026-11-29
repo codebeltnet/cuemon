@@ -4,18 +4,12 @@ example:
 - *content
 ---
 
-The following example demonstrates how to use the <see cref="FaultSensitivityDetails"/> enum to control the level of sensitive details included when serializing an <see cref="Cuemon.Diagnostics.ExceptionDescriptor"/>.
+The following example demonstrates how to use the <see cref="FaultSensitivityDetails"/> flags enum to combine and inspect sensitivity levels.
 
 ```csharp
 // Program.cs
 using System;
-using Cuemon.Diagnostics; // for FaultSensitivityDetails, ExceptionDescriptor, FaultResolver
-
-// Create an exception descriptor with failure details
-var descriptor = new ExceptionDescriptor(
-    new InvalidOperationException("Something went wrong."),
-    "ERR_OPERATION_FAILED",
-    "The requested operation could not be completed.");
+using Cuemon.Diagnostics;
 
 // FaultSensitivityDetails.None (default) - excludes all sensitive details
 FaultSensitivityDetails details = FaultSensitivityDetails.None;
@@ -46,5 +40,5 @@ Console.WriteLine(hasFailure); // True
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="727d6497cd0b57293c802d3e"><a href="~/run-actions/727d6497cd0b57293c802d3e/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/727d6497cd0b57293c802d3e/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="5056c2e8289615cdcf2b383a"><a href="~/run-actions/5056c2e8289615cdcf2b383a/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/5056c2e8289615cdcf2b383a/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

@@ -25,16 +25,13 @@ services.AddLogging();
 services.AddFaultDescriptorOptions();
 var builder = services.AddMvcCore();
 
-builder.AddJsonFormatters(options =>
+builder.AddJsonFormattersOptions(options =>
 {
     options.Settings.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
     options.Settings.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
 });
 
-builder.AddJsonFormattersOptions(options =>
-{
-    options.Settings.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-});
+builder.AddJsonFormatters();
 
 using var provider = services.BuildServiceProvider();
 var mvcOptions = provider.GetRequiredService<IOptions<MvcOptions>>().Value;
@@ -43,10 +40,10 @@ var exceptionFormatter = provider.GetRequiredService<HttpExceptionDescriptorResp
 
 Console.WriteLine($"Has JSON input formatter: {mvcOptions.InputFormatters.OfType<JsonSerializationInputFormatter>().Any()}");
 Console.WriteLine($"Has JSON output formatter: {mvcOptions.OutputFormatters.OfType<JsonSerializationOutputFormatter>().Any()}");
-Console.WriteLine($"NamingPolicy: {jsonOptions.Settings.PropertyNamingPolicy?.GetType().Name}, DefaultIgnoreCondition: {jsonOptions.Settings.DefaultIgnoreCondition}");
+Console.WriteLine($"CamelCase: {jsonOptions.Settings.PropertyNamingPolicy == JsonNamingPolicy.CamelCase}, DefaultIgnoreCondition: {jsonOptions.Settings.DefaultIgnoreCondition}");
 Console.WriteLine($"Exception formatter resolved: {exceptionFormatter is not null}");
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="bd5a07aa1fec06a7b5ac17bd"><a href="~/run-actions/bd5a07aa1fec06a7b5ac17bd/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/bd5a07aa1fec06a7b5ac17bd/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="e13093812ef1eac449676475"><a href="~/run-actions/e13093812ef1eac449676475/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/e13093812ef1eac449676475/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

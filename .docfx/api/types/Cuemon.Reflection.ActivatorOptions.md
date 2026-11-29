@@ -12,21 +12,15 @@ using System;
 using System.Reflection;
 using Cuemon.Reflection;
 
-// Direct instantiation of ActivatorOptions
-var options = new ActivatorOptions
-{
-    Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.CreateInstance
-};
-
 // Create a Uri instance using a factory with explicit binding flags
-var uri = ActivatorFactory.CreateInstance<string, Uri>("http://example.com", o =>
+var uri = ActivatorFactory.CreateInstance<string, Uri>("http://example.com", options =>
 {
-    o.Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.CreateInstance;
+    options.Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.CreateInstance;
 });
 
 Console.WriteLine(uri.Host);
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="4fc0d41824ba823ed0d833af"><a href="~/run-actions/4fc0d41824ba823ed0d833af/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/4fc0d41824ba823ed0d833af/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="ffd89c456362060a42fa4c1f"><a href="~/run-actions/ffd89c456362060a42fa4c1f/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/ffd89c456362060a42fa4c1f/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

@@ -4,13 +4,15 @@ example:
 - *content
 ---
 
-`StreamReaderOptions` configures encoding, preamble handling, and buffer size for reading from streams via `StreamReader`. This example shows default options (UTF-8, `PreambleSequence.Remove`, `BufferSize = 81920`) and custom options for UTF-32 with `PreambleSequence.Keep` and `BufferSize = 4096`. A `StreamReader` is created using the custom options to read `"Hello, World!"` UTF-32 data from a `MemoryStream`, and the default preamble and buffer size values are also printed. Console output displays the default encoding name (`UTF-8`), preamble mode, buffer size, and the read content.
+`StreamReaderOptions` configures encoding, preamble handling, and buffer size for reading from streams. This example inspects default options (UTF-8, `PreambleSequence.Remove`, `BufferSize = 81920`), then reads UTF-32 BOM-prefixed data from a `MemoryStream` via `Decorator.Enclose(stream).ToEncodedString` with `Encoding.UTF32`, `PreambleSequence.Keep`, and `BufferSize = 4096`. Console output displays the default settings, the read content, and confirms the BOM character was preserved.
 
 ```csharp
 // Program.cs
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
+using Cuemon;
 using Cuemon.IO;
 using Cuemon.Text;
 
@@ -20,31 +22,20 @@ Console.WriteLine($"Default encoding: {defaultOptions.Encoding.EncodingName}"); 
 Console.WriteLine($"Default preamble: {defaultOptions.Preamble}"); // Remove
 Console.WriteLine($"Default buffer size: {defaultOptions.BufferSize}"); // 81920
 
-// Read a UTF-32 file with a smaller buffer
-var utf32Options = new StreamReaderOptions
-{
-    Encoding = Encoding.UTF32,
-    Preamble = PreambleSequence.Keep,
-    BufferSize = 4096
-};
-
-// Create a StreamReader using these options
-byte[] data = Encoding.UTF32.GetBytes("Hello, World!");
+// Read UTF-32 data with PreambleSequence.Keep and a 4096-byte buffer
+byte[] data = Encoding.UTF32.GetPreamble().Concat(Encoding.UTF32.GetBytes("Hello, World!")).ToArray();
 using var stream = new MemoryStream(data);
-using var reader = new StreamReader(stream, utf32Options.Encoding, false, utf32Options.BufferSize);
-
-string content = reader.ReadToEnd();
-Console.WriteLine($"Read content: {content}");
-
-// Options for reading with explicit BOM handling
-var bomOptions = new StreamReaderOptions
+string content = Decorator.Enclose(stream).ToEncodedString(options =>
 {
-    Encoding = Encoding.UTF8,
-    Preamble = PreambleSequence.Keep
-};
-Console.WriteLine($"BOM preamble: {bomOptions.Preamble}"); // Keep
+    options.Encoding = Encoding.UTF32;
+    options.Preamble = PreambleSequence.Keep;
+    options.BufferSize = 4096;
+});
+
+Console.WriteLine($"Read content: {content}");
+Console.WriteLine($"Preserved BOM char: {content.StartsWith('\uFEFF')}");
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="1abbfde24b1a74290bb9aca9"><a href="~/run-actions/1abbfde24b1a74290bb9aca9/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/1abbfde24b1a74290bb9aca9/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="604b60e013a9306ed8ad2640"><a href="~/run-actions/604b60e013a9306ed8ad2640/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/604b60e013a9306ed8ad2640/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

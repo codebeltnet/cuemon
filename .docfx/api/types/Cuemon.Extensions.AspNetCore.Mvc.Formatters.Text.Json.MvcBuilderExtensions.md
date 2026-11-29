@@ -24,16 +24,13 @@ services.AddLogging();
 services.AddFaultDescriptorOptions();
 var builder = services.AddControllers();
 
-builder.AddJsonFormatters(options =>
+builder.AddJsonFormattersOptions(options =>
 {
     options.SensitivityDetails = FaultSensitivityDetails.All;
     options.Settings.WriteIndented = true;
 });
 
-builder.AddJsonFormattersOptions(options =>
-{
-    options.Settings.WriteIndented = true;
-});
+builder.AddJsonFormatters();
 
 using var provider = services.BuildServiceProvider();
 var mvcOptions = provider.GetRequiredService<IOptions<MvcOptions>>().Value;
@@ -47,5 +44,5 @@ Console.WriteLine($"Exception formatter resolved: {exceptionFormatter is not nul
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="cdd1306d830e95ebd9278e13"><a href="~/run-actions/cdd1306d830e95ebd9278e13/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/cdd1306d830e95ebd9278e13/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="655a995f7206b3dbfb2e0073"><a href="~/run-actions/655a995f7206b3dbfb2e0073/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/655a995f7206b3dbfb2e0073/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

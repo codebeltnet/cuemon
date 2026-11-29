@@ -12,26 +12,21 @@ using System;
 using System.Threading;
 using Cuemon.Diagnostics;
 
-// Configure options with a threshold
-var options = new TimeMeasureOptions
-{
-    TimeMeasureCompletedThreshold = TimeSpan.FromMilliseconds(100)
-};
+TimeMeasure.CompletedCallback += e => Console.WriteLine($"Threshold exceeded: {e.Elapsed.TotalMilliseconds:F0}ms");
 
 // Use with TimeMeasure to profile an action
 var profiler = TimeMeasure.WithAction(() =>
 {
-    // Simulate work
-    Thread.Sleep(50);
+    // Simulate work exceeding the 100ms threshold
+    Thread.Sleep(120);
 }, setup: o =>
 {
     o.TimeMeasureCompletedThreshold = TimeSpan.FromMilliseconds(100);
 });
 
-// The CompletedCallback will be invoked if elapsed time >= threshold
 Console.WriteLine($"Elapsed: {profiler.Elapsed}");
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="dc303ae667b1fad5a852e79c"><a href="~/run-actions/dc303ae667b1fad5a852e79c/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/dc303ae667b1fad5a852e79c/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="e810927a1248bcef40d956b7"><a href="~/run-actions/e810927a1248bcef40d956b7/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/e810927a1248bcef40d956b7/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

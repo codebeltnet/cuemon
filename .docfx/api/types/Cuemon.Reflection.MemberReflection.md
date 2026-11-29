@@ -18,7 +18,7 @@ BindingFlags flags = new MemberReflection(
     excludeStatic: true,
     excludeInheritancePath: true);
 Console.WriteLine(flags);
-// Output: Instance, Public, DeclaredOnly
+// Output: DeclaredOnly, Instance, Public
 
 // Use the static CreateFlags factory method
 BindingFlags allFlags = MemberReflection.CreateFlags();
@@ -38,5 +38,5 @@ Console.WriteLine(members.Length); // Number of public instance members on strin
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="0b20929d513805aa08c4fadd"><a href="~/run-actions/0b20929d513805aa08c4fadd/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/0b20929d513805aa08c4fadd/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="378bb5d399879458d56a4ce6"><a href="~/run-actions/378bb5d399879458d56a4ce6/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/378bb5d399879458d56a4ce6/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

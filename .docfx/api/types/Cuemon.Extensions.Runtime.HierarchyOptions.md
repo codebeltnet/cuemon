@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-The following example demonstrates how to configure <see cref="Cuemon.Extensions.Runtime.HierarchyOptions"/> to control the depth of object hierarchy traversal and skip specific property types.
+The following example demonstrates how to configure <see cref="Cuemon.Extensions.Runtime.HierarchyOptions"/> to control the depth of object hierarchy traversal and skip specific properties.
 
 ```csharp
 // Program.cs

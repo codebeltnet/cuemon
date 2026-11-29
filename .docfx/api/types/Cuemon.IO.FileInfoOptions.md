@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-`FileInfoOptions` is a parameter object that controls the maximum number of bytes to read from a file (`0` means no limit). This example creates a temporary file with 1000 `'A'` characters, reads a 100-byte header using `headerOptions.BytesToRead`, a 16-byte signature using `signatureOptions.BytesToRead`, and the full file when `noLimitOptions.BytesToRead` is `0`.
+`FileInfoOptions` is a parameter object that specifies the number of bytes to read from a file (defaulting to `0`, which consumers such as `DataIntegrityFactory` treat as skipping file-content reads). This example creates a temporary file with 1000 `'A'` characters, reads a 100-byte header using `headerOptions.BytesToRead`, reads a 16-byte signature using `signatureOptions.BytesToRead`, and skips reading file content when `skipContentOptions.BytesToRead` is `0`.
 
 ```csharp
 // Program.cs
@@ -17,7 +17,7 @@ Console.WriteLine($"Default bytes to read: {defaultOptions.BytesToRead}"); // 0
 
 var headerOptions = new FileInfoOptions { BytesToRead = 100 };
 var signatureOptions = new FileInfoOptions { BytesToRead = 16 };
-var noLimitOptions = new FileInfoOptions { BytesToRead = 0 };
+var skipContentOptions = new FileInfoOptions { BytesToRead = 0 };
 
 string tempFile = Path.GetTempFileName();
 try
@@ -35,10 +35,9 @@ try
     Console.WriteLine($"Signature read: {sigRead} bytes");
 
     fileStream.Position = 0;
-    int targetCount = noLimitOptions.BytesToRead > 0 ? noLimitOptions.BytesToRead : (int)fileStream.Length;
-    byte[] full = new byte[targetCount];
-    int fullRead = fileStream.Read(full, 0, full.Length);
-    Console.WriteLine($"BytesToRead = 0 read: {fullRead} bytes");
+    byte[] skipped = new byte[skipContentOptions.BytesToRead];
+    int skippedRead = fileStream.Read(skipped, 0, skipped.Length);
+    Console.WriteLine($"BytesToRead = 0 read: {skippedRead} bytes");
 }
 finally
 {
@@ -47,5 +46,5 @@ finally
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="9c20884411622c8493e4012e"><a href="~/run-actions/9c20884411622c8493e4012e/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/9c20884411622c8493e4012e/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="bd86e13e04a4457acfd8d047"><a href="~/run-actions/bd86e13e04a4457acfd8d047/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/bd86e13e04a4457acfd8d047/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

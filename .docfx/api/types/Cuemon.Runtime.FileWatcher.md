@@ -38,7 +38,7 @@ Console.WriteLine(watcher.Path);
 Console.WriteLine(watcher.ReadFile);
 Console.WriteLine(watcher.UtcCreated.ToString("O"));
 
-await Task.Delay(60);
+await Task.Delay(TimeSpan.FromSeconds(2));
 File.WriteAllText(filePath, "updated");
 await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -46,5 +46,5 @@ watcher.ChangeSignaling(Timeout.InfiniteTimeSpan);
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="fffafde1a4cece7ad1809054"><a href="~/run-actions/fffafde1a4cece7ad1809054/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/fffafde1a4cece7ad1809054/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="0bb032fa728da1edf0e37769"><a href="~/run-actions/0bb032fa728da1edf0e37769/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/0bb032fa728da1edf0e37769/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

@@ -4,11 +4,13 @@ example:
 - *content
 ---
 
-The following example demonstrates how to configure AesKeyOptions to specify the key size and custom random string provider when generating AES keys.
+The following example demonstrates how to configure `AesKeyOptions` to specify the key size and a cryptographically secure custom random string provider (`RandomNumberGenerator.GetString`) when generating AES keys.
 
 ```csharp
 // Program.cs
 using System;
+using System.Security.Cryptography;
+using Cuemon;
 using Cuemon.Security.Cryptography;
 using MyApp.Security.Cryptography;
 
@@ -50,12 +52,16 @@ namespace MyApp.Security.Cryptography
 
         public static void CustomRandomStringProvider()
         {
-            // Replace the default random string provider with a custom one.
+            // Replace the default random string provider with a cryptographically secure provider.
             // The provider is used internally when generating passphrase-based keys.
             byte[] key = AesCryptor.GenerateKey(o =>
             {
                 o.Size = AesSize.Aes128;
-                o.RandomStringProvider = size => new string('X', size == AesSize.Aes128 ? 16 : size == AesSize.Aes192 ? 24 : 32);
+                o.RandomStringProvider = size =>
+                {
+                    int length = size == AesSize.Aes128 ? 16 : size == AesSize.Aes192 ? 24 : 32;
+                    return RandomNumberGenerator.GetString(Alphanumeric.LettersAndNumbers, length);
+                };
             });
 
             Console.WriteLine("Custom provider key length: {0} bytes", key.Length); // 16
@@ -72,5 +78,5 @@ namespace MyApp.Security.Cryptography
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="ad08a57f6c88597aabfdec8e"><a href="~/run-actions/ad08a57f6c88597aabfdec8e/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/ad08a57f6c88597aabfdec8e/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="bb30276b34ea063a7aaf6993"><a href="~/run-actions/bb30276b34ea063a7aaf6993/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/bb30276b34ea063a7aaf6993/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

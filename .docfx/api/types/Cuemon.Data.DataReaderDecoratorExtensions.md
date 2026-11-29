@@ -34,12 +34,12 @@ using (var asyncReader = table.CreateDataReader())
 }
 
 using (var streamReader = table.CreateDataReader())
+using (Stream dataStream = Decorator.Enclose((IDataReader)streamReader).ToStream())
 {
-    Stream dataStream = Decorator.Enclose((IDataReader)streamReader).ToStream();
     Console.WriteLine($"Stream length: {dataStream.Length}");
 }
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="e8877b9842aaa91c8e5bbfa0"><a href="~/run-actions/e8877b9842aaa91c8e5bbfa0/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/e8877b9842aaa91c8e5bbfa0/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="2bc602cc1bce6a23ba71d44a"><a href="~/run-actions/2bc602cc1bce6a23ba71d44a/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/2bc602cc1bce6a23ba71d44a/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

@@ -4,74 +4,81 @@ example:
 - *content
 ---
 
-The following example requires `Cuemon.AspNetCore.Mvc` and `Cuemon.Data.Integrity` and shows how to set up <xref cref="Cuemon.AspNetCore.Mvc.Filters.Cacheable.HttpCacheableFilter"/> end-to-end. It configures `HttpCacheableOptions` with `CacheControl`, `HttpEntityTagHeaderFilter`, and `HttpLastModifiedHeaderFilter`, prepares a `DefaultHttpContext` and `ResultExecutingContext` with an `IEntityDataTimestamp` payload, and invokes `OnResultExecutionAsync`. As the outcome, the response emits `Cache-Control`, `ETag`, and `Last-Modified` headers derived from the payload and body.
+The following example requires `Cuemon.AspNetCore.Mvc` and `Cuemon.Extensions.AspNetCore.Mvc` and shows how to register and exercise <xref cref="Cuemon.AspNetCore.Mvc.Filters.Cacheable.HttpCacheableFilter"/> in an ASP.NET Core MVC `WebApplication`. It registers the filter globally with `AddHttpCacheable`, configures `CacheControl`, `AddEntityTagHeader`, and `AddLastModifiedHeader` via `AddHttpCacheableOptions`, and sends a `GET /articles` request whose controller wraps the response content with `WithCacheableHeaders`. As the outcome, the action executes once and the `200 OK` response emits `Cache-Control`, `ETag`, and `Last-Modified` headers alongside the unwrapped response body.
 
 ```csharp
 // Program.cs
 using System;
-using System.Collections.Generic;
-using System.IO;
+using System.Linq;
+using System.Net.Http;
 using System.Threading.Tasks;
-using Cuemon.AspNetCore.Mvc.Filters.Cacheable;
-using Cuemon.Data.Integrity;
-using Microsoft.AspNetCore.Http;
+using Cuemon.Extensions.AspNetCore.Mvc;
+using Cuemon.Extensions.AspNetCore.Mvc.Filters;
+using Cuemon.Extensions.AspNetCore.Mvc.Filters.Cacheable;
+using Cuemon.Security;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Abstractions;
-using Microsoft.AspNetCore.Mvc.Filters;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
 using MyApp.Examples;
 
-await HttpCacheableFilterExample.DemonstrateAsync();
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddControllers(options =>
+{
+    options.Filters.AddHttpCacheable();
+}).AddHttpCacheableOptions(options =>
+{
+    options.CacheControl = new CacheControlHeaderValue
+    {
+        Public = true,
+        MaxAge = TimeSpan.FromSeconds(60)
+    };
+    options.Filters.AddEntityTagHeader();
+    options.Filters.AddLastModifiedHeader();
+});
+
+await using var app = builder.Build();
+app.Urls.Add("http://127.0.0.1:0");
+app.MapControllers();
+
+await app.StartAsync();
+try
+{
+    using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+    using var response = await client.GetAsync("/articles");
+    response.EnsureSuccessStatusCode();
+    Console.WriteLine($"Status: {(int)response.StatusCode} {response.StatusCode}");
+    Console.WriteLine($"Cache-Control: {response.Headers.CacheControl}");
+    Console.WriteLine($"ETag: {response.Headers.ETag}");
+    Console.WriteLine($"Last-Modified: {response.Content.Headers.LastModified:R}");
+    Console.WriteLine($"Body: {await response.Content.ReadAsStringAsync()}");
+}
+finally
+{
+    await app.StopAsync();
+}
 
 namespace MyApp.Examples
 {
-    public static class HttpCacheableFilterExample
+    [ApiController]
+    [Route("articles")]
+    public sealed class ArticlesController : ControllerBase
     {
-        public static async Task DemonstrateAsync()
+        [HttpGet]
+        public IActionResult GetArticle()
         {
-            var options = new HttpCacheableOptions
+            return Ok("Hello, Cacheable!".WithCacheableHeaders(options =>
             {
-                CacheControl = new CacheControlHeaderValue
-                {
-                    Public = true,
-                    MaxAge = TimeSpan.FromSeconds(60)
-                }
-            };
-            options.Filters.Add(new HttpEntityTagHeaderFilter(io => io.UseEntityTagResponseParser = true));
-            options.Filters.Add(new HttpLastModifiedHeaderFilter());
-
-            var filter = new HttpCacheableFilter(Options.Create(options));
-
-            var httpContext = new DefaultHttpContext();
-            httpContext.Request.Method = HttpMethods.Get;
-            httpContext.Response.Body = new MemoryStream();
-
-            var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
-            var payload = new TimestampedPayload(new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2025, 1, 2, 12, 0, 0, DateTimeKind.Utc));
-            var resultContext = new ResultExecutingContext(
-                actionContext,
-                new List<IFilterMetadata>(),
-                new ObjectResult(payload),
-                controller: null!);
-
-            await filter.OnResultExecutionAsync(resultContext, async () =>
-            {
-                await httpContext.Response.WriteAsync("Hello, Cacheable!");
-                return new ResultExecutedContext(actionContext, new List<IFilterMetadata>(), resultContext.Result, controller: null!);
-            });
-
-            Console.WriteLine($"Cache-Control: {httpContext.Response.Headers[HeaderNames.CacheControl]}");
-            Console.WriteLine($"ETag: {httpContext.Response.Headers[HeaderNames.ETag]}");
-            Console.WriteLine($"Last-Modified: {httpContext.Response.Headers[HeaderNames.LastModified]}");
+                options.TimestampProvider = _ => new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                options.ChangedTimestampProvider = _ => new DateTime(2025, 1, 2, 12, 0, 0, DateTimeKind.Utc);
+                options.ChecksumProvider = content => HashFactory.CreateFnv64().ComputeHash(content).GetBytes();
+                options.WeakChecksumProvider = _ => false;
+            }));
         }
-
-        private sealed record TimestampedPayload(DateTime Created, DateTime? Modified) : IEntityDataTimestamp;
     }
 }
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="a3141f124d6dc55cffaf8008"><a href="~/run-actions/a3141f124d6dc55cffaf8008/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/a3141f124d6dc55cffaf8008/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="856e4b634a18084229871de0"><a href="~/run-actions/856e4b634a18084229871de0/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/856e4b634a18084229871de0/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

@@ -26,10 +26,10 @@ var options = new XmlEncodingOptions
 Console.WriteLine($"Encoding:           {options.Encoding.WebName}");          // utf-8
 Console.WriteLine($"Omit XML declaration: {options.OmitXmlDeclaration}");       // False
 
-// Write XML with explicit encoding settings honoring options.Preamble.
+// Write XML using the configured options.Encoding and apply options.Preamble.
 var settings = new XmlWriterSettings
 {
-    Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: options.Preamble == PreambleSequence.Keep),
+    Encoding = options.Encoding,
     OmitXmlDeclaration = options.OmitXmlDeclaration,
     Indent = true
 };
@@ -44,7 +44,10 @@ using (var writer = XmlWriter.Create(stream, settings))
     writer.WriteEndDocument();
 }
 
-Console.WriteLine(options.Encoding.GetString(stream.ToArray()));
+byte[] xmlBytes = options.Preamble == PreambleSequence.Remove
+    ? ByteOrderMark.Remove(stream.ToArray(), options.Encoding)
+    : stream.ToArray();
+Console.WriteLine(options.Encoding.GetString(xmlBytes));
 
 // Write again with OmitXmlDeclaration = true
 options.OmitXmlDeclaration = true;
@@ -58,10 +61,13 @@ using (var writer = XmlWriter.Create(withoutDeclStream, settings))
     writer.WriteEndElement();
 }
 
+byte[] withoutDeclBytes = options.Preamble == PreambleSequence.Remove
+    ? ByteOrderMark.Remove(withoutDeclStream.ToArray(), options.Encoding)
+    : withoutDeclStream.ToArray();
 Console.WriteLine($"Omit XML declaration now: {options.OmitXmlDeclaration}");
-Console.WriteLine(options.Encoding.GetString(withoutDeclStream.ToArray()));
+Console.WriteLine(options.Encoding.GetString(withoutDeclBytes));
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="998af82bee828b450fedbee3"><a href="~/run-actions/998af82bee828b450fedbee3/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/998af82bee828b450fedbee3/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="1c54cd1d08fe0dba8c0a411c"><a href="~/run-actions/1c54cd1d08fe0dba8c0a411c/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/1c54cd1d08fe0dba8c0a411c/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

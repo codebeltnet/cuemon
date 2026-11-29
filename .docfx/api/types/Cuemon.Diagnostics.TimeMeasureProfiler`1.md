@@ -33,13 +33,13 @@ namespace MyApp.Examples
             Console.WriteLine($"IsRunning: {profiler.IsRunning}");  // False
             Console.WriteLine($"Member: {profiler.Member}");        // MyApp.Examples.TimeMeasureProfilerOfTExample+<>c.<Demonstrate>b__0_0()
             Console.WriteLine(profiler.ToString());
-            // Output: MyApp.Examples.TimeMeasureProfilerOfTExample+<>c.<Demonstrate>b__0_0() took ~00:00:00.100 to execute.
-
-    }
+            // Representative output (measured duration varies):
+            // MyApp.Examples.TimeMeasureProfilerOfTExample+<>c.<Demonstrate>b__0_0() took 00:00:00.100 to execute.
+        }
     }
 }
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="0b479dc66a94c70f03627c54"><a href="~/run-actions/0b479dc66a94c70f03627c54/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/0b479dc66a94c70f03627c54/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="ce8ec742f9c1eaef47c3a628"><a href="~/run-actions/ce8ec742f9c1eaef47c3a628/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/ce8ec742f9c1eaef47c3a628/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

@@ -38,7 +38,7 @@ Console.WriteLine(dependency.BreakTieOnChanged);
 await dependency.StartAsync();
 Console.WriteLine(lazyWatcher.IsValueCreated);
 
-await Task.Delay(60);
+await Task.Delay(TimeSpan.FromSeconds(2));
 File.WriteAllText(filePath, "{ \"updated\": true }");
 await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -46,5 +46,5 @@ Console.WriteLine(dependency.HasChanged);
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="c7b0f9852fae4abb5cdf8382"><a href="~/run-actions/c7b0f9852fae4abb5cdf8382/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/c7b0f9852fae4abb5cdf8382/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="db80083617c94a9eae748cc0"><a href="~/run-actions/db80083617c94a9eae748cc0/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/db80083617c94a9eae748cc0/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

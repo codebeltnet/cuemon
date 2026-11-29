@@ -22,6 +22,7 @@ public class BufferWriterOptionsExample
     {
         using var stream = StreamFactory.Create(writer =>
         {
+            writer.Write(Encoding.UTF8.GetPreamble());
             byte[] data = Encoding.UTF8.GetBytes("Hello, BufferWriterOptions!");
             writer.Write(data);
         }, (BufferWriterOptions options) =>
@@ -31,12 +32,12 @@ public class BufferWriterOptionsExample
             options.Preamble = PreambleSequence.Remove;
         });
 
-        using var reader = new StreamReader(stream, Encoding.UTF8);
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false);
         Console.WriteLine(reader.ReadToEnd());
     }
 }
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="f85922144c0503643890e71d"><a href="~/run-actions/f85922144c0503643890e71d/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/f85922144c0503643890e71d/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="052420cab27e61121107969e"><a href="~/run-actions/052420cab27e61121107969e/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/052420cab27e61121107969e/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

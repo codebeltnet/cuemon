@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-The following example demonstrates how to register and execute the Basic, Digest, and HMAC authentication middleware in an ASP.NET Core request pipeline. Each extension configures a different credential scheme, returns the same application builder for fluent chaining, and challenges or authenticates incoming HTTP requests when the pipeline is built and invoked.
+The following example demonstrates how to register and execute the Basic, Digest, and HMAC authentication middleware in ASP.NET Core request pipelines. Each extension configures an independent scheme pipeline, returns its application builder for fluent chaining, and challenges unauthenticated requests while allowing valid credentials to reach the terminal handler with `200 OK`.
 
 ```csharp
 // Program.cs
@@ -12,25 +12,27 @@ using System;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.Tasks;
+using Cuemon.AspNetCore.Authentication.Basic;
+using Cuemon.AspNetCore.Authentication.Digest;
+using Cuemon.AspNetCore.Authentication.Hmac;
+using Cuemon.AspNetCore.Http;
 using Cuemon.Extensions.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 var services = new ServiceCollection();
-
 services.AddLogging();
 services.AddInMemoryDigestAuthenticationNonceTracker();
 services.AddAuthentication("docs")
-    .AddScheme<Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationOptions, Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationHandler>(Cuemon.AspNetCore.Authentication.Basic.BasicAuthorizationHeader.Scheme, _ => { })
-    .AddScheme<Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationOptions, Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationHandler>(Cuemon.AspNetCore.Authentication.Digest.DigestAuthorizationHeader.Scheme, _ => { })
-    .AddScheme<Cuemon.AspNetCore.Authentication.Hmac.HmacAuthenticationOptions, Cuemon.AspNetCore.Authentication.Hmac.HmacAuthenticationHandler>("hmac-docs", _ => { });
+    .AddScheme<BasicAuthenticationOptions, BasicAuthenticationHandler>(BasicAuthorizationHeader.Scheme, _ => { })
+    .AddScheme<DigestAuthenticationOptions, DigestAuthenticationHandler>(DigestAuthorizationHeader.Scheme, _ => { })
+    .AddScheme<HmacAuthenticationOptions, HmacAuthenticationHandler>("hmac-docs", _ => { });
 
 using var provider = services.BuildServiceProvider();
-var app = new ApplicationBuilder(provider);
 
-var basicBuilder = app.UseBasicAuthentication(options =>
+var basicApp = new ApplicationBuilder(provider);
+var basicBuilder = basicApp.UseBasicAuthentication(options =>
 {
     options.Realm = "SecureArea";
     options.Authenticator = (username, password) =>
@@ -44,8 +46,14 @@ var basicBuilder = app.UseBasicAuthentication(options =>
     };
     options.RequireSecureConnection = false;
 });
+basicApp.Run(context =>
+{
+    context.Response.StatusCode = StatusCodes.Status200OK;
+    return Task.CompletedTask;
+});
 
-var digestBuilder = app.UseDigestAccessAuthentication(options =>
+var digestApp = new ApplicationBuilder(provider);
+var digestBuilder = digestApp.UseDigestAccessAuthentication(options =>
 {
     options.Realm = "SecureArea";
     options.Authenticator = (string username, out string password) =>
@@ -55,8 +63,14 @@ var digestBuilder = app.UseDigestAccessAuthentication(options =>
     };
     options.RequireSecureConnection = false;
 });
+digestApp.Run(context =>
+{
+    context.Response.StatusCode = StatusCodes.Status200OK;
+    return Task.CompletedTask;
+});
 
-var hmacBuilder = app.UseHmacAuthentication(options =>
+var hmacApp = new ApplicationBuilder(provider);
+var hmacBuilder = hmacApp.UseHmacAuthentication(options =>
 {
     options.AuthenticationScheme = "MyHmac";
     options.Authenticator = (string clientId, out string clientSecret) =>
@@ -66,42 +80,57 @@ var hmacBuilder = app.UseHmacAuthentication(options =>
     };
     options.RequireSecureConnection = false;
 });
-
-app.Run(context =>
+hmacApp.Run(context =>
 {
     context.Response.StatusCode = StatusCodes.Status200OK;
     return Task.CompletedTask;
 });
 
-var pipeline = app.Build();
+var basicPipeline = basicApp.Build();
+var digestPipeline = digestApp.Build();
+var hmacPipeline = hmacApp.Build();
 
 var unauthenticated = new DefaultHttpContext { RequestServices = provider };
 try
 {
-    await pipeline(unauthenticated);
+    await basicPipeline(unauthenticated);
 }
-catch (Cuemon.AspNetCore.Http.UnauthorizedException ex)
+catch (UnauthorizedException ex)
 {
-    Console.WriteLine($"Unauthenticated request rejected: {(int)ex.StatusCode} ({ex.Message})");
+    Console.WriteLine($"Basic unauthenticated request rejected: {(int)ex.StatusCode} ({ex.Message})");
 }
 
 var authenticated = new DefaultHttpContext { RequestServices = provider };
 authenticated.Request.Headers.Authorization = $"Basic {Convert.ToBase64String(Encoding.UTF8.GetBytes("admin:secret"))}";
+await basicPipeline(authenticated);
+Console.WriteLine($"Basic authenticated request status: {authenticated.Response.StatusCode}");
+
+var digestUnauthenticated = new DefaultHttpContext { RequestServices = provider };
 try
 {
-    await pipeline(authenticated);
+    await digestPipeline(digestUnauthenticated);
 }
-catch (Cuemon.AspNetCore.Http.UnauthorizedException ex)
+catch (UnauthorizedException ex)
 {
-    Console.WriteLine($"Subsequent middleware rejected non-Digest header: {(int)ex.StatusCode}");
+    Console.WriteLine($"Digest unauthenticated request rejected: {(int)ex.StatusCode}");
 }
 
-Console.WriteLine($"Basic middleware returned the application builder: {ReferenceEquals(app, basicBuilder)}");
-Console.WriteLine($"Digest middleware returned the application builder: {ReferenceEquals(app, digestBuilder)}");
-Console.WriteLine($"HMAC middleware returned the application builder: {ReferenceEquals(app, hmacBuilder)}");
+var hmacUnauthenticated = new DefaultHttpContext { RequestServices = provider };
+try
+{
+    await hmacPipeline(hmacUnauthenticated);
+}
+catch (UnauthorizedException ex)
+{
+    Console.WriteLine($"HMAC unauthenticated request rejected: {(int)ex.StatusCode}");
+}
+
+Console.WriteLine($"Basic middleware returned the application builder: {ReferenceEquals(basicApp, basicBuilder)}");
+Console.WriteLine($"Digest middleware returned the application builder: {ReferenceEquals(digestApp, digestBuilder)}");
+Console.WriteLine($"HMAC middleware returned the application builder: {ReferenceEquals(hmacApp, hmacBuilder)}");
 Console.WriteLine($"Authenticated user: {authenticated.User.Identity?.Name} (isAuthenticated: {authenticated.User.Identity?.IsAuthenticated})");
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="428de6f5c714ccf79fe90c5c"><a href="~/run-actions/428de6f5c714ccf79fe90c5c/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/428de6f5c714ccf79fe90c5c/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="4e587553ba243f0780a9b91c"><a href="~/run-actions/4e587553ba243f0780a9b91c/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/4e587553ba243f0780a9b91c/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

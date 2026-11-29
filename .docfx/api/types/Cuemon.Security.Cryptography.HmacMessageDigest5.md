@@ -4,11 +4,12 @@ example:
 - *content
 ---
 
-`HmacMessageDigest5` computes and verifies HMAC-MD5 message authentication codes with support for custom byte order and direct string input. This example creates a 74-byte secret key, computes the HMAC of `"Important: Transfer $100 to account 12345"`, then verifies it by recomputing with the same secret. A tampered message with a different account number produces a different HMAC, confirming tamper detection. It also demonstrates options-based construction with `Endianness.LittleEndian` and `Endianness.BigEndian` and direct `ComputeHash(string)` overload. Console output shows the hex and base64 HMAC values, verification status (`True`), tamper detection (`False`), and options-based results.
+`HmacMessageDigest5` computes and verifies HMAC-MD5 message authentication codes with support for custom byte order and direct string input. This example creates a 74-byte sample secret key, computes the HMAC of `"Important: Transfer $100 to account 12345"`, then verifies it by recomputing with the same secret and comparing the underlying MAC bytes in constant time with `CryptographicOperations.FixedTimeEquals`. A tampered message with a different account number produces a different HMAC, confirming tamper detection. It also demonstrates options-based construction with `Endianness.LittleEndian` and `Endianness.BigEndian` and direct `ComputeHash(string)` overload. Console output shows the hex and base64 HMAC values, verification status (`True`), tamper detection (`False`), and options-based results.
 
 ```csharp
 // Program.cs
 using System;
+using System.Security.Cryptography;
 using System.Text;
 using Cuemon.Security;
 using Cuemon.Security.Cryptography;
@@ -38,16 +39,16 @@ namespace MyApp.Security
             Console.WriteLine("HMAC-MD5 (hex): {0}", hash.ToHexadecimalString());
             Console.WriteLine("HMAC-MD5 (base64): {0}", hash.ToBase64String());
 
-            // Verify the HMAC by recomputing with the same secret.
+            // Verify the HMAC by recomputing with the same secret and comparing bytes in constant time.
             var verifier = new HmacMessageDigest5(secret, null);
             HashResult expected = verifier.ComputeHash(message);
-            bool isValid = hash.ToHexadecimalString() == expected.ToHexadecimalString();
+            bool isValid = CryptographicOperations.FixedTimeEquals(hash.GetBytes(), expected.GetBytes());
             Console.WriteLine("HMAC valid: {0}", isValid); // True
 
             // Tampered message produces a different HMAC.
             byte[] tampered = Encoding.UTF8.GetBytes("Important: Transfer $100 to account 99999");
             HashResult tamperedHash = hmacMd5.ComputeHash(tampered);
-            Console.WriteLine("Tampered HMAC matches: {0}", hash.ToHexadecimalString() == tamperedHash.ToHexadecimalString()); // False
+            Console.WriteLine("Tampered HMAC matches: {0}", CryptographicOperations.FixedTimeEquals(hash.GetBytes(), tamperedHash.GetBytes())); // False
 
             // Compute HMAC from string directly (UTF-8 encoding by default).
             HashResult fromString = hmacMd5.ComputeHash("Hello, HMAC!");
@@ -69,5 +70,5 @@ namespace MyApp.Security
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="de66c0cfc54cd7254f227a41"><a href="~/run-actions/de66c0cfc54cd7254f227a41/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/de66c0cfc54cd7254f227a41/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="20f0b0d54b5a8dd17a632735"><a href="~/run-actions/20f0b0d54b5a8dd17a632735/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/20f0b0d54b5a8dd17a632735/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

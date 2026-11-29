@@ -15,8 +15,8 @@ using Cuemon.Xml.Serialization;
 // Create an entity from local name only
 var entity1 = new XmlQualifiedEntity("Order");
 Console.WriteLine($"LocalName: {entity1.LocalName}"); // Order
-Console.WriteLine($"Namespace: {entity1.Namespace}"); // (empty string)
-Console.WriteLine($"Prefix: {entity1.Prefix}"); // (empty string)
+Console.WriteLine($"Namespace: {entity1.Namespace}"); // null (renders blank)
+Console.WriteLine($"Prefix: {entity1.Prefix}"); // null (renders blank)
 
 // Create an entity with local name and namespace
 var entity2 = new XmlQualifiedEntity("Order", "http://example.com/orders");
@@ -53,5 +53,5 @@ Console.WriteLine($"Options root name: {options.RootName.LocalName}");
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="1f4e8bd4e97480ceabc792c7"><a href="~/run-actions/1f4e8bd4e97480ceabc792c7/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/1f4e8bd4e97480ceabc792c7/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="c302181187105ec5eb27025f"><a href="~/run-actions/c302181187105ec5eb27025f/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/c302181187105ec5eb27025f/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

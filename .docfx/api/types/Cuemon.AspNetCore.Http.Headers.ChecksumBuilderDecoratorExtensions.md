@@ -14,12 +14,12 @@ using Cuemon.Data.Integrity;
 using Cuemon.Security;
 using Cuemon.AspNetCore.Http.Headers;
 
-        var builder = new ChecksumBuilder(() => HashFactory.CreateFnv128());
+var builder = new ChecksumBuilder(() => HashFactory.CreateFnv128());
 var entityTag = Decorator.Enclose(builder).ToEntityTagHeaderValue(isWeak: true);
 
 Console.WriteLine(entityTag.ToString());
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="67b4a4ec7dd8864f385beb2a"><a href="~/run-actions/67b4a4ec7dd8864f385beb2a/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/67b4a4ec7dd8864f385beb2a/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="ac1180e1499e6866cdd5f2f0"><a href="~/run-actions/ac1180e1499e6866cdd5f2f0/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/ac1180e1499e6866cdd5f2f0/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

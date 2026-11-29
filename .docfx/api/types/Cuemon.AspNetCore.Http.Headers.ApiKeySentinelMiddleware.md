@@ -19,11 +19,11 @@ await ApiKeySentinelMiddlewareExample.DemonstrateAsync();
 
 namespace Cuemon.AspNetCore.Http.Headers
 {
-            public static class ApiKeySentinelMiddlewareExample
-            {
-                public static async Task DemonstrateAsync()
-                {
-                    var context = new DefaultHttpContext();
+    public static class ApiKeySentinelMiddlewareExample
+    {
+        public static async Task DemonstrateAsync()
+        {
+            var context = new DefaultHttpContext();
             var options = Options.Create(new ApiKeySentinelOptions
             {
                 AllowedKeys = new List<string> { "secret-key" }
@@ -41,11 +41,11 @@ namespace Cuemon.AspNetCore.Http.Headers
 
             await middleware.InvokeAsync(context);
             Console.WriteLine(context.Response.StatusCode);
-                }
-            }
+        }
+    }
 }
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="d8524252ae56be0b5b4972cb"><a href="~/run-actions/d8524252ae56be0b5b4972cb/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/d8524252ae56be0b5b4972cb/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="fa23f55058582cf4c26787b3"><a href="~/run-actions/fa23f55058582cf4c26787b3/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/fa23f55058582cf4c26787b3/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

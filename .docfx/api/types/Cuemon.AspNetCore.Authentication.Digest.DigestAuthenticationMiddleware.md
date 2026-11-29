@@ -26,7 +26,7 @@ namespace MyApp.Examples
     {
         public static async Task DemonstrateAsync()
         {
-            var nonceTracker = new MemoryNonceTracker();
+            using var nonceTracker = new MemoryNonceTracker();
             var middleware = new DigestAuthenticationMiddleware(_ => Task.CompletedTask, options =>
             {
                 options.Realm = "docs-example";
@@ -76,5 +76,5 @@ namespace MyApp.Examples
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="15ff1d72ee8ee36578f2b35b"><a href="~/run-actions/15ff1d72ee8ee36578f2b35b/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/15ff1d72ee8ee36578f2b35b/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="ddfa5180c74897d08819decd"><a href="~/run-actions/ddfa5180c74897d08819decd/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/ddfa5180c74897d08819decd/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

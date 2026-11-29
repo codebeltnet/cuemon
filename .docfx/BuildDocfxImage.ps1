@@ -167,10 +167,22 @@ if [ -f /work/xref-urls.tsv ]; then
     while IFS="$(printf '\t')" read -r fname url; do
         [ -n "$fname" ] || continue
         target="/cache/xref/$fname"
-        if [ ! -s "$target" ]; then
+        tmp="$target.$$.tmp"
+        if [ -s "$target" ]; then
+            echo "Revalidating cached xref map $url -> $target"
+            if curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --compressed -R -z "$target" "$url" -o "$tmp"; then
+                if [ -s "$tmp" ]; then
+                    mv -f "$tmp" "$target"
+                else
+                    rm -f "$tmp"
+                fi
+            else
+                rm -f "$tmp"
+                echo "Warning: unable to revalidate $url; reusing existing cache $target" >&2
+            fi
+        else
             echo "Caching xref map $url -> $target"
-            tmp="$target.$$.tmp"
-            curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --compressed "$url" -o "$tmp" || { rm -f "$tmp"; exit 1; }
+            curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --compressed -R "$url" -o "$tmp" || { rm -f "$tmp"; exit 1; }
             mv -f "$tmp" "$target"
         fi
     done < /work/xref-urls.tsv

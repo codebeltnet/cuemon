@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-The following example demonstrates how to register and execute the Basic, Digest, and HMAC authentication middleware in ASP.NET Core request pipelines. Each extension configures an independent scheme pipeline, returns its application builder for fluent chaining, and challenges unauthenticated requests while allowing valid credentials to reach the terminal handler with `200 OK`.
+The following example demonstrates how to register and execute the Basic, Digest, and HMAC authentication middleware in ASP.NET Core request pipelines. Each extension configures an independent scheme pipeline and returns its application builder for fluent chaining. The example shows unauthenticated requests rejected by all three pipelines and a valid Basic request reaching the terminal handler with `200 OK`.
 
 ```csharp
 // Program.cs

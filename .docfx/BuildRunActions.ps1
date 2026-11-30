@@ -483,7 +483,7 @@ foreach ($example in $examples) {
     $isNetFrameworkExample = Test-NetFrameworkTfm $effectiveFramework
     $dir = Join-Path $OutputRoot $id
     foreach ($transport in @($example.transports)) {
-        if ($transport -notin @('native', 'docker')) { throw "Unsupported transport '$transport' for $id" }
+        if ($transport -cnotin @('native', 'docker')) { throw "Unsupported transport '$transport' for $id" }
         if ($isNetFrameworkExample -and $transport -ceq 'docker') { continue }
         $scriptText = Normalize $pair[$transport]
         $tokens = $null; $errors = $null

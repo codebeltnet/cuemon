@@ -4,13 +4,15 @@ example:
 - *content
 ---
 
-`AsyncStreamEncodingOptions` configures encoding, preamble handling, and stream lifetime when reading text from a stream asynchronously. This example creates options with `Encoding.UTF8`, `PreambleSequence.Remove` to strip the BOM from output, and `LeaveOpen = false`, then creates a `MemoryStream` with UTF-8 encoded text and reads the content using a `StreamReader` with the configured encoding. Console output displays `"Hello, AsyncStreamEncodingOptions!"`, confirming the text was read correctly with the configured encoding settings.
+`AsyncStreamEncodingOptions` configures encoding, preamble handling, and stream lifetime when reading text from a stream asynchronously. This example creates a `MemoryStream` containing a UTF-8 BOM followed by text, then reads it via `Decorator.Enclose(stream).ToEncodedStringAsync` with `Encoding.UTF8`, `PreambleSequence.Remove`, and `LeaveOpen = false`. Console output displays `"Hello, AsyncStreamEncodingOptions!"` with the BOM stripped and confirms the stream was disposed.
 
 ```csharp
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Cuemon;
 using Cuemon.IO;
 using Cuemon.Text;
 
@@ -20,26 +22,26 @@ public class AsyncStreamEncodingOptionsExample
 {
     public static async Task Main()
     {
-        var options = new AsyncStreamEncodingOptions
-        {
-            Encoding = Encoding.UTF8,
-            Preamble = PreambleSequence.Remove,
-            LeaveOpen = false
-        };
-
-        string text = "Hello, AsyncStreamEncodingOptions!";
-        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        byte[] preamble = Encoding.UTF8.GetPreamble();
+        byte[] payload = Encoding.UTF8.GetBytes("Hello, AsyncStreamEncodingOptions!");
+        byte[] bytes = preamble.Concat(payload).ToArray();
 
         using var stream = new MemoryStream(bytes);
-        using var reader = new StreamReader(stream, options.Encoding);
+        Action<AsyncStreamEncodingOptions> setup = options =>
+        {
+            options.Encoding = Encoding.UTF8;
+            options.Preamble = PreambleSequence.Remove;
+            options.LeaveOpen = false;
+        };
+        string result = await Decorator.Enclose(stream).ToEncodedStringAsync(setup);
 
-        string result = await reader.ReadToEndAsync();
         Console.WriteLine(result);
-
-        // Output:
-        // Hello, AsyncStreamEncodingOptions!
-
+        Console.WriteLine($"Has BOM char: {result.StartsWith('\uFEFF')}");
+        Console.WriteLine($"Stream still open: {stream.CanRead}");
+    }
 }
-}
-
 ```
+
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="a656ed269f8f560f1e6892b2"><a href="~/run-actions/a656ed269f8f560f1e6892b2/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/a656ed269f8f560f1e6892b2/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->

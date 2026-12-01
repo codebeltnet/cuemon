@@ -4,41 +4,59 @@ example:
 - *content
 ---
 
-The following example demonstrates how to create `CdnImageTagHelper` with CDN-specific options.
+The following example demonstrates how to configure and render `CdnImageTagHelper` with CDN-specific options and cache-busting versioning.
 
 ```csharp
+// Program.cs
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Encodings.Web;
+using System.Threading.Tasks;
 using Cuemon.AspNetCore.Configuration;
 using Cuemon.AspNetCore.Razor.TagHelpers;
+using Microsoft.AspNetCore.Razor.TagHelpers;
 using Microsoft.Extensions.Options;
+using MyApp.Examples;
 
-namespace MyApp.Examples;
+await CdnImageTagHelperExample.DemonstrateAsync();
 
-public static class CdnImageTagHelperExample
+namespace MyApp.Examples
 {
-    private sealed class AssetVersion : ICacheBusting
+    public static class CdnImageTagHelperExample
     {
-        public string Version => "2.1.0";
-    }
-
-    public static void Demonstrate()
-    {
-        var settings = new CdnTagHelperOptions
+        private sealed class AssetVersion : ICacheBusting
         {
-            Scheme = ProtocolUriScheme.Https,
-            BaseUrl = "nblcdn.net"
-        };
+            public string Version => "2.1.0";
+        }
 
-        var version = new AssetVersion();
-        var tagHelper = new CdnImageTagHelper(Options.Create(settings), version)
+        public static async Task DemonstrateAsync()
         {
-            Src = "images/logo.svg",
-            Alt = "Codebelt logo"
-        };
-        var imageUrl = tagHelper.Options.GetFormattedBaseUrl() + tagHelper.Src + "?v=" + version.Version;
+            var settings = new CdnTagHelperOptions
+            {
+                Scheme = ProtocolUriScheme.Https,
+                BaseUrl = "nblcdn.net"
+            };
 
-        Console.WriteLine(imageUrl);
+            var tagHelper = new CdnImageTagHelper(Options.Create(settings), new AssetVersion())
+            {
+                Src = "images/logo.svg",
+                Alt = "Codebelt logo"
+            };
+
+            var context = new TagHelperContext("cdn-img", new TagHelperAttributeList(), new Dictionary<object, object>(), Guid.NewGuid().ToString("N"));
+            var output = new TagHelperOutput("cdn-img", new TagHelperAttributeList(), (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
+
+            await tagHelper.ProcessAsync(context, output);
+
+            using var writer = new StringWriter();
+            output.WriteTo(writer, HtmlEncoder.Default);
+            Console.WriteLine(writer.ToString());
+        }
     }
 }
-
 ```
+
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="c3c675df38a2940bce722471"><a href="~/run-actions/c3c675df38a2940bce722471/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/c3c675df38a2940bce722471/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->

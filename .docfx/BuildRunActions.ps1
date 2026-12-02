@@ -222,7 +222,7 @@ $dockerUser = @()
             $dockerUser = @('--user', "${hostUid}:${hostGid}")
         }
         # Let Docker's init reap orphaned build processes and keep build servers disposable.
-        docker run --rm --init @dockerUser --env HOME=/tmp --env DOTNET_CLI_HOME=/tmp --env MSBUILDDISABLENODEREUSE=1 --mount "type=bind,source=$work,target=/work" --workdir /work/repo __IMAGE__ dotnet run --disable-build-servers --project $project --framework __FRAMEWORK__ -p:SkipSignAssembly=true -- --filter-method $test --report-xunit-xml --report-xunit-xml-filename result.xml --results-directory /work/results 2>&1 | Tee-Object -FilePath "$work/run.log"
+        docker run --rm --init @dockerUser --env HOME=/tmp --env DOTNET_CLI_HOME=/tmp --env DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false --env MSBUILDDISABLENODEREUSE=1 --mount "type=bind,source=$work,target=/work" --workdir /work/repo __IMAGE__ dotnet run --disable-build-servers --project $project --framework __FRAMEWORK__ -p:SkipSignAssembly=true -- --filter-method $test --report-xunit-xml --report-xunit-xml-filename result.xml --results-directory /work/results 2>&1 | Tee-Object -FilePath "$work/run.log"
 '@).Replace('__FRAMEWORK__', $Framework).Replace('__IMAGE__', $Image)
     $template = $template.Replace('__COMMIT__', $Commit).Replace('__REPOSITORY__', $Repository).Replace('__ARCHIVE__', $Repository.Split('/')[1]).Replace('__PROJECT__', $Project).Replace('__TEST__', $Test)
     return @{
@@ -483,7 +483,7 @@ foreach ($example in $examples) {
     $isNetFrameworkExample = Test-NetFrameworkTfm $effectiveFramework
     $dir = Join-Path $OutputRoot $id
     foreach ($transport in @($example.transports)) {
-        if ($transport -cnotin @('native', 'docker')) { throw "Unsupported transport '$transport' for $id" }
+        if ($transport -notin @('native', 'docker')) { throw "Unsupported transport '$transport' for $id" }
         if ($isNetFrameworkExample -and $transport -ceq 'docker') { continue }
         $scriptText = Normalize $pair[$transport]
         $tokens = $null; $errors = $null

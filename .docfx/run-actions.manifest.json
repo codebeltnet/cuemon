@@ -2885,28 +2885,6 @@
       }
     },
     {
-      "id": "4123c6922ad7b0b26087495b",
-      "exampleId": "Cuemon.Runtime.Caching.CacheInvalidation#1",
-      "uid": "Cuemon.Runtime.Caching.CacheInvalidation",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Core@11.0.0",
-          "Cuemon.Runtime.Caching@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing Cuemon.Runtime.Caching; // for CacheInvalidation\n\n// Absolute expiration at a specific UTC time\nvar absolute = new CacheInvalidation(new DateTime(2025, 12, 31, 23, 59, 59, DateTimeKind.Utc));\nConsole.WriteLine(absolute.UseAbsoluteExpiration); // True\nConsole.WriteLine(absolute.AbsoluteExpiration);    // 12/31/2025 23:59:59\nConsole.WriteLine(absolute.UseSlidingExpiration);  // False\nConsole.WriteLine(absolute.UseDependency);         // False\n\n// Sliding expiration (entry expires after 30 minutes of inactivity)\nvar sliding = new CacheInvalidation(TimeSpan.FromMinutes(30));\nConsole.WriteLine(sliding.UseSlidingExpiration); // True\nConsole.WriteLine(sliding.SlidingExpiration);    // 00:30:00\nConsole.WriteLine(sliding.UseAbsoluteExpiration); // False"
-      }
-    },
-    {
       "id": "41cbeb89779372c477fdc3b0",
       "exampleId": "Cuemon.Extensions.Runtime.HierarchyOptions#1",
       "uid": "Cuemon.Extensions.Runtime.HierarchyOptions",
@@ -6167,6 +6145,27 @@
       }
     },
     {
+      "id": "862ce4c23649b8691ada94c3",
+      "exampleId": "Cuemon.Runtime.Caching.SlimMemoryCacheOptions#1",
+      "uid": "Cuemon.Runtime.Caching.SlimMemoryCacheOptions",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Runtime.Caching@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing Cuemon.Runtime.Caching;\n\nvar options = new SlimMemoryCacheOptions\n{\n    EnableCleanup = false,\n    FirstSweep = TimeSpan.FromSeconds(10),\n    SucceedingSweep = TimeSpan.FromSeconds(30)\n};\n\noptions.ValidateOptions();\n\nConsole.WriteLine(options.EnableCleanup);\nConsole.WriteLine(options.FirstSweep);\nConsole.WriteLine(options.KeyProvider(\"session\", \"docs\") != options.KeyProvider(\"account\", \"docs\"));"
+      }
+    },
+    {
       "id": "864085ea1da2d353fed53d80",
       "exampleId": "Cuemon.DateTimeRange#1",
       "uid": "Cuemon.DateTimeRange",
@@ -6494,27 +6493,6 @@
           "Cuemon.Xml@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Text;\nusing System.Xml;\nusing Cuemon.Extensions.Xml.Serialization;\nusing Cuemon.Xml.Serialization;\n\n// Configure XmlSerializerOptions\nvar options = new XmlSerializerOptions\n{\n    Reader = new XmlReaderSettings { IgnoreWhitespace = true },\n    Writer = new XmlWriterSettings { Indent = true, Encoding = Encoding.UTF8 }\n};\n\n// Apply to default XmlConvert settings\noptions.ApplyToDefaultSettings();\n\n// After this call, Cuemon.Xml.Serialization.XmlConvert.DefaultSettings reflects the applied options\nvar defaultSettings = Cuemon.Xml.Serialization.XmlConvert.DefaultSettings?.Invoke();\nConsole.WriteLine(defaultSettings?.Writer.Indent);\nConsole.WriteLine(defaultSettings?.Reader.IgnoreWhitespace);"
-      }
-    },
-    {
-      "id": "90bb9fef9d2e4fdfb5b0f7cf",
-      "exampleId": "Cuemon.Resilience.TransientOperation#1",
-      "uid": "Cuemon.Resilience.TransientOperation",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Resilience@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Net.Http;\nusing Cuemon.Resilience;\n\nnew TransientOperationExample().Demonstrate();\n\nnamespace Cuemon.Resilience\n{\n    public class TransientOperationExample\n    {\n        public void Demonstrate()\n        {\n            var result = TransientOperation.WithFunc(() =>\n            {\n                using var client = new HttpClient();\n                return client.GetStringAsync(\"https://example.com\").Result;\n            }, options =>\n            {\n                options.RetryAttempts = 3;\n                options.RetryStrategy = attempt => TimeSpan.FromSeconds(Math.Pow(2, attempt));\n            });\n\n            Console.WriteLine($\"Response length: {result.Length}\");\n        }\n    }\n}"
       }
     },
     {
@@ -6923,28 +6901,6 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing Cuemon.AspNetCore.Diagnostics;\nusing Cuemon.Diagnostics;\n\nvar resolver = new HttpFaultResolver(\n    exception => exception is ArgumentNullException,\n    exception => new HttpExceptionDescriptor(exception, 400, null, \"Argument was null.\"));\n\nif (resolver.TryResolveFault(new ArgumentNullException(\"value\"), out var descriptor))\n{\n    Console.WriteLine(descriptor.StatusCode); // 400\n}\n\nvar resolved = resolver.TryResolveFault(new InvalidOperationException(), out _);\nConsole.WriteLine(resolved); // False"
-      }
-    },
-    {
-      "id": "9d13a697d398c17b65270438",
-      "exampleId": "Cuemon.Runtime.Caching.SlimMemoryCacheOptions#1",
-      "uid": "Cuemon.Runtime.Caching.SlimMemoryCacheOptions",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Core@11.0.0",
-          "Cuemon.Runtime.Caching@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing Cuemon.Runtime.Caching;\n\nvar options = new SlimMemoryCacheOptions\n{\n    EnableCleanup = false,\n    FirstSweep = TimeSpan.FromSeconds(10),\n    SucceedingSweep = TimeSpan.FromSeconds(30),\n    KeyProvider = (key, ns) => key.Length + (ns == CacheEntry.NoScope ? 0 : ns.Length)\n};\n\noptions.ValidateOptions();\n\nConsole.WriteLine(options.EnableCleanup);\nConsole.WriteLine(options.FirstSweep);\nConsole.WriteLine(options.KeyProvider(\"session\", \"docs\"));"
       }
     },
     {
@@ -8569,6 +8525,27 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Text;\nusing Cuemon; // for Endianness\nusing Cuemon.Security; // for FowlerNollVo32\n\nvar fnv = new FowlerNollVo32();\n\n// Compute hash of a string\nbyte[] data = Encoding.UTF8.GetBytes(\"hello\");\nvar hash = fnv.ComputeHash(data);\n\nConsole.WriteLine(hash.ToHexadecimalString()); // 4f9f2cab (big-endian default)\nConsole.WriteLine(hash.ToBase64String());      // T58sqw==\nConsole.WriteLine(fnv.Bits);                   // 32\n\n// Configure for little-endian output\nvar fnvLe = new FowlerNollVo32(o => o.ByteOrder = Endianness.LittleEndian);\nbyte[] hashBytes = fnvLe.ComputeHash(data).GetBytes();\nConsole.WriteLine(BitConverter.ToString(hashBytes)); // AB-2C-9F-4F\n\n// Use FNV-1 variant instead of FNV-1a\nfnv.Options.Algorithm = FowlerNollVoAlgorithm.Fnv1;\nhash = fnv.ComputeHash(data);\nConsole.WriteLine(hash.ToHexadecimalString()); // b6fa7167"
+      }
+    },
+    {
+      "id": "bfee653410f01f890638288c",
+      "exampleId": "Cuemon.Runtime.Caching.CacheInvalidation#1",
+      "uid": "Cuemon.Runtime.Caching.CacheInvalidation",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Runtime.Caching@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing Cuemon.Runtime.Caching; // for CacheInvalidation\n\n// Absolute expiration at a specific UTC time\nvar absolute = new CacheInvalidation(new DateTime(2025, 12, 31, 23, 59, 59, DateTimeKind.Utc));\nConsole.WriteLine(absolute.UseAbsoluteExpiration); // True\nConsole.WriteLine(absolute.AbsoluteExpiration.Value.ToString(\"O\")); // 2025-12-31T23:59:59.0000000Z\nConsole.WriteLine(absolute.UseSlidingExpiration);  // False\nConsole.WriteLine(absolute.UseDependency);         // False\n\n// Sliding expiration (entry expires after 30 minutes of inactivity)\nvar sliding = new CacheInvalidation(TimeSpan.FromMinutes(30));\nConsole.WriteLine(sliding.UseSlidingExpiration); // True\nConsole.WriteLine(sliding.SlidingExpiration);    // 00:30:00\nConsole.WriteLine(sliding.UseAbsoluteExpiration); // False"
       }
     },
     {
@@ -10809,6 +10786,27 @@
           "Cuemon.Xml@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Xml.Linq;\nusing Cuemon;\nusing Cuemon.Xml.Linq;\n\n// Valid XML string\nvar validXml = \"<root><item id=\\\"1\\\">value</item></root>\";\n\n// Check if the string is valid XML\nvar isValid = Decorator.Enclose(validXml).IsXmlString();\nConsole.WriteLine($\"Is valid XML: {isValid}\"); // True\n\n// Try to parse the XML string into an XElement\nif (Decorator.Enclose(validXml).TryParseXElement(out var element))\n{\n    Console.WriteLine($\"Root element: {element.Name}\");\n    Console.WriteLine($\"Inner XML: {element}\");\n\n    // Navigate the parsed XElement\n    var item = element.Element(\"item\");\n    Console.WriteLine($\"Item id attribute: {item?.Attribute(\"id\")?.Value}\");\n    Console.WriteLine($\"Item value: {item?.Value}\");\n}\n\n// Invalid XML string\nvar invalidXml = \"not xml at all\";\nvar isInvalid = Decorator.Enclose(invalidXml).IsXmlString();\nConsole.WriteLine($\"Is valid XML: {isInvalid}\"); // False\n\n// TryParse will return false for invalid XML\nif (!Decorator.Enclose(invalidXml).TryParseXElement(out var badElement))\n{\n    Console.WriteLine(\"Could not parse invalid XML.\");\n    Console.WriteLine($\"Result is null: {badElement == null}\"); // True\n}\n\n// TryParse with load options\nvar xmlWithWhitespace = \"<root>\\n  <item>value</item>\\n</root>\";\nif (Decorator.Enclose(xmlWithWhitespace)\n    .TryParseXElement(LoadOptions.PreserveWhitespace, out var preserveElement))\n{\n    Console.WriteLine($\"Preserved whitespace element: '{preserveElement}'\");\n}"
+      }
+    },
+    {
+      "id": "e6149f0491617eeb61151eff",
+      "exampleId": "Cuemon.Resilience.TransientOperation#1",
+      "uid": "Cuemon.Resilience.TransientOperation",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Resilience@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Net;\nusing System.Net.Http;\nusing System.Threading;\nusing System.Threading.Tasks;\nusing Cuemon.Resilience;\n\nnew TransientOperationExample().Demonstrate();\n\nnamespace Cuemon.Resilience\n{\n    public class TransientOperationExample\n    {\n        public void Demonstrate()\n        {\n            var handler = new SimulatedHandler();\n            using var client = new HttpClient(handler);\n            var result = TransientOperation.WithFunc(() =>\n            {\n                return client.GetStringAsync(\"https://example.com\").GetAwaiter().GetResult();\n            }, options =>\n            {\n                options.RetryAttempts = 3;\n                options.DetectionStrategy = exception => exception is HttpRequestException;\n                options.RetryStrategy = attempt => TimeSpan.FromMilliseconds(10 * Math.Pow(2, attempt));\n            });\n\n            Console.WriteLine($\"Attempts: {handler.Attempts}; Response length: {result.Length}\");\n        }\n    }\n\n    public class SimulatedHandler : HttpMessageHandler\n    {\n        public int Attempts { get; private set; }\n\n        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)\n        {\n            Attempts++;\n            if (Attempts == 1) { throw new HttpRequestException(\"Simulated temporary failure.\"); }\n            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(\"Hello\") });\n        }\n    }\n}"
       }
     },
     {

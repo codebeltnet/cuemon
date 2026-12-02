@@ -5917,8 +5917,8 @@
       "uid": "Cuemon.Resilience.TransientOperation",
       "exampleId": "Cuemon.Resilience.TransientOperation#1",
       "fenceOrdinal": 1,
-      "sourceSha256": "851BDCE850F06B64AD9AF6C89E111FACD3B8AEFDA5826237C25B24A093C4FDFC",
-      "whitespaceSha256": "66C8FC39EED58CA45E7B8A343EBAACA12FCB4E2AA67B18919135B2CB141CC134",
+      "sourceSha256": "A882E1A58CB69C9BB8BA8436F0AFFA4B523F575CB191213899F44C43E7A2B5A2",
+      "whitespaceSha256": "A882E1A58CB69C9BB8BA8436F0AFFA4B523F575CB191213899F44C43E7A2B5A2",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -8411,6 +8411,36 @@
           "Cuemon.Extensions.AspNetCore@11.0.0",
           "Microsoft.Data.Sqlite@11.0.0",
           "Microsoft.Extensions.DependencyInjection@11.0.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Runtime.Caching.SlimMemoryCacheOptions",
+      "exampleId": "Cuemon.Runtime.Caching.SlimMemoryCacheOptions#1",
+      "fenceOrdinal": 1,
+      "sourceSha256": "8D050C612843E63A239E769596C309F5DB9F005038ACB1E4CC4B8E5543C93869",
+      "whitespaceSha256": "8D050C612843E63A239E769596C309F5DB9F005038ACB1E4CC4B8E5543C93869",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Runtime.Caching@11.0.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Runtime.Caching.CacheInvalidation",
+      "exampleId": "Cuemon.Runtime.Caching.CacheInvalidation#1",
+      "fenceOrdinal": 1,
+      "sourceSha256": "0CDC7DE07093B28381EC0A6A70CC33607C7C21F57C93D652FCFA708BD60A6B31",
+      "whitespaceSha256": "0CDC7DE07093B28381EC0A6A70CC33607C7C21F57C93D652FCFA708BD60A6B31",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Runtime.Caching@11.0.0"
         ]
       }
     }

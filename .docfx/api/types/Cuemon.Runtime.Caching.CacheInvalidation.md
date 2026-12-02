@@ -14,7 +14,7 @@ using Cuemon.Runtime.Caching; // for CacheInvalidation
 // Absolute expiration at a specific UTC time
 var absolute = new CacheInvalidation(new DateTime(2025, 12, 31, 23, 59, 59, DateTimeKind.Utc));
 Console.WriteLine(absolute.UseAbsoluteExpiration); // True
-Console.WriteLine(absolute.AbsoluteExpiration);    // 12/31/2025 23:59:59
+Console.WriteLine(absolute.AbsoluteExpiration.Value.ToString("O")); // 2025-12-31T23:59:59.0000000Z
 Console.WriteLine(absolute.UseSlidingExpiration);  // False
 Console.WriteLine(absolute.UseDependency);         // False
 
@@ -26,5 +26,5 @@ Console.WriteLine(sliding.UseAbsoluteExpiration); // False
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="4123c6922ad7b0b26087495b"><a href="~/run-actions/4123c6922ad7b0b26087495b/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/4123c6922ad7b0b26087495b/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="bfee653410f01f890638288c"><a href="~/run-actions/bfee653410f01f890638288c/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/bfee653410f01f890638288c/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

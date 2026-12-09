@@ -25,7 +25,7 @@ var invalidName = "1st Element Name!";
 var sanitizedName = invalidName.SanitizeXmlElementName();
 Console.WriteLine(sanitizedName); // "stElementName"
 
-// Sanitize XML element text (removes disallowed control characters in U+0001..U+0019 except tab/LF/CR)
+// Sanitize XML element text (removes U+0001..U+0008, U+0011..U+0012, and U+0014..U+0019)
 var invalidText = "Valid text \x01 with \x02 control chars";
 var sanitizedText = invalidText.SanitizeXmlElementText();
 Console.WriteLine(sanitizedText); // "Valid text  with  control chars"

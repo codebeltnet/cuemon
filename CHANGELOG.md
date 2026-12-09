@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 For more details, please refer to `PackageReleaseNotes.txt` on a per assembly basis in the `.nuget` folder.
 
+## [11.0.1] - 2026-12-10
+
+This is a patch release that contains no breaking changes identified in its scope: it updates centrally managed package versions in `Directory.Packages.props` and contains no source or public API changes.
+
+### Changed
+
+- Updated `Codebelt.Extensions.BenchmarkDotNet.Console` from 1.3.5 to 2.0.0,
+- Updated `Codebelt.Extensions.Xunit`, `Codebelt.Extensions.Xunit.Hosting`, and `Codebelt.Extensions.Xunit.Hosting.AspNetCore` from 12.0.2 to 13.0.0,
+- Updated `Microsoft.NET.Test.Sdk` from 18.11.0 to 18.13.0 and `Microsoft.Testing.Extensions.HangDump` from 2.5.2 to 2.5.3,
+- Updated `xunit.v3`, `xunit.v3.extensibility.core`, and `xunit.v3.runner.console` from 4.0.3 to 4.0.4, and `xunit.runner.visualstudio` from 4.0.1 to 4.0.2,
+- Updated `SonarAnalyzer.CSharp` from 10.35.0.4138 to 10.38.0.16364,
+- Updated `Microsoft.Data.Sqlite` from 10.0.15 to 10.0.16 for the .NET Framework and .NET 10 groups, and from 11.0.0 to 11.0.1 for the .NET 11 and netstandard2.0 groups,
+- Updated `Microsoft.Data.SqlClient` from 5.2.3 to 8.0.0 for netstandard2.0 and from 7.1.1 to 8.0.0 for .NET 10 and .NET 11,
+- Updated `Microsoft.Bcl.AsyncInterfaces`, `Microsoft.Extensions.Configuration`, `Microsoft.Extensions.Configuration.EnvironmentVariables`, `Microsoft.Extensions.Configuration.FileExtensions`, `Microsoft.Extensions.Configuration.Json`, and `System.Text.Json` from 11.0.0 to 11.0.1 for netstandard2.0,
+- Updated `Microsoft.Extensions.DependencyInjection`, `Microsoft.Extensions.FileProviders.Physical`, `Microsoft.Extensions.Hosting`, `Microsoft.Extensions.Http`, and `Microsoft.Extensions.Options.ConfigurationExtensions` from 10.0.15 to 10.0.16 for .NET 10 and from 11.0.0 to 11.0.1 for .NET 11, and
+- Updated `System.Security.Cryptography.Pkcs` from 10.0.15 to 10.0.16 for .NET 10 and from 11.0.0 to 11.0.1 for .NET 11.
+
 ## [11.0.0] - 2026-11-10
 
 This major release adds .NET 11 targets, removes .NET 9-specific targets, and changes the assembly boundary between `Cuemon.Core` and `Cuemon.Kernel`. It also updates dependencies and uses asynchronous cleanup for commands and streams on .NET 10 and later.
@@ -1982,6 +1999,7 @@ This release was primarily focused on adapting a more modern way of performing C
 - XmlWriterUtility class from Cuemon.Xml namespace
 - XmlWriterUtilityExtensions class from the Cuemon.Xml namespace
 
+[11.0.1]: https://github.com/codebeltnet/cuemon/compare/v11.0.0...v11.0.1
 [11.0.0]: https://github.com/codebeltnet/cuemon/compare/v10.8.2...v11.0.0
 [10.8.2]: https://github.com/codebeltnet/cuemon/compare/v10.8.1...v10.8.2
 [10.8.1]: https://github.com/codebeltnet/cuemon/compare/v10.8.0...v10.8.1

@@ -12,6 +12,7 @@ using System;
 using System.Security.Cryptography;
 using System.Text;
 using Cuemon.AspNetCore.Mvc;
+using Cuemon.Data.Integrity;
 
 var content = "hello-world";
 
@@ -38,8 +39,10 @@ var combined = CacheableFactory.Create(content, o =>
 Console.WriteLine(lastModified is ICacheableObjectResult);
 Console.WriteLine(entityTag is ICacheableObjectResult);
 Console.WriteLine(combined is ICacheableObjectResult);
+Console.WriteLine(((IEntityDataIntegrity)combined).Checksum.GetBytes().Length);
+Console.WriteLine(combined.Value);
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="a9c21ea8954b3fe52501f453"><a href="~/run-actions/a9c21ea8954b3fe52501f453/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/a9c21ea8954b3fe52501f453/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="8ff0cc78ea5c2f1c264cb75e"><a href="~/run-actions/8ff0cc78ea5c2f1c264cb75e/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/8ff0cc78ea5c2f1c264cb75e/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

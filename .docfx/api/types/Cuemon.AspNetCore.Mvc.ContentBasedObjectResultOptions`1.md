@@ -22,9 +22,10 @@ var options = new ContentBasedObjectResultOptions<string>
 // Validate that the required properties are configured
 options.ValidateOptions();
 
-Console.WriteLine("ChecksumProvider is configured.");
+Console.WriteLine(options.ChecksumProvider("hello-world").Length);
+Console.WriteLine(options.WeakChecksumProvider("hello-world"));
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="8eb48fab6caa4c4c83e5a38a"><a href="~/run-actions/8eb48fab6caa4c4c83e5a38a/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/8eb48fab6caa4c4c83e5a38a/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="cd971d947e977fe97a4579a5"><a href="~/run-actions/cd971d947e977fe97a4579a5/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/cd971d947e977fe97a4579a5/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

@@ -49,9 +49,10 @@ namespace MyApp.Examples
             using var provider = services.BuildServiceProvider();
             var options = provider.GetRequiredService<IOptionsMonitor<DigestAuthenticationOptions>>().Get(DigestAuthorizationHeader.Scheme);
 
-            var challengeContext = new DefaultHttpContext { RequestServices = provider };
+            var challengeContext = new DefaultHttpContext();
             using (var challengeScope = provider.CreateScope())
             {
+                challengeContext.RequestServices = challengeScope.ServiceProvider;
                 var challengeAuth = challengeScope.ServiceProvider.GetRequiredService<IAuthenticationService>();
                 await challengeAuth.ChallengeAsync(challengeContext, DigestAuthorizationHeader.Scheme, null);
             }
@@ -66,13 +67,14 @@ namespace MyApp.Examples
                 .AddFromWwwAuthenticateHeader(challengeContext.Response.Headers);
             headerBuilder.AddResponse("Test", HttpMethods.Get);
 
-            var authContext = new DefaultHttpContext { RequestServices = provider };
+            var authContext = new DefaultHttpContext();
             authContext.Request.Method = HttpMethods.Get;
             authContext.Request.Path = "/";
             authContext.Request.Headers[HeaderNames.Authorization] = headerBuilder.Build().ToString();
 
             using (var authScope = provider.CreateScope())
             {
+                authContext.RequestServices = authScope.ServiceProvider;
                 var authService = authScope.ServiceProvider.GetRequiredService<IAuthenticationService>();
                 var result = await authService.AuthenticateAsync(authContext, DigestAuthorizationHeader.Scheme);
                 Console.WriteLine($"Authentication realm: {options.Realm}");
@@ -85,5 +87,5 @@ namespace MyApp.Examples
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="e448262b2e3284dee2997572"><a href="~/run-actions/e448262b2e3284dee2997572/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/e448262b2e3284dee2997572/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="71007a829e4a49f80912d180"><a href="~/run-actions/71007a829e4a49f80912d180/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/71007a829e4a49f80912d180/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

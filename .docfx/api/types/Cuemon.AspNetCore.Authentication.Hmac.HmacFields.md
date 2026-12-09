@@ -13,7 +13,7 @@ using System.Net.Http;
 using Cuemon.AspNetCore.Authentication.Hmac;
 
 using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.example.com/resource");
-request.Headers.Date = DateTimeOffset.UtcNow;
+request.Headers.Date = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
 request.Headers.Host = "api.example.com";
 
 var builder = new HmacAuthorizationHeaderBuilder()
@@ -32,5 +32,5 @@ Console.WriteLine($"Fields: {schemeField}, {signedHeadersField}, {canonicalReque
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="045abaf6a055009315949871"><a href="~/run-actions/045abaf6a055009315949871/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/045abaf6a055009315949871/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="b7230158ba59d0682d94a779"><a href="~/run-actions/b7230158ba59d0682d94a779/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/b7230158ba59d0682d94a779/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

@@ -201,27 +201,6 @@
       }
     },
     {
-      "id": "045abaf6a055009315949871",
-      "exampleId": "Cuemon.AspNetCore.Authentication.Hmac.HmacFields#1",
-      "uid": "Cuemon.AspNetCore.Authentication.Hmac.HmacFields",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.AspNetCore.Authentication@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Net.Http;\nusing Cuemon.AspNetCore.Authentication.Hmac;\n\nusing var request = new HttpRequestMessage(HttpMethod.Get, \"https://api.example.com/resource\");\nrequest.Headers.Date = DateTimeOffset.UtcNow;\nrequest.Headers.Host = \"api.example.com\";\n\nvar builder = new HmacAuthorizationHeaderBuilder()\n    .AddFromRequest(request)\n    .AddClientId(\"my-client\")\n    .AddClientSecret(\"my-secret\")\n    .AddCredentialScope(\"20250101/us-east-1/service/aws4_request\");\n\nvar header = builder.Build();\n\nstring schemeField = HmacFields.Scheme;\nstring signedHeadersField = HmacFields.SignedHeaders;\nstring canonicalRequestField = HmacFields.CanonicalRequest;\nConsole.WriteLine($\"Header: {header}\");\nConsole.WriteLine($\"Fields: {schemeField}, {signedHeadersField}, {canonicalRequestField}\");"
-      }
-    },
-    {
       "id": "052420cab27e61121107969e",
       "exampleId": "Cuemon.IO.BufferWriterOptions#1",
       "uid": "Cuemon.IO.BufferWriterOptions",
@@ -434,27 +413,6 @@
           "Cuemon.Extensions.Diagnostics@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Diagnostics;\nusing System.Reflection;\nusing Cuemon.Extensions.Diagnostics;\nusing Cuemon.Reflection;\n\n// Get the FileVersionInfo for the current assembly.\nAssembly assembly = typeof(FileVersionInfoExtensions).Assembly;\nFileVersionInfo fvi = FileVersionInfo.GetVersionInfo(assembly.Location);\n\nConsole.WriteLine(\"Assembly: {0}\", assembly.FullName);\nConsole.WriteLine(\"Original ProductVersion: {0}\", fvi.ProductVersion);\nConsole.WriteLine(\"Original FileVersion: {0}\", fvi.FileVersion);\n\n// Convert to a structured VersionResult using the extension methods.\n\n// ToProductVersion returns the NuGet/semantic version string (e.g., \"1.2.3-beta\").\nVersionResult productVersion = fvi.ToProductVersion();\nConsole.WriteLine(\"Product VersionResult: {0}\", productVersion.Value);\nConsole.WriteLine(\"Is semantic version? {0}\", productVersion.IsSemanticVersion());\nConsole.WriteLine(\"Has alphanumeric part? {0}\", productVersion.HasAlphanumericVersion);\n\n// ToFileVersion returns the file version string (e.g., \"1.2.3.0\").\nVersionResult fileVersion = fvi.ToFileVersion();\nConsole.WriteLine(\"File VersionResult: {0}\", fileVersion.Value);\n\n// Both VersionResult objects can be converted to System.Version.\nVersion numericVersion = fileVersion.ToVersion();\nConsole.WriteLine(\"Parsed as System.Version: {0}\", numericVersion);"
-      }
-    },
-    {
-      "id": "096a45ec49b673b20921646d",
-      "exampleId": "Cuemon.Collections.Generic.PartitionerCollection`1#1",
-      "uid": "Cuemon.Collections.Generic.PartitionerCollection`1",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Core@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing Cuemon.Collections.Generic;\n\n            var numbers = new List<int>();\n            for (int i = 1; i <= 50; i++) numbers.Add(i);\n\n            // Process in partitions of 12 items each\n            var partitioner = new PartitionerCollection<int>(numbers, partitionSize: 12);\n\n            Console.WriteLine($\"Total items: {partitioner.Count}\");\n            Console.WriteLine($\"Partition size: {partitioner.PartitionSize}\");\n            Console.WriteLine($\"Total partitions: {partitioner.PartitionsCount}\");\n            Console.WriteLine($\"Items remaining: {partitioner.Remaining}\");\n            Console.WriteLine();\n\n            int partitionIndex = 0;\n            while (partitioner.HasPartitions)\n            {\n                partitionIndex++;\n                Console.Write($\"Partition {partitionIndex}: \");\n                foreach (var item in partitioner)\n                {\n                    Console.Write($\"{item} \");\n                }\n                Console.WriteLine();\n\n                Console.WriteLine();\n                Console.WriteLine($\"Iterated count: {partitioner.IteratedCount}\");\n                Console.WriteLine($\"Has remaining partitions: {partitioner.HasPartitions}\");\n            }"
       }
     },
     {
@@ -2240,27 +2198,6 @@
       }
     },
     {
-      "id": "34dd40245556c272d2dd3d26",
-      "exampleId": "Cuemon.AspNetCore.Mvc.CacheableObjectResultOptions`1#1",
-      "uid": "Cuemon.AspNetCore.Mvc.CacheableObjectResultOptions`1",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.AspNetCore.Mvc@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Security.Cryptography;\nusing System.Text;\nusing Cuemon.AspNetCore.Mvc;\n\nvar options = new CacheableObjectResultOptions<string>\n{\n    ChecksumProvider = value => SHA256.HashData(Encoding.UTF8.GetBytes(value)),\n    WeakChecksumProvider = _ => false,\n    TimestampProvider = _ => DateTime.UtcNow,\n    ChangedTimestampProvider = _ => DateTime.UtcNow\n};\n\noptions.ValidateOptions();\n\nvar data = \"hello-world\";\nbyte[] checksum = options.ChecksumProvider(data);\nConsole.WriteLine($\"Checksum length: {checksum.Length}\"); // 32 bytes (SHA256)\nConsole.WriteLine($\"Created: {options.TimestampProvider(data)}\");"
-      }
-    },
-    {
       "id": "35bcfd7b73138c1d25c37901",
       "exampleId": "Cuemon.Runtime.WatcherOptions#1",
       "uid": "Cuemon.Runtime.WatcherOptions",
@@ -2714,27 +2651,6 @@
       }
     },
     {
-      "id": "3dbd1a9e97c17497277c18d3",
-      "exampleId": "Cuemon.AspNetCore.Authentication.NonceTrackerEntry#1",
-      "uid": "Cuemon.AspNetCore.Authentication.NonceTrackerEntry",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.AspNetCore.Authentication@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing Cuemon.AspNetCore.Authentication;\n\nvar entry = new NonceTrackerEntry(1, DateTime.UtcNow);\nConsole.WriteLine($\"Count: {entry.Count}, Created: {entry.Created}\");"
-      }
-    },
-    {
       "id": "3ddedc003c170d6e2f9598e3",
       "exampleId": "Cuemon.Extensions.MethodDescriptorExtensions#1",
       "uid": "Cuemon.Extensions.MethodDescriptorExtensions",
@@ -2928,6 +2844,27 @@
       }
     },
     {
+      "id": "43d4fc95cdf6faf543952f31",
+      "exampleId": "Cuemon.AspNetCore.Authentication.NonceTrackerEntry#1",
+      "uid": "Cuemon.AspNetCore.Authentication.NonceTrackerEntry",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.AspNetCore.Authentication@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing Cuemon.AspNetCore.Authentication;\n\nvar entry = new NonceTrackerEntry(1, new DateTime(2026, 11, 27, 15, 42, 56, DateTimeKind.Utc));\nConsole.WriteLine($\"Count: {entry.Count}, Created: {entry.Created}\");"
+      }
+    },
+    {
       "id": "441806c905cfc583ffaa10bf",
       "exampleId": "Cuemon.AspNetCore.Mvc.Filters.Cacheable.HttpCacheableOptions#1",
       "uid": "Cuemon.AspNetCore.Mvc.Filters.Cacheable.HttpCacheableOptions",
@@ -2969,6 +2906,27 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing Cuemon.AspNetCore.Mvc;\nusing Microsoft.AspNetCore.Http;\n\nvar forbidden = new ForbiddenResult();\nvar disguised = new ForbiddenResult(StatusCodes.Status404NotFound);\n\nConsole.WriteLine(forbidden.StatusCode);\nConsole.WriteLine(disguised.StatusCode);"
+      }
+    },
+    {
+      "id": "4504a59b4b6d2163cc8829d0",
+      "exampleId": "Cuemon.AspNetCore.Mvc.CacheableObjectResultOptions`1#1",
+      "uid": "Cuemon.AspNetCore.Mvc.CacheableObjectResultOptions`1",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.AspNetCore.Mvc@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Security.Cryptography;\nusing System.Text;\nusing Cuemon.AspNetCore.Mvc;\n\nvar options = new CacheableObjectResultOptions<string>\n{\n    ChecksumProvider = value => SHA256.HashData(Encoding.UTF8.GetBytes(value)),\n    WeakChecksumProvider = _ => false,\n    TimestampProvider = _ => new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),\n    ChangedTimestampProvider = _ => new DateTime(2025, 1, 2, 12, 0, 0, DateTimeKind.Utc)\n};\n\noptions.ValidateOptions();\n\nvar data = \"hello-world\";\nbyte[] checksum = options.ChecksumProvider(data);\nConsole.WriteLine($\"Checksum length: {checksum.Length}\"); // 32 bytes (SHA256)\nConsole.WriteLine($\"Created: {options.TimestampProvider(data)}\");"
       }
     },
     {
@@ -3190,29 +3148,6 @@
           "Cuemon.Kernel@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing Cuemon;\nusing MyApp.Examples;\n\nnew ConvertibleOptionsExample().Demonstrate();\n\nnamespace MyApp.Examples\n{\n    public class ConvertibleOptionsExample\n    {\n        public void Demonstrate()\n        {\n            var options = new ConvertibleOptions();\n            Console.WriteLine($\"Default byte order: {options.ByteOrder}\");\n\n            options.ByteOrder = Endianness.BigEndian;\n            Console.WriteLine($\"Byte order: {options.ByteOrder}\");\n\n            MyValue myValue = new MyValue { Amount = 12345 };\n            byte[] result = Convertible.GetBytes(myValue, o =>\n            {\n                o.ByteOrder = Endianness.BigEndian;\n                o.Converters.Add<MyValue>(value =>\n                {\n                    byte[] bytes = BitConverter.GetBytes(value.Amount);\n                    if (o.ByteOrder == Endianness.BigEndian && BitConverter.IsLittleEndian)\n                    {\n                        Array.Reverse(bytes);\n                    }\n                    return bytes;\n                });\n            });\n\n            Console.WriteLine($\"Converted bytes: {BitConverter.ToString(result)}\");\n        }\n    }\n    public struct MyValue : IConvertible\n    {\n        public int Amount { get; set; }\n\n        public TypeCode GetTypeCode() => TypeCode.Object;\n        public bool ToBoolean(IFormatProvider provider) => Convert.ToBoolean(Amount);\n        public byte ToByte(IFormatProvider provider) => Convert.ToByte(Amount);\n        public char ToChar(IFormatProvider provider) => Convert.ToChar(Amount);\n        public DateTime ToDateTime(IFormatProvider provider) => Convert.ToDateTime(Amount);\n        public decimal ToDecimal(IFormatProvider provider) => Amount;\n        public double ToDouble(IFormatProvider provider) => Amount;\n        public short ToInt16(IFormatProvider provider) => Convert.ToInt16(Amount);\n        public int ToInt32(IFormatProvider provider) => Amount;\n        public long ToInt64(IFormatProvider provider) => Amount;\n        public sbyte ToSByte(IFormatProvider provider) => Convert.ToSByte(Amount);\n        public float ToSingle(IFormatProvider provider) => Amount;\n        public string ToString(IFormatProvider provider) => Amount.ToString(provider);\n        public object ToType(Type conversionType, IFormatProvider provider) => Convert.ChangeType(Amount, conversionType, provider);\n        public ushort ToUInt16(IFormatProvider provider) => Convert.ToUInt16(Amount, provider);\n        public uint ToUInt32(IFormatProvider provider) => Convert.ToUInt32(Amount, provider);\n        public ulong ToUInt64(IFormatProvider provider) => Convert.ToUInt64(Amount, provider);\n    }\n}"
-      }
-    },
-    {
-      "id": "4ad54e348e2d0fb5d6e025be",
-      "exampleId": "Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationHandler#1",
-      "uid": "Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationHandler",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.AspNetCore.Authentication@11.0.0",
-          "Microsoft.Data.Sqlite@11.0.0",
-          "Microsoft.Extensions.DependencyInjection@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Security.Claims;\nusing System.Text;\nusing System.Threading.Tasks;\nusing Cuemon.AspNetCore.Authentication.Basic;\nusing Microsoft.AspNetCore.Authentication;\nusing Microsoft.AspNetCore.Http;\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Net.Http.Headers;\nusing MyApp.Examples;\n\nawait BasicAuthenticationHandlerExample.DemonstrateAsync();\n\nnamespace MyApp.Examples\n{\n    public static class BasicAuthenticationHandlerExample\n    {\n        public static async Task DemonstrateAsync()\n        {\n            var services = new ServiceCollection();\n\n            services.AddLogging();\n            services.AddAuthentication(BasicAuthorizationHeader.Scheme)\n                .AddScheme<BasicAuthenticationOptions, BasicAuthenticationHandler>(BasicAuthorizationHeader.Scheme, options =>\n                {\n                    options.Realm = \"docs-example\";\n                    options.RequireSecureConnection = false;\n                    options.Authenticator = (username, password) =>\n                    {\n                        if (username == \"Agent\" && password == \"Test\")\n                        {\n                            return new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, username) }, BasicAuthorizationHeader.Scheme));\n                        }\n\n                        return null;\n                    };\n                });\n\n            using var provider = services.BuildServiceProvider();\n\n            var challengeContext = new DefaultHttpContext { RequestServices = provider };\n            using (var challengeScope = provider.CreateScope())\n            {\n                var challengeAuth = challengeScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                await challengeAuth.ChallengeAsync(challengeContext, BasicAuthorizationHeader.Scheme, null);\n            }\n            Console.WriteLine($\"WWW-Authenticate: {challengeContext.Response.Headers.WWWAuthenticate}\");\n\n            var authContext = new DefaultHttpContext { RequestServices = provider };\n            var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes(\"Agent:Test\"));\n            authContext.Request.Headers[HeaderNames.Authorization] = $\"{BasicAuthorizationHeader.Scheme} {credentials}\";\n\n            using (var authScope = provider.CreateScope())\n            {\n                var authService = authScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                var result = await authService.AuthenticateAsync(authContext, BasicAuthorizationHeader.Scheme);\n                Console.WriteLine($\"Authenticated: {result.Succeeded}\");\n                Console.WriteLine($\"User: {result.Principal?.Identity?.Name}\");\n            }\n        }\n    }\n}"
       }
     },
     {
@@ -3892,6 +3827,28 @@
       }
     },
     {
+      "id": "56aa06447b1332d53e3c8b4c",
+      "exampleId": "Cuemon.Net.FieldValueSeparator#1",
+      "uid": "Cuemon.Net.FieldValueSeparator",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.0.0",
+          "Cuemon.Net@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Specialized;\nusing Cuemon;\nusing Cuemon.Net;\nusing Cuemon.Net.Collections.Specialized;\n\nvar query = new NameValueCollection\n{\n    [\"page\"] = \"1\",\n    [\"sort\"] = \"asc\"\n};\n\nConsole.WriteLine(Decorator.Enclose(query).ToString(FieldValueSeparator.Ampersand, false));\nConsole.WriteLine(Decorator.Enclose(query).ToString(FieldValueSeparator.Semicolon, false));"
+      }
+    },
+    {
       "id": "56f4ba307e3b51b7d8c2391b",
       "exampleId": "Cuemon.Extensions.AspNetCore.Diagnostics.ApplicationBuilderExtensions#1",
       "uid": "Cuemon.Extensions.AspNetCore.Diagnostics.ApplicationBuilderExtensions",
@@ -3912,28 +3869,6 @@
           "Microsoft.Extensions.DependencyInjection@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing System.Net.Http;\nusing Cuemon.AspNetCore.Diagnostics;\nusing Cuemon.AspNetCore.Http;\nusing Cuemon.Extensions.AspNetCore.Diagnostics;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.AspNetCore.Http;\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Extensions.Hosting;\n\nvar builder = WebApplication.CreateBuilder(new WebApplicationOptions\n{\n    EnvironmentName = Environments.Development\n});\nbuilder.Services.AddLogging();\nbuilder.Services.AddServerTiming();\nbuilder.Services.AddFaultDescriptorOptions();\n\nawait using var app = builder.Build();\napp.Urls.Add(\"http://127.0.0.1:0\");\n\napp.UseServerTiming();\napp.UseFaultDescriptorExceptionHandler();\napp.Run(async context =>\n{\n    if (context.Request.Path == \"/error\")\n    {\n        throw new NotFoundException(\"Resource was not found.\");\n    }\n\n    context.RequestServices.GetRequiredService<IServerTiming>().AddServerTiming(\"db\", TimeSpan.FromMilliseconds(12));\n    await context.Response.WriteAsync(\"ok\");\n});\n\nawait app.StartAsync();\ntry\n{\n    using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };\n    using var okResponse = await client.GetAsync(\"/ok\");\n    Console.WriteLine($\"Server-Timing: {string.Join(\", \", okResponse.Headers.GetValues(ServerTiming.HeaderName))}\");\n\n    using var errorResponse = await client.GetAsync(\"/error\");\n    Console.WriteLine($\"Error status: {(int)errorResponse.StatusCode} {errorResponse.StatusCode}\");\n    Console.WriteLine($\"Error body: {await errorResponse.Content.ReadAsStringAsync()}\");\n}\nfinally\n{\n    await app.StopAsync();\n}"
-      }
-    },
-    {
-      "id": "56aa06447b1332d53e3c8b4c",
-      "exampleId": "Cuemon.Net.FieldValueSeparator#1",
-      "uid": "Cuemon.Net.FieldValueSeparator",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Core@11.0.0",
-          "Cuemon.Net@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Collections.Specialized;\nusing Cuemon;\nusing Cuemon.Net;\nusing Cuemon.Net.Collections.Specialized;\n\nvar query = new NameValueCollection\n{\n    [\"page\"] = \"1\",\n    [\"sort\"] = \"asc\"\n};\n\nConsole.WriteLine(Decorator.Enclose(query).ToString(FieldValueSeparator.Ampersand, false));\nConsole.WriteLine(Decorator.Enclose(query).ToString(FieldValueSeparator.Semicolon, false));"
       }
     },
     {
@@ -4089,6 +4024,27 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing Cuemon.AspNetCore.Authentication;\n\nvar options = new AuthorizationHeaderOptions\n{\n    CredentialsDelimiter = \", \",\n    CredentialsKeyValueDelimiter = \"=\"\n};\n\noptions.ValidateOptions();\n\nConsole.WriteLine(options.CredentialsDelimiter);\nConsole.WriteLine(options.CredentialsKeyValueDelimiter);"
+      }
+    },
+    {
+      "id": "5aa1002526bcd2c7af54c7f9",
+      "exampleId": "Cuemon.TimeRange#1",
+      "uid": "Cuemon.TimeRange",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Globalization;\nusing Cuemon; // for TimeRange\n\n// Define working hours (09:00 to 17:30)\nvar workDay = new TimeRange(\n    TimeSpan.FromHours(9),\n    TimeSpan.FromHours(17.5));\n\nConsole.WriteLine($\"Start: {workDay.Start}\");     // 09:00:00\nConsole.WriteLine($\"End: {workDay.End}\");          // 17:30:00\nConsole.WriteLine($\"Duration: {workDay.Duration}\"); // 08:30:00\n\n// Use inherited formatting\nConsole.WriteLine(workDay.ToString(\"g\", CultureInfo.InvariantCulture));\n// Output: A duration of 00.08:30:00 between 9:00:00 and 17:30:00.\n\n// Create a short break range\nvar lunchBreak = new TimeRange(\n    TimeSpan.FromHours(12),\n    TimeSpan.FromHours(13));\nConsole.WriteLine(lunchBreak.Duration); // 01:00:00"
       }
     },
     {
@@ -4330,27 +4286,6 @@
           "Cuemon.Extensions.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Extensions;\n\nchar[] chars = \"Hello World\".ToCharArray();\nstring text = chars.FromChars();\nIEnumerable<string> strings = chars.ToEnumerable();\nstring alphabet = Enumerable.Range('A', 26).Select(c => (char)c).FromChars();\n\nConsole.WriteLine(text);\nConsole.WriteLine(strings.Count());\nConsole.WriteLine(alphabet);"
-      }
-    },
-    {
-      "id": "5aa1002526bcd2c7af54c7f9",
-      "exampleId": "Cuemon.TimeRange#1",
-      "uid": "Cuemon.TimeRange",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Core@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Globalization;\nusing Cuemon; // for TimeRange\n\n// Define working hours (09:00 to 17:30)\nvar workDay = new TimeRange(\n    TimeSpan.FromHours(9),\n    TimeSpan.FromHours(17.5));\n\nConsole.WriteLine($\"Start: {workDay.Start}\");     // 09:00:00\nConsole.WriteLine($\"End: {workDay.End}\");          // 17:30:00\nConsole.WriteLine($\"Duration: {workDay.Duration}\"); // 08:30:00\n\n// Use inherited formatting\nConsole.WriteLine(workDay.ToString(\"g\", CultureInfo.InvariantCulture));\n// Output: A duration of 00.08:30:00 between 9:00:00 and 17:30:00.\n\n// Create a short break range\nvar lunchBreak = new TimeRange(\n    TimeSpan.FromHours(12),\n    TimeSpan.FromHours(13));\nConsole.WriteLine(lunchBreak.Duration); // 01:00:00"
       }
     },
     {
@@ -5268,6 +5203,29 @@
           "Microsoft.Extensions.DependencyInjection@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing Cuemon.AspNetCore.Configuration;\nusing Cuemon.Extensions.AspNetCore.Configuration;\nusing Cuemon.Security.Cryptography;\nusing Microsoft.Extensions.DependencyInjection;\n\nvar services = new ServiceCollection();\nservices.AddOptions();\nservices.Configure<AssemblyCacheBustingOptions>(options =>\n{\n    options.Assembly = typeof(ReleaseCacheBusting).Assembly;\n    options.Algorithm = UnkeyedCryptoAlgorithm.Sha256;\n    options.ReadByteForByteChecksum = true;\n});\n\nservices.AddAssemblyCacheBusting();\nservices.AddDynamicCacheBusting();\nservices.AddCacheBusting<ReleaseCacheBusting>();\n\nusing var provider = services.BuildServiceProvider();\nvar versions = provider.GetServices<ICacheBusting>().Select(cache => cache.Version).ToList();\n\nConsole.WriteLine(versions.Count);\nConsole.WriteLine(string.Join(\", \", versions));\n\npublic sealed class ReleaseCacheBusting : ICacheBusting\n{\n    public string Version => \"20260618\";\n}"
+      }
+    },
+    {
+      "id": "71007a829e4a49f80912d180",
+      "exampleId": "Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationHandler#1",
+      "uid": "Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationHandler",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.AspNetCore.Authentication@11.0.0",
+          "Microsoft.Data.Sqlite@11.0.0",
+          "Microsoft.Extensions.DependencyInjection@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Security.Claims;\nusing System.Threading.Tasks;\nusing Cuemon.AspNetCore.Authentication;\nusing Cuemon.AspNetCore.Authentication.Digest;\nusing Microsoft.AspNetCore.Authentication;\nusing Microsoft.AspNetCore.Http;\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Extensions.Options;\nusing Microsoft.Net.Http.Headers;\nusing MyApp.Examples;\n\nawait DigestAuthenticationHandlerExample.DemonstrateAsync();\n\nnamespace MyApp.Examples\n{\n    public static class DigestAuthenticationHandlerExample\n    {\n        public static async Task DemonstrateAsync()\n        {\n            var services = new ServiceCollection();\n\n            services.AddLogging();\n            services.AddSingleton<INonceTracker, MemoryNonceTracker>();\n            services.AddAuthentication(DigestAuthorizationHeader.Scheme)\n                .AddScheme<DigestAuthenticationOptions, DigestAuthenticationHandler>(DigestAuthorizationHeader.Scheme, options =>\n                {\n                    options.Realm = \"docs-example\";\n                    options.RequireSecureConnection = false;\n                    options.Authenticator = (string username, out string password) =>\n                    {\n                        password = username == \"Agent\" ? \"Test\" : string.Empty;\n                        return username == \"Agent\"\n                            ? new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, username) }, DigestAuthorizationHeader.Scheme))\n                            : null;\n                    };\n                });\n\n            using var provider = services.BuildServiceProvider();\n            var options = provider.GetRequiredService<IOptionsMonitor<DigestAuthenticationOptions>>().Get(DigestAuthorizationHeader.Scheme);\n\n            var challengeContext = new DefaultHttpContext();\n            using (var challengeScope = provider.CreateScope())\n            {\n                challengeContext.RequestServices = challengeScope.ServiceProvider;\n                var challengeAuth = challengeScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                await challengeAuth.ChallengeAsync(challengeContext, DigestAuthorizationHeader.Scheme, null);\n            }\n\n            var headerBuilder = new DigestAuthorizationHeaderBuilder(options.DigestAlgorithm)\n                .AddRealm(options.Realm)\n                .AddUserName(\"Agent\")\n                .AddUri(\"/\")\n                .AddNc(1)\n                .AddCnonce()\n                .AddQopAuthentication()\n                .AddFromWwwAuthenticateHeader(challengeContext.Response.Headers);\n            headerBuilder.AddResponse(\"Test\", HttpMethods.Get);\n\n            var authContext = new DefaultHttpContext();\n            authContext.Request.Method = HttpMethods.Get;\n            authContext.Request.Path = \"/\";\n            authContext.Request.Headers[HeaderNames.Authorization] = headerBuilder.Build().ToString();\n\n            using (var authScope = provider.CreateScope())\n            {\n                authContext.RequestServices = authScope.ServiceProvider;\n                var authService = authScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                var result = await authService.AuthenticateAsync(authContext, DigestAuthorizationHeader.Scheme);\n                Console.WriteLine($\"Authentication realm: {options.Realm}\");\n                Console.WriteLine($\"Authenticated: {result.Succeeded}\");\n                Console.WriteLine($\"User: {result.Principal?.Identity?.Name}\");\n            }\n        }\n    }\n}"
       }
     },
     {
@@ -6382,28 +6340,6 @@
       }
     },
     {
-      "id": "8eb48fab6caa4c4c83e5a38a",
-      "exampleId": "Cuemon.AspNetCore.Mvc.ContentBasedObjectResultOptions`1#1",
-      "uid": "Cuemon.AspNetCore.Mvc.ContentBasedObjectResultOptions`1",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.AspNetCore.Mvc@11.0.0",
-          "Cuemon.Core@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Security.Cryptography;\nusing System.Text;\nusing Cuemon.AspNetCore.Mvc;\n\nvar options = new ContentBasedObjectResultOptions<string>\n{\n    ChecksumProvider = value => SHA256.HashData(Encoding.UTF8.GetBytes(value)),\n    WeakChecksumProvider = _ => false // use strong ETag\n};\n\n// Validate that the required properties are configured\noptions.ValidateOptions();\n\nConsole.WriteLine(\"ChecksumProvider is configured.\");"
-      }
-    },
-    {
       "id": "8ece33a7928a7d6dfdc4cd18",
       "exampleId": "Cuemon.Threading.AsyncActionFactory#1",
       "uid": "Cuemon.Threading.AsyncActionFactory",
@@ -6471,6 +6407,27 @@
         "expectedStatusCode": 200,
         "expectedBodyContains": "Https://static.example.com",
         "startupDelayMs": 1000
+      }
+    },
+    {
+      "id": "8ff0cc78ea5c2f1c264cb75e",
+      "exampleId": "Cuemon.AspNetCore.Mvc.CacheableFactory#1",
+      "uid": "Cuemon.AspNetCore.Mvc.CacheableFactory",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.AspNetCore.Mvc@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Security.Cryptography;\nusing System.Text;\nusing Cuemon.AspNetCore.Mvc;\nusing Cuemon.Data.Integrity;\n\nvar content = \"hello-world\";\n\nvar lastModified = CacheableFactory.CreateHttpLastModified(content, o =>\n{\n    o.TimestampProvider = _ => DateTime.UtcNow;\n    o.ChangedTimestampProvider = _ => DateTime.UtcNow;\n});\n\nvar entityTag = CacheableFactory.CreateHttpEntityTag(content, o =>\n{\n    o.ChecksumProvider = value => SHA256.HashData(Encoding.UTF8.GetBytes(value));\n    o.WeakChecksumProvider = _ => false;\n});\n\nvar combined = CacheableFactory.Create(content, o =>\n{\n    o.TimestampProvider = _ => DateTime.UtcNow;\n    o.ChecksumProvider = value => SHA256.HashData(Encoding.UTF8.GetBytes(value));\n    o.ChangedTimestampProvider = _ => DateTime.UtcNow;\n    o.WeakChecksumProvider = _ => false;\n});\n\nConsole.WriteLine(lastModified is ICacheableObjectResult);\nConsole.WriteLine(entityTag is ICacheableObjectResult);\nConsole.WriteLine(combined is ICacheableObjectResult);\nConsole.WriteLine(((IEntityDataIntegrity)combined).Checksum.GetBytes().Length);\nConsole.WriteLine(combined.Value);"
       }
     },
     {
@@ -6686,6 +6643,29 @@
           "Cuemon.Data@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.IO;\nusing System.Xml;\nusing Cuemon.Data.Xml;\n\n// Create XML data to read (attributes on each record element form one tabular row)\nvar xml = @\"<records>\n    <record id=\"\"1\"\" name=\"\"Alice\"\" score=\"\"95.5\"\" />\n    <record id=\"\"2\"\" name=\"\"Bob\"\" score=\"\"87.0\"\" />\n    <record id=\"\"3\"\" name=\"\"Charlie\"\" score=\"\"92.3\"\" />\n</records>\";\n\nusing var stringReader = new StringReader(xml);\nusing var xmlReader = XmlReader.Create(stringReader);\n\n// Create the XmlDataReader\nusing var dataReader = new XmlDataReader(xmlReader);\n\nint fieldCount = 0;\n\n// Read through the records like a database result set\nwhile (dataReader.Read())\n{\n    fieldCount = dataReader.FieldCount;\n    Console.WriteLine($\"Row {dataReader.RowCount}:\");\n    Console.WriteLine($\"  Id: {dataReader[\"id\"]}\");\n    Console.WriteLine($\"  Name: {dataReader[\"name\"]}\");\n    Console.WriteLine($\"  Score: {dataReader[\"score\"]}\");\n    Console.WriteLine($\"  Depth: {dataReader.Depth}\");\n}\n\nConsole.WriteLine($\"Total rows read: {dataReader.RowCount}\");\n\n// Verify field count captured while reading rows\nConsole.WriteLine($\"Fields per row: {fieldCount}\");"
+      }
+    },
+    {
+      "id": "969f33e6d5ce413930fa7124",
+      "exampleId": "Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationHandler#1",
+      "uid": "Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationHandler",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.AspNetCore.Authentication@11.0.0",
+          "Microsoft.Data.Sqlite@11.0.0",
+          "Microsoft.Extensions.DependencyInjection@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Security.Claims;\nusing System.Text;\nusing System.Threading.Tasks;\nusing Cuemon.AspNetCore.Authentication.Basic;\nusing Microsoft.AspNetCore.Authentication;\nusing Microsoft.AspNetCore.Http;\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Net.Http.Headers;\nusing MyApp.Examples;\n\nawait BasicAuthenticationHandlerExample.DemonstrateAsync();\n\nnamespace MyApp.Examples\n{\n    public static class BasicAuthenticationHandlerExample\n    {\n        public static async Task DemonstrateAsync()\n        {\n            var services = new ServiceCollection();\n\n            services.AddLogging();\n            services.AddAuthentication(BasicAuthorizationHeader.Scheme)\n                .AddScheme<BasicAuthenticationOptions, BasicAuthenticationHandler>(BasicAuthorizationHeader.Scheme, options =>\n                {\n                    options.Realm = \"docs-example\";\n                    options.RequireSecureConnection = false;\n                    options.Authenticator = (username, password) =>\n                    {\n                        if (username == \"Agent\" && password == \"Test\")\n                        {\n                            return new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, username) }, BasicAuthorizationHeader.Scheme));\n                        }\n\n                        return null;\n                    };\n                });\n\n            using var provider = services.BuildServiceProvider();\n\n            using (var challengeScope = provider.CreateScope())\n            {\n                var challengeContext = new DefaultHttpContext { RequestServices = challengeScope.ServiceProvider };\n                var challengeAuth = challengeScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                await challengeAuth.ChallengeAsync(challengeContext, BasicAuthorizationHeader.Scheme, null);\n                Console.WriteLine($\"WWW-Authenticate: {challengeContext.Response.Headers.WWWAuthenticate}\");\n            }\n\n            using (var authScope = provider.CreateScope())\n            {\n                var authContext = new DefaultHttpContext { RequestServices = authScope.ServiceProvider };\n                var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes(\"Agent:Test\"));\n                authContext.Request.Headers[HeaderNames.Authorization] = $\"{BasicAuthorizationHeader.Scheme} {credentials}\";\n                var authService = authScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                var result = await authService.AuthenticateAsync(authContext, BasicAuthorizationHeader.Scheme);\n                Console.WriteLine($\"Authenticated: {result.Succeeded}\");\n                Console.WriteLine($\"User: {result.Principal?.Identity?.Name}\");\n            }\n        }\n    }\n}"
       }
     },
     {
@@ -7514,6 +7494,27 @@
       }
     },
     {
+      "id": "a9241dfa3e8f603def8285cd",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerCollection`1#1",
+      "uid": "Cuemon.Collections.Generic.PartitionerCollection`1",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing Cuemon.Collections.Generic;\n\nvar numbers = new List<int>();\nfor (int i = 1; i <= 50; i++) numbers.Add(i);\n\n// Process in partitions of 12 items each\nvar partitioner = new PartitionerCollection<int>(numbers, partitionSize: 12);\n\nConsole.WriteLine($\"Total items: {partitioner.Count}\");\nConsole.WriteLine($\"Partition size: {partitioner.PartitionSize}\");\nConsole.WriteLine($\"Total partitions: {partitioner.PartitionsCount}\");\nConsole.WriteLine($\"Items remaining: {partitioner.Remaining}\");\nConsole.WriteLine();\n\nint partitionIndex = 0;\nwhile (partitioner.HasPartitions)\n{\n    partitionIndex++;\n    Console.Write($\"Partition {partitionIndex}: \");\n    foreach (var item in partitioner)\n    {\n        Console.Write($\"{item} \");\n    }\n    Console.WriteLine();\n\n    Console.WriteLine();\n    Console.WriteLine($\"Iterated count: {partitioner.IteratedCount}\");\n    Console.WriteLine($\"Has remaining partitions: {partitioner.HasPartitions}\");\n}"
+      }
+    },
+    {
       "id": "a9392514ecb9f01142339915",
       "exampleId": "Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationMiddleware#1",
       "uid": "Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationMiddleware",
@@ -7578,9 +7579,9 @@
       }
     },
     {
-      "id": "a9c21ea8954b3fe52501f453",
-      "exampleId": "Cuemon.AspNetCore.Mvc.CacheableFactory#1",
-      "uid": "Cuemon.AspNetCore.Mvc.CacheableFactory",
+      "id": "aa20d15c123168d422065d85",
+      "exampleId": "Cuemon.Extensions.DependencyInjection.TypeForwardServiceOptions#1",
+      "uid": "Cuemon.Extensions.DependencyInjection.TypeForwardServiceOptions",
       "fenceOrdinal": 1,
       "strategy": "standalone",
       "transports": [
@@ -7593,9 +7594,54 @@
         "mode": "console",
         "framework": "net10.0",
         "dependsOn": [
-          "Cuemon.AspNetCore.Mvc@11.0.0"
+          "Cuemon.Extensions.DependencyInjection@11.0.0",
+          "Microsoft.Extensions.DependencyInjection@11.0.0"
         ],
-        "source": "// Program.cs\nusing System;\nusing System.Security.Cryptography;\nusing System.Text;\nusing Cuemon.AspNetCore.Mvc;\n\nvar content = \"hello-world\";\n\nvar lastModified = CacheableFactory.CreateHttpLastModified(content, o =>\n{\n    o.TimestampProvider = _ => DateTime.UtcNow;\n    o.ChangedTimestampProvider = _ => DateTime.UtcNow;\n});\n\nvar entityTag = CacheableFactory.CreateHttpEntityTag(content, o =>\n{\n    o.ChecksumProvider = value => SHA256.HashData(Encoding.UTF8.GetBytes(value));\n    o.WeakChecksumProvider = _ => false;\n});\n\nvar combined = CacheableFactory.Create(content, o =>\n{\n    o.TimestampProvider = _ => DateTime.UtcNow;\n    o.ChecksumProvider = value => SHA256.HashData(Encoding.UTF8.GetBytes(value));\n    o.ChangedTimestampProvider = _ => DateTime.UtcNow;\n    o.WeakChecksumProvider = _ => false;\n});\n\nConsole.WriteLine(lastModified is ICacheableObjectResult);\nConsole.WriteLine(entityTag is ICacheableObjectResult);\nConsole.WriteLine(combined is ICacheableObjectResult);"
+        "source": "// Program.cs\nusing System;\nusing Cuemon.Extensions.DependencyInjection;\nusing Microsoft.Extensions.DependencyInjection;\nusing Cuemon.Docs.Samples.DependencyInjection;\n\nTypeForwardServiceOptionsExample.Demonstrate();\n\nnamespace Cuemon.Docs.Samples.DependencyInjection\n{\n    public static class TypeForwardServiceOptionsExample\n    {\n        public static void Demonstrate()\n        {\n            var forwarding = new TypeForwardServiceOptions\n            {\n                Lifetime = ServiceLifetime.Singleton,\n                NestedTypeSelector = type => type.GetInterfaces(),\n                NestedTypePredicate = type => type == typeof(IMessageHandler)\n            };\n\n            Console.WriteLine(forwarding.UseNestedTypeForwarding);\n            forwarding.ValidateOptions();\n\n            var services = new ServiceCollection();\n            services.Add<MessageDispatcher>(options =>\n            {\n                options.Lifetime = forwarding.Lifetime;\n                options.UseNestedTypeForwarding = forwarding.UseNestedTypeForwarding;\n                options.NestedTypeSelector = forwarding.NestedTypeSelector;\n                options.NestedTypePredicate = forwarding.NestedTypePredicate;\n            });\n\n            using var provider = services.BuildServiceProvider();\n\n            var dispatcher = provider.GetRequiredService<MessageDispatcher>();\n            var handler = provider.GetRequiredService<IMessageHandler>();\n            var diagnostics = provider.GetService<IDiagnosticSink>();\n\n            Console.WriteLine(object.ReferenceEquals(dispatcher, handler));\n            Console.WriteLine(diagnostics is null);\n        }\n\n        public interface IMessageHandler\n        {\n            void Handle(string message);\n        }\n\n        public interface IDiagnosticSink\n        {\n            void Write(string message);\n        }\n\n        public sealed class MessageDispatcher : IMessageHandler, IDiagnosticSink\n        {\n            public void Handle(string message)\n            {\n                Console.WriteLine(message);\n            }\n\n            public void Write(string message)\n            {\n                Console.WriteLine(message);\n            }\n        }\n    }\n}"
+      }
+    },
+    {
+      "id": "aa961b0a9781b98d35f11e61",
+      "exampleId": "Cuemon.Extensions.AspNetCore.Mvc.Formatters.Xml.XmlSerializationOutputFormatter#1",
+      "uid": "Cuemon.Extensions.AspNetCore.Mvc.Formatters.Xml.XmlSerializationOutputFormatter",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.0.0",
+          "Cuemon.Extensions.AspNetCore.Mvc.Formatters.Xml@11.0.0",
+          "Cuemon.Xml@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing Cuemon.Extensions.AspNetCore.Mvc.Formatters.Xml;\nusing Cuemon.Xml.Serialization.Formatters;\n\nvar options = new XmlFormatterOptions();\nvar formatter = new XmlSerializationOutputFormatter(options);\n\nConsole.WriteLine($\"Supported media types: {string.Join(\", \", formatter.SupportedMediaTypes)}\");\nConsole.WriteLine($\"Supported encodings: {string.Join(\", \", formatter.SupportedEncodings.Select(e => e.WebName))}\");"
+      }
+    },
+    {
+      "id": "aae23689419b3461efdffd94",
+      "exampleId": "Cuemon.Security.CyclicRedundancyCheckOptions#1",
+      "uid": "Cuemon.Security.CyclicRedundancyCheckOptions",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Text;\nusing Cuemon;\nusing Cuemon.Security;\n\nvar options = new CyclicRedundancyCheckOptions\n{\n    ByteOrder = Endianness.LittleEndian,\n    ReflectInput = true,\n    ReflectOutput = true\n};\n\nvar checksum = new CyclicRedundancyCheck32(setup: configured =>\n{\n    configured.ByteOrder = options.ByteOrder;\n    configured.ReflectInput = options.ReflectInput;\n    configured.ReflectOutput = options.ReflectOutput;\n});\n\nConsole.WriteLine(options.ByteOrder);\nConsole.WriteLine(options.ReflectInput);\nConsole.WriteLine(options.ReflectOutput);\nConsole.WriteLine(checksum.ComputeHash(Encoding.ASCII.GetBytes(\"123456789\")).ToHexadecimalString());"
       }
     },
     {
@@ -7906,6 +7952,29 @@
       }
     },
     {
+      "id": "b1324185b1e175d190595ad7",
+      "exampleId": "Cuemon.AspNetCore.Authentication.Hmac.HmacAuthenticationHandler#1",
+      "uid": "Cuemon.AspNetCore.Authentication.Hmac.HmacAuthenticationHandler",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.AspNetCore.Authentication@11.0.0",
+          "Microsoft.Data.Sqlite@11.0.0",
+          "Microsoft.Extensions.DependencyInjection@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Security.Claims;\nusing System.Threading.Tasks;\nusing Cuemon.AspNetCore.Authentication.Hmac;\nusing Microsoft.AspNetCore.Authentication;\nusing Microsoft.AspNetCore.Http;\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Net.Http.Headers;\nusing MyApp.Examples;\n\nawait HmacAuthenticationHandlerExample.DemonstrateAsync();\n\nnamespace MyApp.Examples\n{\n    public static class HmacAuthenticationHandlerExample\n    {\n        public static async Task DemonstrateAsync()\n        {\n            const string authenticationScheme = \"hmac-docs\";\n            var services = new ServiceCollection();\n\n            services.AddLogging();\n            services.AddAuthentication(authenticationScheme)\n                .AddScheme<HmacAuthenticationOptions, HmacAuthenticationHandler>(authenticationScheme, options =>\n                {\n                    options.AuthenticationScheme = authenticationScheme;\n                    options.RequireSecureConnection = false;\n                    options.Authenticator = (string clientId, out string clientSecret) =>\n                    {\n                        clientSecret = clientId == \"Agent-Api\" ? \"Test\" : string.Empty;\n                        return clientId == \"Agent-Api\"\n                            ? new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, clientId) }, authenticationScheme))\n                            : null;\n                    };\n                });\n\n            using var provider = services.BuildServiceProvider();\n\n            var challengeContext = new DefaultHttpContext();\n            using (var challengeScope = provider.CreateScope())\n            {\n                challengeContext.RequestServices = challengeScope.ServiceProvider;\n                var challengeAuth = challengeScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                await challengeAuth.ChallengeAsync(challengeContext, authenticationScheme, null);\n            }\n            Console.WriteLine($\"WWW-Authenticate: {challengeContext.Response.Headers.WWWAuthenticate}\");\n\n            var authContext = new DefaultHttpContext();\n            authContext.Request.Method = HttpMethods.Get;\n            authContext.Request.Scheme = \"https\";\n            authContext.Request.Host = new HostString(\"www.cuemon.net\");\n            authContext.Request.Path = \"/orders\";\n            authContext.Request.Headers[HeaderNames.Date] = DateTime.UtcNow.ToString(\"R\");\n\n            var token = new HmacAuthorizationHeaderBuilder(authenticationScheme)\n                .AddFromRequest(authContext.Request)\n                .AddClientId(\"Agent-Api\")\n                .AddClientSecret(\"Test\")\n                .AddCredentialScope(\"20150830/us-east-1/iam/aws4_request\")\n                .Build()\n                .ToString();\n\n            authContext.Request.Headers[HeaderNames.Authorization] = token;\n\n            using (var authScope = provider.CreateScope())\n            {\n                authContext.RequestServices = authScope.ServiceProvider;\n                var authService = authScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                var result = await authService.AuthenticateAsync(authContext, authenticationScheme);\n                Console.WriteLine($\"Authenticated: {result.Succeeded}\");\n                Console.WriteLine($\"Client: {result.Principal?.Identity?.Name}\");\n            }\n        }\n    }\n}"
+      }
+    },
+    {
       "id": "b1fe980dc799326bfed8dccf",
       "exampleId": "Cuemon.Collections.Generic.DynamicComparer#1",
       "uid": "Cuemon.Collections.Generic.DynamicComparer",
@@ -8206,6 +8275,27 @@
       }
     },
     {
+      "id": "b7230158ba59d0682d94a779",
+      "exampleId": "Cuemon.AspNetCore.Authentication.Hmac.HmacFields#1",
+      "uid": "Cuemon.AspNetCore.Authentication.Hmac.HmacFields",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.AspNetCore.Authentication@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Net.Http;\nusing Cuemon.AspNetCore.Authentication.Hmac;\n\nusing var request = new HttpRequestMessage(HttpMethod.Get, \"https://api.example.com/resource\");\nrequest.Headers.Date = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);\nrequest.Headers.Host = \"api.example.com\";\n\nvar builder = new HmacAuthorizationHeaderBuilder()\n    .AddFromRequest(request)\n    .AddClientId(\"my-client\")\n    .AddClientSecret(\"my-secret\")\n    .AddCredentialScope(\"20250101/us-east-1/service/aws4_request\");\n\nvar header = builder.Build();\n\nstring schemeField = HmacFields.Scheme;\nstring signedHeadersField = HmacFields.SignedHeaders;\nstring canonicalRequestField = HmacFields.CanonicalRequest;\nConsole.WriteLine($\"Header: {header}\");\nConsole.WriteLine($\"Fields: {schemeField}, {signedHeadersField}, {canonicalRequestField}\");"
+      }
+    },
+    {
       "id": "b7d831942ac1e33a1435d49f",
       "exampleId": "Cuemon.Net.Http.HttpManagerOptions#1",
       "uid": "Cuemon.Net.Http.HttpManagerOptions",
@@ -8312,6 +8402,27 @@
           "Microsoft.Extensions.DependencyInjection@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing System.Net.Http;\nusing Cuemon;\nusing Cuemon.AspNetCore.Http.Throttling;\nusing Cuemon.Extensions.AspNetCore.Http.Throttling;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.AspNetCore.Http;\nusing Microsoft.Extensions.DependencyInjection;\n\nvar builder = WebApplication.CreateBuilder();\nbuilder.Services.AddLogging();\nbuilder.Services.AddMemoryThrottlingCache();\nbuilder.Services.AddThrottlingSentinelOptions(options =>\n{\n    options.Quota = new ThrottleQuota(100, 1, TimeUnit.Minutes);\n    options.ContextResolver = context => context.Connection.RemoteIpAddress?.ToString() ?? \"unknown\";\n});\n\nawait using var app = builder.Build();\napp.Urls.Add(\"http://127.0.0.1:0\");\n\napp.UseThrottlingSentinel();\napp.Run(context => context.Response.WriteAsync(\"ok\"));\n\nawait app.StartAsync();\ntry\n{\n    using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };\n    using var response = await client.GetAsync(\"/\");\n    Console.WriteLine($\"Status: {(int)response.StatusCode}\");\n    foreach (var header in response.Headers.Where(h => h.Key.Contains(\"RateLimit\", StringComparison.OrdinalIgnoreCase)))\n    {\n        Console.WriteLine($\"{header.Key}: {string.Join(\", \", header.Value)}\");\n    }\n}\nfinally\n{\n    await app.StopAsync();\n}"
+      }
+    },
+    {
+      "id": "baa6719012d30b6fda2e6a16",
+      "exampleId": "Cuemon.Extensions.Text.Json.Converters.ExceptionConverter#1",
+      "uid": "Cuemon.Extensions.Text.Json.Converters.ExceptionConverter",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Extensions.Text.Json@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Text.Json;\nusing System.Text.Json.Serialization.Metadata;\nusing Cuemon.Extensions.Text.Json.Converters;\n\nvar options = new JsonSerializerOptions\n{\n    TypeInfoResolver = new DefaultJsonTypeInfoResolver(),\n    WriteIndented = true\n};\n\n// Include both stack trace and exception data\noptions.Converters.Add(new ExceptionConverter(includeStackTrace: true, includeData: true));\n\nvar inner = new InvalidOperationException(\"Inner operation failed.\");\nInvalidOperationException ex;\ntry\n{\n    throw new InvalidOperationException(\"Outer operation failed.\", inner);\n}\ncatch (InvalidOperationException caught)\n{\n    ex = caught;\n    ex.Source = \"MyApp\";\n    ex.Data[\"CorrelationId\"] = \"abc-123\";\n}\n\nstring json = JsonSerializer.Serialize(ex, options);\nConsole.WriteLine(json);"
       }
     },
     {
@@ -8568,27 +8679,6 @@
           "Cuemon.Kernel@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon;\nusing Cuemon.Collections.Generic;\n\nIDictionary<int, string> catalog = new Dictionary<int, string>\n{\n    [1] = \"apples\",\n    [2] = \"bananas\"\n};\n\nvar decorated = Decorator.Enclose(catalog);\nstring fallback = decorated.GetValueOrDefault(3, () => \"not found\");\nbool found = decorated.TryGetValueOrFallback(42, keys => 2, out var alias);\nbool added = decorated.TryAdd(3, \"cherries\");\ndecorated.AddOrUpdate(2, \"blueberries\");\nKeyValuePair<int, string>[] entries = decorated.ToEnumerable().ToArray();\n\nIDictionary<int, string> copy = decorated.CopyTo(new Dictionary<int, string>());\n\nIDictionary<int, Dictionary<int, int>> depthIndexes = new Dictionary<int, Dictionary<int, int>>();\nint depthIndex = Decorator.Enclose(depthIndexes).GetDepthIndex(readerDepth: 0, index: 1, nesting: 0);\n\nConsole.WriteLine($\"Fallback: {fallback}\");\nConsole.WriteLine($\"Found fallback key: {found} -> {alias}\");\nConsole.WriteLine($\"Added key 3: {added}\");\nConsole.WriteLine($\"Enumerated entries: {entries.Length}\");\nConsole.WriteLine($\"Copied entries: {copy.Count}\");\nConsole.WriteLine($\"Depth index: {depthIndex}\");"
-      }
-    },
-    {
-      "id": "baa6719012d30b6fda2e6a16",
-      "exampleId": "Cuemon.Extensions.Text.Json.Converters.ExceptionConverter#1",
-      "uid": "Cuemon.Extensions.Text.Json.Converters.ExceptionConverter",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Extensions.Text.Json@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Text.Json;\nusing System.Text.Json.Serialization.Metadata;\nusing Cuemon.Extensions.Text.Json.Converters;\n\nvar options = new JsonSerializerOptions\n{\n    TypeInfoResolver = new DefaultJsonTypeInfoResolver(),\n    WriteIndented = true\n};\n\n// Include both stack trace and exception data\noptions.Converters.Add(new ExceptionConverter(includeStackTrace: true, includeData: true));\n\nvar inner = new InvalidOperationException(\"Inner operation failed.\");\nInvalidOperationException ex;\ntry\n{\n    throw new InvalidOperationException(\"Outer operation failed.\", inner);\n}\ncatch (InvalidOperationException caught)\n{\n    ex = caught;\n    ex.Source = \"MyApp\";\n    ex.Data[\"CorrelationId\"] = \"abc-123\";\n}\n\nstring json = JsonSerializer.Serialize(ex, options);\nConsole.WriteLine(json);"
       }
     },
     {
@@ -9200,6 +9290,28 @@
       }
     },
     {
+      "id": "caaa6221b36cc8db6affaba4",
+      "exampleId": "Cuemon.Extensions.ActionExtensions#1",
+      "uid": "Cuemon.Extensions.ActionExtensions",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Extensions.Core@11.0.0",
+          "Cuemon.Kernel@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing Cuemon.Configuration;\nusing Cuemon.Extensions;\nusing MyApp.Examples;\n\nActionExtensionsExample.Demonstrate();\n\nnamespace MyApp.Examples\n{\n    public static class ActionExtensionsExample\n    {\n        private sealed class MyOptions : IParameterObject\n        {\n            public string Delimiter { get; set; } = \",\";\n\n            public string Qualifier { get; set; } = \"\\\"\";\n        }\n\n        private sealed class MyService\n        {\n            public string ConnectionString { get; set; } = string.Empty;\n\n            public int Timeout { get; set; } = 30;\n        }\n\n        public static void Demonstrate()\n        {\n            var options = new Action<MyOptions>(setup =>\n            {\n                setup.Delimiter = \";\";\n                setup.Qualifier = \"'\";\n            }).Configure();\n\n            var service = new Action<MyService>(factory =>\n            {\n                factory.ConnectionString = \"Server=(localdb)\\\\MSSQLLocalDB;Database=Docs\";\n                factory.Timeout = 60;\n            }).CreateInstance();\n\n            Console.WriteLine($\"{options.Delimiter} {options.Qualifier}\");\n            Console.WriteLine($\"{service.ConnectionString} ({service.Timeout}s)\");\n        }\n    }\n}"
+      }
+    },
+    {
       "id": "cad53a17142a959f8ec417ab",
       "exampleId": "Cuemon.Xml.Serialization.Converters.FailureConverter#1",
       "uid": "Cuemon.Xml.Serialization.Converters.FailureConverter",
@@ -9373,6 +9485,28 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Collections.Generic;\n\n            var fruits = new[] { \"Apple\", \"Banana\", \"Cherry\", \"Date\", \"Elderberry\", \"Fig\", \"Grape\", \"Honeydew\" };\n\n            // Show page 2 with 3 items per page\n            var page = new PaginationEnumerable<string>(fruits, () => fruits.Length, setup =>\n            {\n                setup.PageSize = 3;\n                setup.PageNumber = 2;\n            });\n\n            Console.WriteLine($\"Page {2} of {page.PageCount} (total items: {page.TotalElementCount})\");\n            Console.WriteLine($\"Has previous page: {page.HasPreviousPage}\");\n            Console.WriteLine($\"Has next page: {page.HasNextPage}\");\n            Console.WriteLine(\"Items on this page:\");\n            foreach (var item in page)\n            {\n                Console.WriteLine($\"  {item}\");\n\n}"
+      }
+    },
+    {
+      "id": "cd971d947e977fe97a4579a5",
+      "exampleId": "Cuemon.AspNetCore.Mvc.ContentBasedObjectResultOptions`1#1",
+      "uid": "Cuemon.AspNetCore.Mvc.ContentBasedObjectResultOptions`1",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.AspNetCore.Mvc@11.0.0",
+          "Cuemon.Core@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Security.Cryptography;\nusing System.Text;\nusing Cuemon.AspNetCore.Mvc;\n\nvar options = new ContentBasedObjectResultOptions<string>\n{\n    ChecksumProvider = value => SHA256.HashData(Encoding.UTF8.GetBytes(value)),\n    WeakChecksumProvider = _ => false // use strong ETag\n};\n\n// Validate that the required properties are configured\noptions.ValidateOptions();\n\nConsole.WriteLine(options.ChecksumProvider(\"hello-world\").Length);\nConsole.WriteLine(options.WeakChecksumProvider(\"hello-world\"));"
       }
     },
     {
@@ -9566,28 +9700,6 @@
           "Cuemon.Extensions.Xml@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.IO;\nusing System.Text;\nusing System.Xml;\nusing Cuemon.Extensions.Xml;\n\nvar xml = \"<?xml version=\\\"1.0\\\"?><root><!--comment--><item>42</item></root>\";\nvar filePath = Path.Combine(AppContext.BaseDirectory, \"settings.xml\");\nFile.WriteAllText(filePath, xml, Encoding.UTF8);\n\ntry\n{\n    using var reader = new Uri(filePath).ToXmlReader(settings =>\n    {\n        settings.IgnoreComments = true;\n        settings.DtdProcessing = DtdProcessing.Ignore;\n    });\n\n    if (reader.MoveToFirstElement())\n    {\n        Console.WriteLine(reader.LocalName);\n    }\n}\nfinally\n{\n    if (File.Exists(filePath))\n    {\n        File.Delete(filePath);\n    }\n}"
-      }
-    },
-    {
-      "id": "caaa6221b36cc8db6affaba4",
-      "exampleId": "Cuemon.Extensions.ActionExtensions#1",
-      "uid": "Cuemon.Extensions.ActionExtensions",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Extensions.Core@11.0.0",
-          "Cuemon.Kernel@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing Cuemon.Configuration;\nusing Cuemon.Extensions;\nusing MyApp.Examples;\n\nActionExtensionsExample.Demonstrate();\n\nnamespace MyApp.Examples\n{\n    public static class ActionExtensionsExample\n    {\n        private sealed class MyOptions : IParameterObject\n        {\n            public string Delimiter { get; set; } = \",\";\n\n            public string Qualifier { get; set; } = \"\\\"\";\n        }\n\n        private sealed class MyService\n        {\n            public string ConnectionString { get; set; } = string.Empty;\n\n            public int Timeout { get; set; } = 30;\n        }\n\n        public static void Demonstrate()\n        {\n            var options = new Action<MyOptions>(setup =>\n            {\n                setup.Delimiter = \";\";\n                setup.Qualifier = \"'\";\n            }).Configure();\n\n            var service = new Action<MyService>(factory =>\n            {\n                factory.ConnectionString = \"Server=(localdb)\\\\MSSQLLocalDB;Database=Docs\";\n                factory.Timeout = 60;\n            }).CreateInstance();\n\n            Console.WriteLine($\"{options.Delimiter} {options.Qualifier}\");\n            Console.WriteLine($\"{service.ConnectionString} ({service.Timeout}s)\");\n        }\n    }\n}"
       }
     },
     {
@@ -10722,29 +10834,6 @@
       }
     },
     {
-      "id": "e448262b2e3284dee2997572",
-      "exampleId": "Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationHandler#1",
-      "uid": "Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationHandler",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.AspNetCore.Authentication@11.0.0",
-          "Microsoft.Data.Sqlite@11.0.0",
-          "Microsoft.Extensions.DependencyInjection@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Security.Claims;\nusing System.Threading.Tasks;\nusing Cuemon.AspNetCore.Authentication;\nusing Cuemon.AspNetCore.Authentication.Digest;\nusing Microsoft.AspNetCore.Authentication;\nusing Microsoft.AspNetCore.Http;\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Extensions.Options;\nusing Microsoft.Net.Http.Headers;\nusing MyApp.Examples;\n\nawait DigestAuthenticationHandlerExample.DemonstrateAsync();\n\nnamespace MyApp.Examples\n{\n    public static class DigestAuthenticationHandlerExample\n    {\n        public static async Task DemonstrateAsync()\n        {\n            var services = new ServiceCollection();\n\n            services.AddLogging();\n            services.AddSingleton<INonceTracker, MemoryNonceTracker>();\n            services.AddAuthentication(DigestAuthorizationHeader.Scheme)\n                .AddScheme<DigestAuthenticationOptions, DigestAuthenticationHandler>(DigestAuthorizationHeader.Scheme, options =>\n                {\n                    options.Realm = \"docs-example\";\n                    options.RequireSecureConnection = false;\n                    options.Authenticator = (string username, out string password) =>\n                    {\n                        password = username == \"Agent\" ? \"Test\" : string.Empty;\n                        return username == \"Agent\"\n                            ? new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, username) }, DigestAuthorizationHeader.Scheme))\n                            : null;\n                    };\n                });\n\n            using var provider = services.BuildServiceProvider();\n            var options = provider.GetRequiredService<IOptionsMonitor<DigestAuthenticationOptions>>().Get(DigestAuthorizationHeader.Scheme);\n\n            var challengeContext = new DefaultHttpContext { RequestServices = provider };\n            using (var challengeScope = provider.CreateScope())\n            {\n                var challengeAuth = challengeScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                await challengeAuth.ChallengeAsync(challengeContext, DigestAuthorizationHeader.Scheme, null);\n            }\n\n            var headerBuilder = new DigestAuthorizationHeaderBuilder(options.DigestAlgorithm)\n                .AddRealm(options.Realm)\n                .AddUserName(\"Agent\")\n                .AddUri(\"/\")\n                .AddNc(1)\n                .AddCnonce()\n                .AddQopAuthentication()\n                .AddFromWwwAuthenticateHeader(challengeContext.Response.Headers);\n            headerBuilder.AddResponse(\"Test\", HttpMethods.Get);\n\n            var authContext = new DefaultHttpContext { RequestServices = provider };\n            authContext.Request.Method = HttpMethods.Get;\n            authContext.Request.Path = \"/\";\n            authContext.Request.Headers[HeaderNames.Authorization] = headerBuilder.Build().ToString();\n\n            using (var authScope = provider.CreateScope())\n            {\n                var authService = authScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                var result = await authService.AuthenticateAsync(authContext, DigestAuthorizationHeader.Scheme);\n                Console.WriteLine($\"Authentication realm: {options.Realm}\");\n                Console.WriteLine($\"Authenticated: {result.Succeeded}\");\n                Console.WriteLine($\"User: {result.Principal?.Identity?.Name}\");\n            }\n        }\n    }\n}"
-      }
-    },
-    {
       "id": "e4505be4d29a05cf0dff5dd3",
       "exampleId": "Cuemon.Extensions.Xml.Linq.StringExtensions#1",
       "uid": "Cuemon.Extensions.Xml.Linq.StringExtensions",
@@ -11157,29 +11246,6 @@
       }
     },
     {
-      "id": "eb442a69d4b162d3db44ca60",
-      "exampleId": "Cuemon.AspNetCore.Authentication.Hmac.HmacAuthenticationHandler#1",
-      "uid": "Cuemon.AspNetCore.Authentication.Hmac.HmacAuthenticationHandler",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.AspNetCore.Authentication@11.0.0",
-          "Microsoft.Data.Sqlite@11.0.0",
-          "Microsoft.Extensions.DependencyInjection@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Security.Claims;\nusing System.Threading.Tasks;\nusing Cuemon.AspNetCore.Authentication.Hmac;\nusing Microsoft.AspNetCore.Authentication;\nusing Microsoft.AspNetCore.Http;\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Net.Http.Headers;\nusing MyApp.Examples;\n\nawait HmacAuthenticationHandlerExample.DemonstrateAsync();\n\nnamespace MyApp.Examples\n{\n    public static class HmacAuthenticationHandlerExample\n    {\n        public static async Task DemonstrateAsync()\n        {\n            const string authenticationScheme = \"hmac-docs\";\n            var services = new ServiceCollection();\n\n            services.AddLogging();\n            services.AddAuthentication(authenticationScheme)\n                .AddScheme<HmacAuthenticationOptions, HmacAuthenticationHandler>(authenticationScheme, options =>\n                {\n                    options.AuthenticationScheme = authenticationScheme;\n                    options.RequireSecureConnection = false;\n                    options.Authenticator = (string clientId, out string clientSecret) =>\n                    {\n                        clientSecret = clientId == \"Agent-Api\" ? \"Test\" : string.Empty;\n                        return clientId == \"Agent-Api\"\n                            ? new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, clientId) }, authenticationScheme))\n                            : null;\n                    };\n                });\n\n            using var provider = services.BuildServiceProvider();\n\n            var challengeContext = new DefaultHttpContext { RequestServices = provider };\n            using (var challengeScope = provider.CreateScope())\n            {\n                var challengeAuth = challengeScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                await challengeAuth.ChallengeAsync(challengeContext, authenticationScheme, null);\n            }\n            Console.WriteLine($\"WWW-Authenticate: {challengeContext.Response.Headers.WWWAuthenticate}\");\n\n            var authContext = new DefaultHttpContext { RequestServices = provider };\n            authContext.Request.Method = HttpMethods.Get;\n            authContext.Request.Scheme = \"https\";\n            authContext.Request.Host = new HostString(\"www.cuemon.net\");\n            authContext.Request.Path = \"/orders\";\n            authContext.Request.Headers[HeaderNames.Date] = DateTime.UtcNow.ToString(\"R\");\n\n            var token = new HmacAuthorizationHeaderBuilder(authenticationScheme)\n                .AddFromRequest(authContext.Request)\n                .AddClientId(\"Agent-Api\")\n                .AddClientSecret(\"Test\")\n                .AddCredentialScope(\"20150830/us-east-1/iam/aws4_request\")\n                .Build()\n                .ToString();\n\n            authContext.Request.Headers[HeaderNames.Authorization] = token;\n\n            using (var authScope = provider.CreateScope())\n            {\n                var authService = authScope.ServiceProvider.GetRequiredService<IAuthenticationService>();\n                var result = await authService.AuthenticateAsync(authContext, authenticationScheme);\n                Console.WriteLine($\"Authenticated: {result.Succeeded}\");\n                Console.WriteLine($\"Client: {result.Principal?.Identity?.Name}\");\n            }\n        }\n    }\n}"
-      }
-    },
-    {
       "id": "eb494fd60d0339044ab088a4",
       "exampleId": "Cuemon.Reflection.TargetFrameworkMoniker#1",
       "uid": "Cuemon.Reflection.TargetFrameworkMoniker",
@@ -11369,6 +11435,28 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing Cuemon.AspNetCore.Razor.TagHelpers;\nusing System;\n\nvar options = new CdnTagHelperOptions\n{\n    Scheme = ProtocolUriScheme.Https,\n    BaseUrl = \"cdn.example.com\"\n};\n\nvar formatted = options.GetFormattedBaseUrl();\nConsole.WriteLine(formatted); // Output: https://cdn.example.com/"
+      }
+    },
+    {
+      "id": "ef6ebb1c0aee748cba0f6cd9",
+      "exampleId": "Cuemon.AspNetCore.Authentication.Digest.DigestCryptoAlgorithm#1",
+      "uid": "Cuemon.AspNetCore.Authentication.Digest.DigestCryptoAlgorithm",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.AspNetCore.Authentication@11.0.0",
+          "Cuemon.Core@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing Cuemon.AspNetCore.Authentication.Digest;\n\nvar builder = new DigestAuthorizationHeaderBuilder(DigestCryptoAlgorithm.Sha512Slash256)\n    .AddRealm(\"docs-example\")\n    .AddUserName(\"Agent\")\n    .AddUri(\"/resource\")\n    .AddQopAuthentication()\n    .AddNc(1)\n    .AddCnonce(\"client-nonce\")\n    .AddOrUpdate(DigestFields.Nonce, \"abc123\")\n    .AddOrUpdate(DigestFields.Opaque, \"opaque456\")\n    .AddOrUpdate(DigestFields.Algorithm, \"SHA-512-256\")\n    .AddResponse(\"Test\", \"GET\");\n\nConsole.WriteLine(builder.DigestAlgorithm);\nConsole.WriteLine(builder.Build().ToString());"
       }
     },
     {
@@ -11951,28 +12039,6 @@
       }
     },
     {
-      "id": "f9c726bf7c661116d8e57f4f",
-      "exampleId": "Cuemon.AspNetCore.Authentication.Digest.DigestCryptoAlgorithm#1",
-      "uid": "Cuemon.AspNetCore.Authentication.Digest.DigestCryptoAlgorithm",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.AspNetCore.Authentication@11.0.0",
-          "Cuemon.Core@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing Cuemon.AspNetCore.Authentication.Digest;\n\nvar builder = new DigestAuthorizationHeaderBuilder(DigestCryptoAlgorithm.Sha512Slash256);\n\nConsole.WriteLine(builder.DigestAlgorithm);"
-      }
-    },
-    {
       "id": "fa23f55058582cf4c26787b3",
       "exampleId": "Cuemon.AspNetCore.Http.Headers.ApiKeySentinelMiddleware#1",
       "uid": "Cuemon.AspNetCore.Http.Headers.ApiKeySentinelMiddleware",
@@ -12327,72 +12393,6 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Reflection;\nusing Cuemon.Reflection;\n\n// Create a Uri instance using a factory with explicit binding flags\nvar uri = ActivatorFactory.CreateInstance<string, Uri>(\"http://example.com\", options =>\n{\n    options.Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.CreateInstance;\n});\n\nConsole.WriteLine(uri.Host);"
-      }
-    },
-    {
-      "id": "aa20d15c123168d422065d85",
-      "exampleId": "Cuemon.Extensions.DependencyInjection.TypeForwardServiceOptions#1",
-      "uid": "Cuemon.Extensions.DependencyInjection.TypeForwardServiceOptions",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Extensions.DependencyInjection@11.0.0",
-          "Microsoft.Extensions.DependencyInjection@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing Cuemon.Extensions.DependencyInjection;\nusing Microsoft.Extensions.DependencyInjection;\nusing Cuemon.Docs.Samples.DependencyInjection;\n\nTypeForwardServiceOptionsExample.Demonstrate();\n\nnamespace Cuemon.Docs.Samples.DependencyInjection\n{\n    public static class TypeForwardServiceOptionsExample\n    {\n        public static void Demonstrate()\n        {\n            var forwarding = new TypeForwardServiceOptions\n            {\n                Lifetime = ServiceLifetime.Singleton,\n                NestedTypeSelector = type => type.GetInterfaces(),\n                NestedTypePredicate = type => type == typeof(IMessageHandler)\n            };\n\n            Console.WriteLine(forwarding.UseNestedTypeForwarding);\n            forwarding.ValidateOptions();\n\n            var services = new ServiceCollection();\n            services.Add<MessageDispatcher>(options =>\n            {\n                options.Lifetime = forwarding.Lifetime;\n                options.UseNestedTypeForwarding = forwarding.UseNestedTypeForwarding;\n                options.NestedTypeSelector = forwarding.NestedTypeSelector;\n                options.NestedTypePredicate = forwarding.NestedTypePredicate;\n            });\n\n            using var provider = services.BuildServiceProvider();\n\n            var dispatcher = provider.GetRequiredService<MessageDispatcher>();\n            var handler = provider.GetRequiredService<IMessageHandler>();\n            var diagnostics = provider.GetService<IDiagnosticSink>();\n\n            Console.WriteLine(object.ReferenceEquals(dispatcher, handler));\n            Console.WriteLine(diagnostics is null);\n        }\n\n        public interface IMessageHandler\n        {\n            void Handle(string message);\n        }\n\n        public interface IDiagnosticSink\n        {\n            void Write(string message);\n        }\n\n        public sealed class MessageDispatcher : IMessageHandler, IDiagnosticSink\n        {\n            public void Handle(string message)\n            {\n                Console.WriteLine(message);\n            }\n\n            public void Write(string message)\n            {\n                Console.WriteLine(message);\n            }\n        }\n    }\n}"
-      }
-    },
-    {
-      "id": "aa961b0a9781b98d35f11e61",
-      "exampleId": "Cuemon.Extensions.AspNetCore.Mvc.Formatters.Xml.XmlSerializationOutputFormatter#1",
-      "uid": "Cuemon.Extensions.AspNetCore.Mvc.Formatters.Xml.XmlSerializationOutputFormatter",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Core@11.0.0",
-          "Cuemon.Extensions.AspNetCore.Mvc.Formatters.Xml@11.0.0",
-          "Cuemon.Xml@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing Cuemon.Extensions.AspNetCore.Mvc.Formatters.Xml;\nusing Cuemon.Xml.Serialization.Formatters;\n\nvar options = new XmlFormatterOptions();\nvar formatter = new XmlSerializationOutputFormatter(options);\n\nConsole.WriteLine($\"Supported media types: {string.Join(\", \", formatter.SupportedMediaTypes)}\");\nConsole.WriteLine($\"Supported encodings: {string.Join(\", \", formatter.SupportedEncodings.Select(e => e.WebName))}\");"
-      }
-    },
-    {
-      "id": "aae23689419b3461efdffd94",
-      "exampleId": "Cuemon.Security.CyclicRedundancyCheckOptions#1",
-      "uid": "Cuemon.Security.CyclicRedundancyCheckOptions",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Core@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Text;\nusing Cuemon;\nusing Cuemon.Security;\n\nvar options = new CyclicRedundancyCheckOptions\n{\n    ByteOrder = Endianness.LittleEndian,\n    ReflectInput = true,\n    ReflectOutput = true\n};\n\nvar checksum = new CyclicRedundancyCheck32(setup: configured =>\n{\n    configured.ByteOrder = options.ByteOrder;\n    configured.ReflectInput = options.ReflectInput;\n    configured.ReflectOutput = options.ReflectOutput;\n});\n\nConsole.WriteLine(options.ByteOrder);\nConsole.WriteLine(options.ReflectInput);\nConsole.WriteLine(options.ReflectOutput);\nConsole.WriteLine(checksum.ComputeHash(Encoding.ASCII.GetBytes(\"123456789\")).ToHexadecimalString());"
       }
     }
   ]

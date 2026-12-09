@@ -500,7 +500,7 @@
     },
     {
       "uid": "Cuemon.AspNetCore.Authentication.Digest.DigestCryptoAlgorithm",
-      "sourceSha256": "68322AC7E43DDD05CFE13CD317DD901F3B73C3CDC688E7DA9E839D1BE9614EBF",
+      "sourceSha256": "5E426FC835718820EB6606A0FAC588320FCB17BD2BCA6B0AAC84892B0073CB2A",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -657,7 +657,7 @@
     },
     {
       "uid": "Cuemon.AspNetCore.Mvc.ContentBasedObjectResultOptions`1",
-      "sourceSha256": "2BC101CF3F6593617CE52FE44AF129260D08EE22821D2902FA1CEC7583BAF825",
+      "sourceSha256": "A54641E84A45D34BA75C80B226FD54DCBB6F973A834BB3C23EC5B5ECD2DA65BD",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -2546,8 +2546,8 @@
       "uid": "Cuemon.AspNetCore.Authentication.Hmac.HmacFields",
       "exampleId": "Cuemon.AspNetCore.Authentication.Hmac.HmacFields#1",
       "fenceOrdinal": 1,
-      "sourceSha256": "3FEA175E2DA517102E1AC2C36F2F41F802CED6BBA0DB4EED59CFAC8EDEFF9C65",
-      "whitespaceSha256": "3FEA175E2DA517102E1AC2C36F2F41F802CED6BBA0DB4EED59CFAC8EDEFF9C65",
+      "sourceSha256": "2E9F44DF39177EF48A863C751897502BF7F4F9246C23DDB348726238894D491A",
+      "whitespaceSha256": "2E9F44DF39177EF48A863C751897502BF7F4F9246C23DDB348726238894D491A",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -2561,8 +2561,8 @@
       "uid": "Cuemon.AspNetCore.Authentication.NonceTrackerEntry",
       "exampleId": "Cuemon.AspNetCore.Authentication.NonceTrackerEntry#1",
       "fenceOrdinal": 1,
-      "sourceSha256": "43D1E0764423F54E6D67F8D8AC708381E5D3A8BDF24CE76345D106C98FEAD5CB",
-      "whitespaceSha256": "C67D384CFEA3C7F7E2E3FFEB013238260ADED329C78B8FDA0E07CAB6749D57DB",
+      "sourceSha256": "29F7FE52529E0D08EA8D531D9D8B9EF9FF3F7EDF28B29F913EFF4D97EF5A45E9",
+      "whitespaceSha256": "29F7FE52529E0D08EA8D531D9D8B9EF9FF3F7EDF28B29F913EFF4D97EF5A45E9",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -3186,8 +3186,8 @@
       "uid": "Cuemon.AspNetCore.Mvc.CacheableFactory",
       "exampleId": "Cuemon.AspNetCore.Mvc.CacheableFactory#1",
       "fenceOrdinal": 1,
-      "sourceSha256": "0B5095493083C6FDACCB3703F3167E9AC5C3FE4892BF44B8A1932013EE98FFF9",
-      "whitespaceSha256": "083B6C5878E49E2F70AFDD2922AF22365F8B9201D13D731C2BE05ED4374E4714",
+      "sourceSha256": "5ADBDF14B6D339A0CE0E4452E4006EAB790A3A47E80EA66DF0A14A2367972D15",
+      "whitespaceSha256": "5ADBDF14B6D339A0CE0E4452E4006EAB790A3A47E80EA66DF0A14A2367972D15",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -3201,8 +3201,8 @@
       "uid": "Cuemon.AspNetCore.Mvc.CacheableObjectResultOptions`1",
       "exampleId": "Cuemon.AspNetCore.Mvc.CacheableObjectResultOptions`1#1",
       "fenceOrdinal": 1,
-      "sourceSha256": "3922C97DAA95B3412D3858D0D6C9CE032245A5A607C1B56E498B7EEA013D659B",
-      "whitespaceSha256": "D0EE3D52CFB12687E6B05AF8FE6D10FEBA5EB9769A8C4600E84E209BBFC615D9",
+      "sourceSha256": "ED890EC758897C7003BCB523A32FD3B99F5888FCAB5C73B196C2A4787577AF66",
+      "whitespaceSha256": "ED890EC758897C7003BCB523A32FD3B99F5888FCAB5C73B196C2A4787577AF66",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -3560,8 +3560,8 @@
       "uid": "Cuemon.Collections.Generic.PartitionerCollection`1",
       "exampleId": "Cuemon.Collections.Generic.PartitionerCollection`1#1",
       "fenceOrdinal": 1,
-      "sourceSha256": "398848E7543EA5E1DB50DA216D4865DA7C810A4985E3DA2AE5CD9E7DECA942F3",
-      "whitespaceSha256": "5E92F937930C383BF1FBB3B2CE46514FEEA742BDB8615B97A6C69EC67CF222F5",
+      "sourceSha256": "B6A3B6950CDB333424914F1AFC93FB000BA4EE40D516049C65F41E93144B83F7",
+      "whitespaceSha256": "B6A3B6950CDB333424914F1AFC93FB000BA4EE40D516049C65F41E93144B83F7",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -7398,8 +7398,8 @@
       "uid": "Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationHandler",
       "exampleId": "Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationHandler#1",
       "fenceOrdinal": 1,
-      "sourceSha256": "C78394BA796C8D19D92001E180BB9B7B8ED97CD0D5AE7E0C169B70AF430C399C",
-      "whitespaceSha256": "A2417134F88AC2B4E2FC19FA00232CA6EA5EA2FF041D2B6AD85E0B3BC202938B",
+      "sourceSha256": "DE4164F9BE26628A0F2BF4E2B556C28C4EC4332DDEC55D34DFF2CCB8159E85E5",
+      "whitespaceSha256": "DE4164F9BE26628A0F2BF4E2B556C28C4EC4332DDEC55D34DFF2CCB8159E85E5",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -7415,8 +7415,8 @@
       "uid": "Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationHandler",
       "exampleId": "Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationHandler#1",
       "fenceOrdinal": 1,
-      "sourceSha256": "6FEC978A312B2C0F3C7A0F53E32476D6F980E83365D85564FF7D6D83CF57578F",
-      "whitespaceSha256": "2384F483F7653754896722AA8DA448A57CFB35497FA5B57B994E70325E95FBB8",
+      "sourceSha256": "BE7942E5AF42A06F27EA3D29F6CD2033BBFD0F02A4C95E1939F4F52F3AC86508",
+      "whitespaceSha256": "BE7942E5AF42A06F27EA3D29F6CD2033BBFD0F02A4C95E1939F4F52F3AC86508",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -7432,8 +7432,8 @@
       "uid": "Cuemon.AspNetCore.Authentication.Hmac.HmacAuthenticationHandler",
       "exampleId": "Cuemon.AspNetCore.Authentication.Hmac.HmacAuthenticationHandler#1",
       "fenceOrdinal": 1,
-      "sourceSha256": "39D8F85039849062B88F42EF891E168119209AA94927FB0F9A8AB7A53BCDFFAF",
-      "whitespaceSha256": "B1C2ADE64AB3F6FD03838569911054FAA1EB9C56476E5F68EF62244879599E3F",
+      "sourceSha256": "D302433DEF3291C9DC2396C071D22F7901287BA67FECD9D72A419B63BD11ADFA",
+      "whitespaceSha256": "D302433DEF3291C9DC2396C071D22F7901287BA67FECD9D72A419B63BD11ADFA",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",

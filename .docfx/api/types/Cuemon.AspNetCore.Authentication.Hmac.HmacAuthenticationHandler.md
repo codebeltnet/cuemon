@@ -46,15 +46,16 @@ namespace MyApp.Examples
 
             using var provider = services.BuildServiceProvider();
 
-            var challengeContext = new DefaultHttpContext { RequestServices = provider };
+            var challengeContext = new DefaultHttpContext();
             using (var challengeScope = provider.CreateScope())
             {
+                challengeContext.RequestServices = challengeScope.ServiceProvider;
                 var challengeAuth = challengeScope.ServiceProvider.GetRequiredService<IAuthenticationService>();
                 await challengeAuth.ChallengeAsync(challengeContext, authenticationScheme, null);
             }
             Console.WriteLine($"WWW-Authenticate: {challengeContext.Response.Headers.WWWAuthenticate}");
 
-            var authContext = new DefaultHttpContext { RequestServices = provider };
+            var authContext = new DefaultHttpContext();
             authContext.Request.Method = HttpMethods.Get;
             authContext.Request.Scheme = "https";
             authContext.Request.Host = new HostString("www.cuemon.net");
@@ -73,6 +74,7 @@ namespace MyApp.Examples
 
             using (var authScope = provider.CreateScope())
             {
+                authContext.RequestServices = authScope.ServiceProvider;
                 var authService = authScope.ServiceProvider.GetRequiredService<IAuthenticationService>();
                 var result = await authService.AuthenticateAsync(authContext, authenticationScheme);
                 Console.WriteLine($"Authenticated: {result.Succeeded}");
@@ -84,5 +86,5 @@ namespace MyApp.Examples
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="eb442a69d4b162d3db44ca60"><a href="~/run-actions/eb442a69d4b162d3db44ca60/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/eb442a69d4b162d3db44ca60/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="b1324185b1e175d190595ad7"><a href="~/run-actions/b1324185b1e175d190595ad7/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/b1324185b1e175d190595ad7/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

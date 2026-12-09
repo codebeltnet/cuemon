@@ -7,38 +7,44 @@ example:
 The following example demonstrates how to configure retry options for an asynchronous transient operation with exponential backoff.
 
 ```csharp
+// Program.cs
 using System;
 using System.Threading.Tasks;
 using Cuemon.Resilience;
+using Examples;
 
-namespace Examples;
+await new AsyncTransientOperationExample().ExecuteWithRetryAsync();
 
-public class AsyncTransientOperationExample
+namespace Examples
 {
-    public async Task ExecuteWithRetryAsync()
+    public class AsyncTransientOperationExample
     {
-        // Direct instantiation of AsyncTransientOperationOptions
-        var transientOptions = new AsyncTransientOperationOptions
+        public async Task ExecuteWithRetryAsync()
         {
-            RetryAttempts = 3,
-            MaximumAllowedLatency = TimeSpan.FromSeconds(30)
-        };
-        transientOptions.RetryStrategy = currentAttempt => TimeSpan.FromSeconds(Math.Pow(2, currentAttempt));
-        transientOptions.DetectionStrategy = exception => exception is TimeoutException;
+            var attempts = 0;
 
-        var result = await TransientOperation.WithFuncAsync(async ct =>
-        {
-            return await Task.FromResult(42);
-        }, o =>
-        {
-            o.RetryAttempts = 3;
-            o.RetryStrategy = currentAttempt => TimeSpan.FromSeconds(Math.Pow(2, currentAttempt));
-            o.MaximumAllowedLatency = TimeSpan.FromSeconds(30);
-            o.DetectionStrategy = exception => exception is TimeoutException;
-        });
-        // result == 42 after up to 3 retries with exponential backoff
+            var result = await TransientOperation.WithFuncAsync(async ct =>
+            {
+                attempts++;
+                if (attempts < 3)
+                {
+                    throw new TimeoutException($"Transient timeout on attempt {attempts}.");
+                }
+                return await Task.FromResult(42);
+            }, (AsyncTransientOperationOptions o) =>
+            {
+                o.RetryAttempts = 3;
+                o.RetryStrategy = currentAttempt => TimeSpan.FromMilliseconds(10 * Math.Pow(2, currentAttempt));
+                o.MaximumAllowedLatency = TimeSpan.FromSeconds(30);
+                o.DetectionStrategy = exception => exception is TimeoutException;
+            });
 
+            Console.WriteLine($"Succeeded on attempt {attempts} with result: {result}");
+        }
+    }
 }
-}
-
 ```
+
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="3ce83886966d69a4b108b731"><a href="~/run-actions/3ce83886966d69a4b108b731/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/3ce83886966d69a4b108b731/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->

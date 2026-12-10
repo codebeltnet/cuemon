@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-The following example requires `Cuemon.AspNetCore.Mvc` and `Cuemon.Extensions.AspNetCore.Mvc` and shows how to register and exercise <xref cref="Cuemon.AspNetCore.Mvc.Filters.Cacheable.HttpCacheableFilter"/> in an ASP.NET Core MVC `WebApplication`. It registers the filter globally with `AddHttpCacheable`, configures `CacheControl`, `AddEntityTagHeader`, and `AddLastModifiedHeader` via `AddHttpCacheableOptions`, and sends a `GET /articles` request whose controller wraps the response content with `WithCacheableHeaders`. As the outcome, the action executes once and the `200 OK` response emits `Cache-Control`, `ETag`, and `Last-Modified` headers alongside the unwrapped response body.
+The following example requires `Cuemon.AspNetCore.Mvc` and `Cuemon.Extensions.AspNetCore.Mvc` and shows how to register and exercise <xref cref="Cuemon.AspNetCore.Mvc.Filters.Cacheable.HttpCacheableFilter"/> in an ASP.NET Core MVC `WebApplication`. It registers the filter globally with `AddHttpCacheable`, configures a private, revalidating `CacheControl` policy together with `AddEntityTagHeader` and `AddLastModifiedHeader` via `AddHttpCacheableOptions`, and sends a `GET /articles` request whose controller wraps the response content with `WithCacheableHeaders`. As the outcome, the action executes once and the `200 OK` response emits `Cache-Control`, `ETag`, and `Last-Modified` headers alongside the unwrapped response body.
 
 ```csharp
 // Program.cs
@@ -30,7 +30,8 @@ builder.Services.AddControllers(options =>
 {
     options.CacheControl = new CacheControlHeaderValue
     {
-        Public = true,
+        Private = true,
+        MustRevalidate = true,
         MaxAge = TimeSpan.FromSeconds(60)
     };
     options.Filters.AddEntityTagHeader();
@@ -80,5 +81,5 @@ namespace MyApp.Examples
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="856e4b634a18084229871de0"><a href="~/run-actions/856e4b634a18084229871de0/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/856e4b634a18084229871de0/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="4e15a43bcf7a581ef89f2881"><a href="~/run-actions/4e15a43bcf7a581ef89f2881/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/4e15a43bcf7a581ef89f2881/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->

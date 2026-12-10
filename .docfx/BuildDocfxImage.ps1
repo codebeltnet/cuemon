@@ -255,7 +255,7 @@ tar -cf /work/site.tar site nginx.conf
     Invoke-Checked tar -xf "$work/site.tar" -C $outputRoot
     Copy-Item -LiteralPath "$work/framework-views.Dockerfile" -Destination "$outputRoot/framework-views.Dockerfile"
 
-    & "$PSScriptRoot/TestRunActions.ps1" -ScriptsRoot $runActionsDir -SiteRoot "$outputRoot/site"
+    & "$PSScriptRoot/TestRunActions.ps1" -ScriptsRoot $runActionsDir -SiteRoot "$outputRoot/site" -RequireFrameworkViews
 
     @('*', '!site/', '!site/**', '!nginx.conf') | Set-Content -LiteralPath "$outputRoot/.dockerignore"
     Invoke-Checked docker buildx build --platform 'linux/amd64,linux/arm64' --load -t $image -t cuemon-docfx:latest `

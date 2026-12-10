@@ -164,26 +164,57 @@ if [ -f /work/docfx.json ]; then
 fi
 if [ -f /work/xref-urls.tsv ]; then
     mkdir -p /cache/xref
+    xref_tmp=""
+    curl_pid=""
+    cleanup_xref_tmp() {
+        if [ -n "${curl_pid:-}" ]; then
+            kill "$curl_pid" 2>/dev/null || true
+            wait "$curl_pid" 2>/dev/null || true
+            curl_pid=""
+        fi
+        if [ -n "${xref_tmp:-}" ]; then
+            rm -f "$xref_tmp"
+            xref_tmp=""
+        fi
+    }
+    run_xref_curl() {
+        curl "$@" &
+        curl_pid=$!
+        curl_status=0
+        wait "$curl_pid" || curl_status=$?
+        curl_pid=""
+        return "$curl_status"
+    }
+    trap cleanup_xref_tmp EXIT
+    trap 'cleanup_xref_tmp; exit 130' INT
+    trap 'cleanup_xref_tmp; exit 143' TERM
     while IFS="$(printf '\t')" read -r fname url; do
         [ -n "$fname" ] || continue
         target="/cache/xref/$fname"
-        tmp="$target.$$.tmp"
+        xref_tmp="$(mktemp "${target}.tmp.XXXXXX")"
         if [ -s "$target" ]; then
             echo "Revalidating cached xref map $url -> $target"
-            if curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --compressed -R -z "$target" "$url" -o "$tmp"; then
-                if [ -s "$tmp" ]; then
-                    mv -f "$tmp" "$target"
+            if run_xref_curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --compressed -R -z "$target" "$url" -o "$xref_tmp"; then
+                if [ -s "$xref_tmp" ]; then
+                    chmod 0644 "$xref_tmp" 2>/dev/null || true
+                    mv -f "$xref_tmp" "$target"
+                    xref_tmp=""
                 else
-                    rm -f "$tmp"
+                    cleanup_xref_tmp
                 fi
             else
-                rm -f "$tmp"
+                cleanup_xref_tmp
                 echo "Warning: unable to revalidate $url; reusing existing cache $target" >&2
             fi
         else
             echo "Caching xref map $url -> $target"
-            curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --compressed -R "$url" -o "$tmp" || { rm -f "$tmp"; exit 1; }
-            mv -f "$tmp" "$target"
+            if ! run_xref_curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --compressed -R "$url" -o "$xref_tmp" || [ ! -s "$xref_tmp" ]; then
+                cleanup_xref_tmp
+                exit 1
+            fi
+            chmod 0644 "$xref_tmp" 2>/dev/null || true
+            mv -f "$xref_tmp" "$target"
+            xref_tmp=""
         fi
     done < /work/xref-urls.tsv
 fi

@@ -373,10 +373,10 @@ jobs:
           version: ${{ needs.release_preflight.outputs.version }}
           revision: ${{ needs.release_preflight.outputs.sha }}
           output-path: ${{ runner.temp }}/cuemon-docfx-${{ needs.release_preflight.outputs.version }}.oci.tar
-          docfx-version: 2.78.5
+          framework-views: 'true'
           platforms: linux/amd64,linux/arm64
 
-      - name: Verify DocFX run-action assets in OCI archive
+      - name: Verify multi-TFM framework views and run-action assets in OCI archive
         shell: pwsh
         env:
           OCI_ARCHIVE_PATH: ${{ runner.temp }}/cuemon-docfx-${{ needs.release_preflight.outputs.version }}.oci.tar

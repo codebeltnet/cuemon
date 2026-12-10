@@ -207,7 +207,7 @@ function New-RepositoryPair {
     $native = (@'
 Push-Location "$work/repo"
         try {
-            dotnet run --project $project --framework __FRAMEWORK__ -p:SkipSignAssembly=true -- --filter-method $test --report-xunit-xml --report-xunit-xml-filename result.xml --results-directory "$work/results" 2>&1 | Tee-Object -FilePath "$work/run.log"
+            dotnet run --disable-build-servers --project $project --framework __FRAMEWORK__ -p:SkipSignAssembly=true -- --filter-method $test --report-xunit-xml --report-xunit-xml-filename result.xml --results-directory "$work/results" 2>&1 | Tee-Object -FilePath "$work/run.log"
         }
         finally { Pop-Location }
 '@).Replace('__FRAMEWORK__', $Framework)
@@ -288,7 +288,7 @@ try {
     [IO.File]::WriteAllText($csprojPath, $payload.csproj, $utf8NoBom)
     [IO.File]::WriteAllText((Join-Path $work 'Program.cs'), $payload.source, $utf8NoBom)
     $buildStartInfo = [Diagnostics.ProcessStartInfo]::new('dotnet')
-    foreach ($a in @('build', $csprojPath, '-c', 'Release', '--nologo', '-v', 'quiet')) { $buildStartInfo.ArgumentList.Add($a) }
+    foreach ($a in @('build', $csprojPath, '-c', 'Release', '--nologo', '-v', 'quiet', '--disable-build-servers')) { $buildStartInfo.ArgumentList.Add($a) }
     $buildStartInfo.WorkingDirectory = $work
     $buildStartInfo.RedirectStandardOutput = $true
     $buildStartInfo.RedirectStandardError = $true

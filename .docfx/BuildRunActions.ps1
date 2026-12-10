@@ -207,7 +207,7 @@ function New-RepositoryPair {
     $native = (@'
 Push-Location "$work/repo"
         try {
-            dotnet run --project $project --framework __FRAMEWORK__ -p:SkipSignAssembly=true -- --filter-method $test --report-xunit-xml --report-xunit-xml-filename result.xml --results-directory "$work/results" 2>&1 | Tee-Object -FilePath "$work/run.log"
+            dotnet run --disable-build-servers --project $project --framework __FRAMEWORK__ -p:SkipSignAssembly=true -- --filter-method $test --report-xunit-xml --report-xunit-xml-filename result.xml --results-directory "$work/results" 2>&1 | Tee-Object -FilePath "$work/run.log"
         }
         finally { Pop-Location }
 '@).Replace('__FRAMEWORK__', $Framework)
@@ -288,7 +288,7 @@ try {
     [IO.File]::WriteAllText($csprojPath, $payload.csproj, $utf8NoBom)
     [IO.File]::WriteAllText((Join-Path $work 'Program.cs'), $payload.source, $utf8NoBom)
     $buildStartInfo = [Diagnostics.ProcessStartInfo]::new('dotnet')
-    foreach ($a in @('build', $csprojPath, '-c', 'Release', '--nologo', '-v', 'quiet')) { $buildStartInfo.ArgumentList.Add($a) }
+    foreach ($a in @('build', $csprojPath, '-c', 'Release', '--nologo', '-v', 'quiet', '--disable-build-servers')) { $buildStartInfo.ArgumentList.Add($a) }
     $buildStartInfo.WorkingDirectory = $work
     $buildStartInfo.RedirectStandardOutput = $true
     $buildStartInfo.RedirectStandardError = $true
@@ -383,10 +383,11 @@ try {
         $delayRemainingMs = [int][Math]::Floor(($deadline - [DateTimeOffset]::UtcNow).TotalMilliseconds)
         $sleepMs = [Math]::Min($requiredDelayMs, [Math]::Max($delayRemainingMs, 0))
         if ($sleepMs -gt 0) { $null = $hostProcess.WaitForExit($sleepMs) }
-        if ($hostProcess.HasExited -and $hostProcess.ExitCode -ne 0) {
+        # A blocking host that exits at all, even with code 0, did not run for the observation window.
+        if ($hostProcess.HasExited) {
             $stdOut = $stdoutTask.GetAwaiter().GetResult()
             $errOut = $stderrTask.GetAwaiter().GetResult()
-            throw "Host exited with code $($hostProcess.ExitCode). $stdOut $errOut"
+            throw "Host exited with code $($hostProcess.ExitCode) before the ${requiredDelayMs}ms startup observation ended. $stdOut $errOut"
         }
         if ($delayRemainingMs -lt $requiredDelayMs) {
             throw "Host startup observation (${requiredDelayMs}ms) timed out after $($payload.timeoutSeconds)s with only $([Math]::Max($delayRemainingMs, 0))ms remaining."
@@ -483,7 +484,7 @@ foreach ($example in $examples) {
     $isNetFrameworkExample = Test-NetFrameworkTfm $effectiveFramework
     $dir = Join-Path $OutputRoot $id
     foreach ($transport in @($example.transports)) {
-        if ($transport -notin @('native', 'docker')) { throw "Unsupported transport '$transport' for $id" }
+        if ($transport -isnot [string] -or $transport -cnotin @('native', 'docker')) { throw "Unsupported transport '$transport' for $id" }
         if ($isNetFrameworkExample -and $transport -ceq 'docker') { continue }
         $scriptText = Normalize $pair[$transport]
         $tokens = $null; $errors = $null

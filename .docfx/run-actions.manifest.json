@@ -3332,6 +3332,34 @@
       }
     },
     {
+      "id": "4e15a43bcf7a581ef89f2881",
+      "exampleId": "Cuemon.AspNetCore.Mvc.Filters.Cacheable.HttpCacheableFilter#1",
+      "uid": "Cuemon.AspNetCore.Mvc.Filters.Cacheable.HttpCacheableFilter",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.AspNetCore.Mvc@11.0.0",
+          "Cuemon.Core@11.0.0",
+          "Cuemon.Data.Integrity@11.0.0",
+          "Cuemon.Extensions.AspNetCore.Mvc@11.0.0"
+        ],
+        "sdk": "Microsoft.NET.Sdk.Web",
+        "frameworkReferences": [
+          "Microsoft.AspNetCore.App"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing System.Net.Http;\nusing System.Threading.Tasks;\nusing Cuemon.Extensions.AspNetCore.Mvc;\nusing Cuemon.Extensions.AspNetCore.Mvc.Filters;\nusing Cuemon.Extensions.AspNetCore.Mvc.Filters.Cacheable;\nusing Cuemon.Security;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.AspNetCore.Mvc;\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Net.Http.Headers;\nusing MyApp.Examples;\n\nvar builder = WebApplication.CreateBuilder();\nbuilder.Services.AddControllers(options =>\n{\n    options.Filters.AddHttpCacheable();\n}).AddHttpCacheableOptions(options =>\n{\n    options.CacheControl = new CacheControlHeaderValue\n    {\n        Private = true,\n        MustRevalidate = true,\n        MaxAge = TimeSpan.FromSeconds(60)\n    };\n    options.Filters.AddEntityTagHeader();\n    options.Filters.AddLastModifiedHeader();\n});\n\nawait using var app = builder.Build();\napp.Urls.Add(\"http://127.0.0.1:0\");\napp.MapControllers();\n\nawait app.StartAsync();\ntry\n{\n    using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };\n    using var response = await client.GetAsync(\"/articles\");\n    response.EnsureSuccessStatusCode();\n    Console.WriteLine($\"Status: {(int)response.StatusCode} {response.StatusCode}\");\n    Console.WriteLine($\"Cache-Control: {response.Headers.CacheControl}\");\n    Console.WriteLine($\"ETag: {response.Headers.ETag}\");\n    Console.WriteLine($\"Last-Modified: {response.Content.Headers.LastModified:R}\");\n    Console.WriteLine($\"Body: {await response.Content.ReadAsStringAsync()}\");\n}\nfinally\n{\n    await app.StopAsync();\n}\n\nnamespace MyApp.Examples\n{\n    [ApiController]\n    [Route(\"articles\")]\n    public sealed class ArticlesController : ControllerBase\n    {\n        [HttpGet]\n        public IActionResult GetArticle()\n        {\n            return Ok(\"Hello, Cacheable!\".WithCacheableHeaders(options =>\n            {\n                options.TimestampProvider = _ => new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);\n                options.ChangedTimestampProvider = _ => new DateTime(2025, 1, 2, 12, 0, 0, DateTimeKind.Utc);\n                options.ChecksumProvider = content => HashFactory.CreateFnv64().ComputeHash(content).GetBytes();\n                options.WeakChecksumProvider = _ => false;\n            }));\n        }\n    }\n}"
+      }
+    },
+    {
       "id": "4e306eac5aebaf153a283c89",
       "exampleId": "Cuemon.AspNetCore.Http.Headers.RequestIdentifierOptions#1",
       "uid": "Cuemon.AspNetCore.Http.Headers.RequestIdentifierOptions",
@@ -6030,34 +6058,6 @@
           "Cuemon.Extensions.Collections.Generic@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Extensions.Collections.Generic;\nusing CuemonEnumerableExtensions = Cuemon.Extensions.Collections.Generic.EnumerableExtensions;\n\nvar values = new[] { 4, 1, 3, 2 };\nvar chunked = CuemonEnumerableExtensions.Chunk(values, 2).ToList();\nvar shuffled = CuemonEnumerableExtensions.Shuffle(values).ToArray();\nvar deterministicShuffle = CuemonEnumerableExtensions.Shuffle(values, (min, max) => min).ToArray();\nvar ascending = values.OrderAscending().ToArray();\nvar ascendingWithComparer = values.OrderAscending(Comparer<int>.Default).ToArray();\nvar descending = CuemonEnumerableExtensions.OrderDescending(values).ToArray();\nvar random = values.RandomOrDefault();\nvar yielded = 5.Yield().Single();\nvar dictionary = CuemonEnumerableExtensions.ToDictionary(new[]\n{\n    new KeyValuePair<string, int>(\"alpha\", 1),\n    new KeyValuePair<string, int>(\"beta\", 2)\n});\nvar partitioner = values.ToPartitioner(2).ToList();\nvar pagination = values.ToPagination(() => values.Length).ToList();\nvar paginationList = values.ToPaginationList(() => values.Length);\n\nConsole.WriteLine(chunked.Count);\nConsole.WriteLine(shuffled.Length + deterministicShuffle.Length);\nConsole.WriteLine(string.Join(\", \", ascending));\nConsole.WriteLine(string.Join(\", \", ascendingWithComparer));\nConsole.WriteLine(string.Join(\", \", descending));\nConsole.WriteLine(random);\nConsole.WriteLine(yielded);\nConsole.WriteLine(dictionary[\"beta\"]);\nConsole.WriteLine(partitioner.Count);\nConsole.WriteLine(pagination.Count);\nConsole.WriteLine(paginationList.Count);"
-      }
-    },
-    {
-      "id": "856e4b634a18084229871de0",
-      "exampleId": "Cuemon.AspNetCore.Mvc.Filters.Cacheable.HttpCacheableFilter#1",
-      "uid": "Cuemon.AspNetCore.Mvc.Filters.Cacheable.HttpCacheableFilter",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.AspNetCore.Mvc@11.0.0",
-          "Cuemon.Core@11.0.0",
-          "Cuemon.Data.Integrity@11.0.0",
-          "Cuemon.Extensions.AspNetCore.Mvc@11.0.0"
-        ],
-        "sdk": "Microsoft.NET.Sdk.Web",
-        "frameworkReferences": [
-          "Microsoft.AspNetCore.App"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing System.Net.Http;\nusing System.Threading.Tasks;\nusing Cuemon.Extensions.AspNetCore.Mvc;\nusing Cuemon.Extensions.AspNetCore.Mvc.Filters;\nusing Cuemon.Extensions.AspNetCore.Mvc.Filters.Cacheable;\nusing Cuemon.Security;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.AspNetCore.Mvc;\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Net.Http.Headers;\nusing MyApp.Examples;\n\nvar builder = WebApplication.CreateBuilder();\nbuilder.Services.AddControllers(options =>\n{\n    options.Filters.AddHttpCacheable();\n}).AddHttpCacheableOptions(options =>\n{\n    options.CacheControl = new CacheControlHeaderValue\n    {\n        Public = true,\n        MaxAge = TimeSpan.FromSeconds(60)\n    };\n    options.Filters.AddEntityTagHeader();\n    options.Filters.AddLastModifiedHeader();\n});\n\nawait using var app = builder.Build();\napp.Urls.Add(\"http://127.0.0.1:0\");\napp.MapControllers();\n\nawait app.StartAsync();\ntry\n{\n    using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };\n    using var response = await client.GetAsync(\"/articles\");\n    response.EnsureSuccessStatusCode();\n    Console.WriteLine($\"Status: {(int)response.StatusCode} {response.StatusCode}\");\n    Console.WriteLine($\"Cache-Control: {response.Headers.CacheControl}\");\n    Console.WriteLine($\"ETag: {response.Headers.ETag}\");\n    Console.WriteLine($\"Last-Modified: {response.Content.Headers.LastModified:R}\");\n    Console.WriteLine($\"Body: {await response.Content.ReadAsStringAsync()}\");\n}\nfinally\n{\n    await app.StopAsync();\n}\n\nnamespace MyApp.Examples\n{\n    [ApiController]\n    [Route(\"articles\")]\n    public sealed class ArticlesController : ControllerBase\n    {\n        [HttpGet]\n        public IActionResult GetArticle()\n        {\n            return Ok(\"Hello, Cacheable!\".WithCacheableHeaders(options =>\n            {\n                options.TimestampProvider = _ => new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);\n                options.ChangedTimestampProvider = _ => new DateTime(2025, 1, 2, 12, 0, 0, DateTimeKind.Utc);\n                options.ChecksumProvider = content => HashFactory.CreateFnv64().ComputeHash(content).GetBytes();\n                options.WeakChecksumProvider = _ => false;\n            }));\n        }\n    }\n}"
       }
     },
     {

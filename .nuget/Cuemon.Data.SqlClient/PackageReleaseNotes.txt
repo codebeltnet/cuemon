@@ -1,3 +1,9 @@
+Version: 11.0.1
+Availability: .NET 11, .NET 10 and .NET Standard 2.0
+
+# ALM
+- CHANGED Microsoft.Data.SqlClient dependency upgraded from 5.2.3 to 8.0.0 for .NET Standard 2.0 and from 7.1.1 to 8.0.0 for .NET 11 and .NET 10
+
 Version: 11.0.0
 Availability: .NET 11, .NET 10 and .NET Standard 2.0
 

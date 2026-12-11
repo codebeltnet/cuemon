@@ -12,7 +12,8 @@ param(
     [string] $ScriptsRoot = (Join-Path $DocfxRoot 'run-actions'),
     [string] $SiteRoot = '',
     [string] $OciArchivePath = '',
-    [switch] $CheckDeterminism
+    [switch] $CheckDeterminism,
+    [switch] $RequireFrameworkViews
 )
 
 $ErrorActionPreference = 'Stop'
@@ -165,7 +166,167 @@ function Resolve-RelativeWebPath([string] $BaseRelDir, [string] $Href) {
     return ($stack -join '/')
 }
 
-function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generic.HashSet[string]] $ExpectedScripts, [System.Collections.Generic.List[string]] $Errors) {
+function Get-ExpectedSourceTargetFrameworks([string] $DocfxFullRoot) {
+    $repoRoot = Split-Path -Parent $DocfxFullRoot
+    $propsPath = Join-Path $repoRoot 'Directory.Build.props'
+    if (-not (Test-Path -LiteralPath $propsPath -PathType Leaf)) {
+        return @()
+    }
+
+    [xml]$propsXml = Get-Content -LiteralPath $propsPath -Raw
+    $tfms = [System.Collections.Generic.List[string]]::new()
+    foreach ($pg in @($propsXml.SelectNodes('/Project/PropertyGroup'))) {
+        $cond = $pg.GetAttribute('Condition')
+        if ($cond -notmatch 'IsSourceProject') { continue }
+        $tfmNode = $pg.SelectSingleNode('TargetFrameworks')
+        if ($null -eq $tfmNode -or [string]::IsNullOrWhiteSpace($tfmNode.InnerText)) { continue }
+        foreach ($entry in $tfmNode.InnerText.Split(';')) {
+            $trimmed = $entry.Trim()
+            if (-not [string]::IsNullOrWhiteSpace($trimmed) -and -not $tfms.Contains($trimmed)) {
+                $tfms.Add($trimmed)
+            }
+        }
+    }
+    return @($tfms)
+}
+
+function Test-FrameworkViewsManifest(
+    [string] $ManifestJson,
+    [string] $ContextLabel,
+    [string[]] $ExpectedTfms,
+    [scriptblock] $HasNonEmptyFile,
+    [scriptblock] $HasHtmlUnderPrefix,
+    [System.Collections.Generic.List[string]] $Errors
+) {
+    if ([string]::IsNullOrWhiteSpace($ManifestJson)) {
+        Add-Failure $Errors "${ContextLabel}: missing or empty framework-views.json (legacy single-view DocFX artifacts are not accepted)."
+        return $null
+    }
+
+    try {
+        $manifest = $ManifestJson | ConvertFrom-Json -AsHashtable
+    } catch {
+        Add-Failure $Errors "${ContextLabel}: framework-views.json is not valid JSON: $($_.Exception.Message)"
+        return $null
+    }
+
+    if (-not ($manifest -is [System.Collections.IDictionary])) {
+        Add-Failure $Errors "${ContextLabel}: framework-views.json root must be a JSON object."
+        return $null
+    }
+
+    if (-not $manifest.ContainsKey('schemaVersion') -or [int]$manifest['schemaVersion'] -ne 1) {
+        Add-Failure $Errors "${ContextLabel}: unsupported framework-views.json schemaVersion '$($manifest['schemaVersion'])'."
+    }
+
+    $apiPath = if ($manifest.ContainsKey('apiPath')) { [string]$manifest['apiPath'] } else { '' }
+    if ([string]::IsNullOrWhiteSpace($apiPath) -or -not $apiPath.StartsWith('/', [StringComparison]::Ordinal) -or -not $apiPath.EndsWith('/', [StringComparison]::Ordinal)) {
+        Add-Failure $Errors "${ContextLabel}: framework-views.json apiPath '$apiPath' must start and end with '/'."
+    }
+
+    $viewOrder = if ($manifest.ContainsKey('viewOrder') -and $null -ne $manifest['viewOrder']) { @($manifest['viewOrder'] | ForEach-Object { [string]$_ }) } else { @() }
+    $distinctOrder = @($viewOrder | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+    if ($distinctOrder.Count -lt 2) {
+        Add-Failure $Errors "${ContextLabel}: framework-views.json must declare at least 2 distinct framework views (found $($distinctOrder.Count))."
+    }
+
+    $defaultView = if ($manifest.ContainsKey('defaultView')) { [string]$manifest['defaultView'] } else { '' }
+    if ([string]::IsNullOrWhiteSpace($defaultView)) {
+        Add-Failure $Errors "${ContextLabel}: framework-views.json is missing defaultView."
+    } elseif ($distinctOrder.Count -gt 0 -and $defaultView -cne $distinctOrder[0]) {
+        Add-Failure $Errors "${ContextLabel}: framework-views.json defaultView '$defaultView' does not match first viewOrder entry '$($distinctOrder[0])'."
+    }
+
+    $views = if ($manifest.ContainsKey('views') -and ($manifest['views'] -is [System.Collections.IDictionary])) { $manifest['views'] } else { $null }
+    if ($null -eq $views -or $views.Count -lt 2) {
+        Add-Failure $Errors "${ContextLabel}: framework-views.json must contain at least 2 view definitions."
+        return $null
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($defaultView) -and -not $views.ContainsKey($defaultView)) {
+        Add-Failure $Errors "${ContextLabel}: framework-views.json defaultView '$defaultView' is not defined in views."
+    }
+
+    if (-not (& $HasNonEmptyFile 'public/framework-view.js')) {
+        Add-Failure $Errors "${ContextLabel}: missing non-empty 'public/framework-view.js'."
+    }
+
+    $apiSubPath = $apiPath.Trim('/')
+    $discoveredTfms = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+
+    foreach ($viewId in $distinctOrder) {
+        if (-not $views.ContainsKey($viewId) -or -not ($views[$viewId] -is [System.Collections.IDictionary])) {
+            Add-Failure $Errors "${ContextLabel}: framework-views.json view '$viewId' in viewOrder is missing from views."
+            continue
+        }
+        $viewDef = $views[$viewId]
+        $tfm = if ($viewDef.ContainsKey('tfm')) { [string]$viewDef['tfm'] } else { '' }
+        $dir = if ($viewDef.ContainsKey('directory')) { [string]$viewDef['directory'] } else { '' }
+        $xref = if ($viewDef.ContainsKey('xref')) { [string]$viewDef['xref'] } else { '' }
+        $projects = if ($viewDef.ContainsKey('projects') -and $null -ne $viewDef['projects']) { @($viewDef['projects']) } else { @() }
+
+        if ([string]::IsNullOrWhiteSpace($tfm)) {
+            Add-Failure $Errors "${ContextLabel}: framework view '$viewId' is missing 'tfm'."
+        } else {
+            $null = $discoveredTfms.Add($tfm)
+        }
+        if ([string]::IsNullOrWhiteSpace($dir)) {
+            Add-Failure $Errors "${ContextLabel}: framework view '$viewId' is missing 'directory'."
+            continue
+        }
+        if ([string]::IsNullOrWhiteSpace($xref)) {
+            Add-Failure $Errors "${ContextLabel}: framework view '$viewId' is missing 'xref'."
+        }
+        if ($projects.Count -eq 0) {
+            Add-Failure $Errors "${ContextLabel}: framework view '$viewId' has no documented projects."
+        }
+
+        if ($viewId -ceq $defaultView) {
+            foreach ($reqFile in @('index.json', 'xrefmap.yml')) {
+                if (-not (& $HasNonEmptyFile $reqFile)) {
+                    Add-Failure $Errors "${ContextLabel}: default framework view '$viewId' is missing non-empty '$reqFile'."
+                }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($apiSubPath) -and -not (& $HasHtmlUnderPrefix "$apiSubPath/")) {
+                Add-Failure $Errors "${ContextLabel}: default framework view '$viewId' has no rendered HTML pages under '$apiSubPath/'."
+            }
+        } else {
+            $viewPrefix = "_frameworks/$dir"
+            foreach ($reqFile in @("$viewPrefix/index.json", "$viewPrefix/xrefmap.yml")) {
+                if (-not (& $HasNonEmptyFile $reqFile)) {
+                    Add-Failure $Errors "${ContextLabel}: framework view '$viewId' is missing non-empty '$reqFile'."
+                }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($apiSubPath) -and -not (& $HasHtmlUnderPrefix "$viewPrefix/$apiSubPath/")) {
+                Add-Failure $Errors "${ContextLabel}: framework view '$viewId' has no rendered HTML pages under '$viewPrefix/$apiSubPath/'."
+            }
+        }
+    }
+
+    foreach ($expectedTfm in $ExpectedTfms) {
+        if (-not $discoveredTfms.Contains($expectedTfm)) {
+            Add-Failure $Errors "${ContextLabel}: framework-views.json is missing required source TFM '$expectedTfm' (found: $(($discoveredTfms | Sort-Object) -join ', '))."
+        }
+    }
+
+    $availability = if ($manifest.ContainsKey('availability') -and ($manifest['availability'] -is [System.Collections.IDictionary])) { $manifest['availability'] } else { $null }
+    if ($null -eq $availability) {
+        Add-Failure $Errors "${ContextLabel}: framework-views.json is missing 'availability'."
+    } else {
+        $sets = if ($availability.ContainsKey('sets') -and $null -ne $availability['sets']) { @($availability['sets']) } else { @() }
+        $pages = if ($availability.ContainsKey('pages') -and ($availability['pages'] -is [System.Collections.IDictionary])) { $availability['pages'] } else { $null }
+        if ($sets.Count -eq 0) {
+            Add-Failure $Errors "${ContextLabel}: framework-views.json availability.sets is empty."
+        }
+        if ($null -eq $pages -or $pages.Count -eq 0) {
+            Add-Failure $Errors "${ContextLabel}: framework-views.json availability.pages is empty."
+        }
+    }
+
+    return $manifest
+}
+
+function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generic.HashSet[string]] $ExpectedScripts, [string[]] $ExpectedTfms, [System.Collections.Generic.List[string]] $Errors) {
     if (-not (Test-Path -LiteralPath $ArchivePath -PathType Leaf)) {
         Add-Failure $Errors "OCI archive not found: $ArchivePath"
         return
@@ -210,7 +371,8 @@ function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generi
         return
     }
 
-    $platformManifestDigests = [System.Collections.Generic.List[string]]::new()
+    $platformManifests = [System.Collections.Generic.List[hashtable]]::new()
+    $seenManifestDigests = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($mRef in $manifestRefs) {
         $digest = [string] $mRef['digest']
         if ($digest -cnotmatch '^sha256:([a-f0-9]{64})$') { continue }
@@ -225,32 +387,57 @@ function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generi
                 $p = $nested['platform']
                 if ($p -and $p['os'] -ceq 'unknown' -and $p['architecture'] -ceq 'unknown') { continue }
                 if ([string]$nested['digest'] -cmatch '^sha256:([a-f0-9]{64})$') {
-                    $platformManifestDigests.Add($Matches[1])
+                    $hex = $Matches[1]
+                    if ($seenManifestDigests.Add($hex)) {
+                        $plat = if ($p -and $p['os'] -and $p['architecture']) { "$($p['os'])/$($p['architecture'])" } else { 'unknown' }
+                        $platformManifests.Add(@{ Digest = $hex; Platform = $plat })
+                    }
                 }
             }
         } elseif ($mObj.ContainsKey('layers')) {
             $p = $mRef['platform']
             if ($p -and $p['os'] -ceq 'unknown' -and $p['architecture'] -ceq 'unknown') { continue }
-            $platformManifestDigests.Add($digest.Substring(7))
+            $hex = $digest.Substring(7)
+            if ($seenManifestDigests.Add($hex)) {
+                $plat = if ($p -and $p['os'] -and $p['architecture']) { "$($p['os'])/$($p['architecture'])" } else { 'unknown' }
+                $platformManifests.Add(@{ Digest = $hex; Platform = $plat })
+            }
         }
     }
 
-    if ($platformManifestDigests.Count -eq 0) {
+    if ($platformManifests.Count -eq 0) {
         Add-Failure $Errors "OCI archive '$ArchivePath' contains no runnable platform manifests."
         return
     }
 
-    foreach ($manifestHex in ($platformManifestDigests | Select-Object -Unique)) {
+    $foundPlatforms = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($pm in $platformManifests) {
+        $null = $foundPlatforms.Add($pm.Platform)
+    }
+    foreach ($requiredPlatform in @('linux/amd64', 'linux/arm64')) {
+        if (-not $foundPlatforms.Contains($requiredPlatform)) {
+            Add-Failure $Errors "OCI archive '$ArchivePath' is missing required platform manifest '$requiredPlatform'."
+        }
+    }
+
+    $capturedPaths = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $null = $capturedPaths.Add('usr/share/nginx/html/framework-views.json')
+    $null = $capturedPaths.Add('etc/nginx/conf.d/default.conf')
+
+    foreach ($pm in $platformManifests) {
+        $manifestHex = $pm.Digest
+        $manifestLabel = "OCI manifest '$($pm.Platform)' ($manifestHex)"
         $mBlobKey = "blobs/sha256/$manifestHex"
         $manifestDoc = [Text.Encoding]::UTF8.GetString($blobs[$mBlobKey]) | ConvertFrom-Json -AsHashtable
         $files = @{}
+        $fileContents = @{}
 
         foreach ($layer in @($manifestDoc['layers'])) {
             $layerDigest = [string] $layer['digest']
             if ($layerDigest -cnotmatch '^sha256:([a-f0-9]{64})$') { continue }
             $layerKey = "blobs/sha256/$($Matches[1])"
             if (-not $blobs.ContainsKey($layerKey)) {
-                Add-Failure $Errors "OCI archive '$ArchivePath' is missing layer blob '$layerKey' for manifest '$manifestHex'."
+                Add-Failure $Errors "OCI archive '$ArchivePath' is missing layer blob '$layerKey' for $manifestLabel."
                 continue
             }
 
@@ -287,8 +474,15 @@ function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generi
                         if ($LASTEXITCODE -ne 0) { throw "Failed to inspect zstd layer '$layerKey' with tar: $($tarEntries -join ' ')" }
                         foreach ($line in $tarEntries) {
                             if ($line -match '^[^d]\S*\s+\S+\s+(?<size>\d+)\s+.+?\s+(?<path>\S+)$') {
-                                $entryPath = $Matches['path'].Replace('\', '/').TrimStart('./')
+                                $rawTarPath = $Matches['path']
+                                $entryPath = $rawTarPath.Replace('\', '/').TrimStart('./')
                                 $files[$entryPath] = [long]$Matches['size']
+                                if ($capturedPaths.Contains($entryPath)) {
+                                    $extracted = (& tar -xOf $tmpTar $rawTarPath 2>$null | Out-String)
+                                    if ($LASTEXITCODE -eq 0) {
+                                        $fileContents[$entryPath] = $extracted
+                                    }
+                                }
                             }
                         }
                     } finally {
@@ -311,6 +505,7 @@ function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generi
                             $prefix = "$entryDir/"
                             foreach ($existing in @($files.Keys | Where-Object { $_.StartsWith($prefix, [StringComparison]::Ordinal) })) {
                                 $files.Remove($existing)
+                                $fileContents.Remove($existing)
                             }
                             continue
                         }
@@ -318,15 +513,28 @@ function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generi
                             $targetName = $entryLeaf.Substring(4)
                             $targetPath = if ($entryDir) { "$entryDir/$targetName" } else { $targetName }
                             $files.Remove($targetPath)
+                            $fileContents.Remove($targetPath)
                             $dirPrefix = "$targetPath/"
                             foreach ($existing in @($files.Keys | Where-Object { $_.StartsWith($dirPrefix, [StringComparison]::Ordinal) })) {
                                 $files.Remove($existing)
+                                $fileContents.Remove($existing)
                             }
                             continue
                         }
                         if ($entry.EntryType -eq [System.Formats.Tar.TarEntryType]::RegularFile -or
                             $entry.EntryType -eq [System.Formats.Tar.TarEntryType]::V7RegularFile) {
                             $files[$entryPath] = $entry.Length
+                            if ($capturedPaths.Contains($entryPath)) {
+                                $ms = [IO.MemoryStream]::new()
+                                try {
+                                    if ($null -ne $entry.DataStream) {
+                                        $entry.DataStream.CopyTo($ms)
+                                    }
+                                    $fileContents[$entryPath] = [Text.Encoding]::UTF8.GetString($ms.ToArray())
+                                } finally {
+                                    $ms.Dispose()
+                                }
+                            }
                         }
                     }
                 } finally {
@@ -343,7 +551,7 @@ function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generi
 
         $jsPath = 'usr/share/nginx/html/public/run-actions.js'
         if (-not $files.ContainsKey($jsPath) -or $files[$jsPath] -le 0) {
-            Add-Failure $Errors "OCI manifest '$manifestHex' is missing non-empty '$jsPath'."
+            Add-Failure $Errors "${manifestLabel}: missing non-empty '$jsPath'."
         }
 
         $missingInLayer = 0
@@ -352,12 +560,65 @@ function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generi
             if (-not $files.ContainsKey($ociPath) -or $files[$ociPath] -le 0) {
                 $missingInLayer++
                 if ($missingInLayer -le 10) {
-                    Add-Failure $Errors "OCI manifest '$manifestHex' is missing '$ociPath'."
+                    Add-Failure $Errors "${manifestLabel}: missing '$ociPath'."
                 }
             }
         }
         if ($missingInLayer -gt 10) {
-            Add-Failure $Errors "OCI manifest '$manifestHex' is missing $missingInLayer total run-action script(s)."
+            Add-Failure $Errors "${manifestLabel}: missing $missingInLayer total run-action script(s)."
+        }
+
+        # Permanent multi-TFM framework-view acceptance gate: reject legacy single-view OCI artifacts.
+        $fwManifestJson = if ($fileContents.ContainsKey('usr/share/nginx/html/framework-views.json')) {
+            $fileContents['usr/share/nginx/html/framework-views.json']
+        } else {
+            ''
+        }
+        $hasOciSiteFile = {
+            param([string]$rel)
+            $full = "usr/share/nginx/html/$rel"
+            return ($files.ContainsKey($full) -and $files[$full] -gt 0)
+        }
+        $hasOciSiteHtmlUnder = {
+            param([string]$relPrefix)
+            $fullPrefix = "usr/share/nginx/html/$relPrefix"
+            foreach ($k in $files.Keys) {
+                if ($k.StartsWith($fullPrefix, [StringComparison]::Ordinal) -and
+                    $k.EndsWith('.html', [StringComparison]::Ordinal) -and
+                    $files[$k] -gt 0) {
+                    return $true
+                }
+            }
+            return $false
+        }
+        $parsedManifest = Test-FrameworkViewsManifest `
+            -ManifestJson $fwManifestJson `
+            -ContextLabel $manifestLabel `
+            -ExpectedTfms $ExpectedTfms `
+            -HasNonEmptyFile $hasOciSiteFile `
+            -HasHtmlUnderPrefix $hasOciSiteHtmlUnder `
+            -Errors $Errors
+
+        $nginxConfPath = 'etc/nginx/conf.d/default.conf'
+        $nginxConf = if ($fileContents.ContainsKey($nginxConfPath)) { $fileContents[$nginxConfPath] } else { '' }
+        if ([string]::IsNullOrWhiteSpace($nginxConf)) {
+            Add-Failure $Errors "${manifestLabel}: missing or empty '$nginxConfPath'."
+        } else {
+            foreach ($requiredDirective in @('map $arg_view $framework_root', 'location ^~ /_frameworks/', '@framework_fallback')) {
+                if ($nginxConf.IndexOf($requiredDirective, [StringComparison]::Ordinal) -lt 0) {
+                    Add-Failure $Errors "${manifestLabel}: '$nginxConfPath' is missing framework-view routing directive '$requiredDirective'."
+                }
+            }
+            if ($null -ne $parsedManifest -and $parsedManifest.ContainsKey('views') -and $parsedManifest.ContainsKey('defaultView')) {
+                $defView = [string]$parsedManifest['defaultView']
+                foreach ($vEntry in $parsedManifest['views'].GetEnumerator()) {
+                    if ($vEntry.Key -ceq $defView) { continue }
+                    $vDir = [string]$vEntry.Value['directory']
+                    if (-not [string]::IsNullOrWhiteSpace($vDir) -and $nginxConf.IndexOf("/_frameworks/$vDir", [StringComparison]::Ordinal) -lt 0) {
+                        Add-Failure $Errors "${manifestLabel}: '$nginxConfPath' is missing route for framework view '$($vEntry.Key)' (/_frameworks/$vDir)."
+                    }
+                }
+            }
         }
     }
 }
@@ -590,12 +851,40 @@ if ($CheckDeterminism) {
     }
 }
 
+$expectedTfms = Get-ExpectedSourceTargetFrameworks -DocfxFullRoot $docfxFullRoot
+
 # Validate published DocFX HTML output directory if provided.
 if (-not [string]::IsNullOrWhiteSpace($SiteRoot)) {
     if (-not (Test-Path -LiteralPath $SiteRoot -PathType Container)) {
         Add-Failure $errors "Published site directory not found: $SiteRoot"
     } else {
         $siteFullRoot = [IO.Path]::GetFullPath($SiteRoot).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+        if ($RequireFrameworkViews) {
+            $siteManifestPath = Join-Path $siteFullRoot 'framework-views.json'
+            $siteManifestJson = if (Test-Path -LiteralPath $siteManifestPath -PathType Leaf) {
+                [IO.File]::ReadAllText($siteManifestPath)
+            } else {
+                ''
+            }
+            $hasSiteFile = {
+                param([string]$rel)
+                $p = Join-Path $siteFullRoot $rel
+                return ((Test-Path -LiteralPath $p -PathType Leaf) -and (Get-Item -LiteralPath $p).Length -gt 0)
+            }
+            $hasSiteHtmlUnder = {
+                param([string]$relPrefix)
+                $dirPath = Join-Path $siteFullRoot $relPrefix.TrimEnd('/')
+                if (-not (Test-Path -LiteralPath $dirPath -PathType Container)) { return $false }
+                return ($null -ne (Get-ChildItem -LiteralPath $dirPath -Recurse -File -Filter '*.html' | Where-Object { $_.Length -gt 0 } | Select-Object -First 1))
+            }
+            $null = Test-FrameworkViewsManifest `
+                -ManifestJson $siteManifestJson `
+                -ContextLabel "Published site '$siteFullRoot'" `
+                -ExpectedTfms $expectedTfms `
+                -HasNonEmptyFile $hasSiteFile `
+                -HasHtmlUnderPrefix $hasSiteHtmlUnder `
+                -Errors $errors
+        }
         $siteJs = Join-Path $siteFullRoot 'public/run-actions.js'
         if (-not (Test-Path -LiteralPath $siteJs -PathType Leaf) -or (Get-Item -LiteralPath $siteJs).Length -eq 0) {
             Add-Failure $errors "Published site is missing non-empty public/run-actions.js: $siteJs"
@@ -692,14 +981,21 @@ if (-not [string]::IsNullOrWhiteSpace($SiteRoot)) {
 }
 
 if (-not [string]::IsNullOrWhiteSpace($OciArchivePath)) {
-    Test-OciArchiveAssets -ArchivePath $OciArchivePath -ExpectedScripts $expectedScripts -Errors $errors
+    Test-OciArchiveAssets -ArchivePath $OciArchivePath -ExpectedScripts $expectedScripts -ExpectedTfms $expectedTfms -Errors $errors
 }
 
 if ($errors.Count -gt 0) {
     foreach ($err in $errors) {
         Write-Error $err -ErrorAction Continue
     }
-    throw "DocFX run-action validation failed with $($errors.Count) error(s)."
+    throw "DocFX validation failed with $($errors.Count) error(s)."
 }
 
-Write-Host "Validated $($expectedById.Count) manifest example(s), $($referencedScripts.Count) Markdown reference(s), and $($expectedScripts.Count) generated script(s)."
+$extraSummary = if (-not [string]::IsNullOrWhiteSpace($OciArchivePath)) {
+    " Verified multi-platform OCI archive '$OciArchivePath' with multi-TFM framework views ($($expectedTfms -join ', ')) and run-action assets."
+} elseif ($RequireFrameworkViews -and -not [string]::IsNullOrWhiteSpace($SiteRoot)) {
+    " Verified published site '$SiteRoot' with multi-TFM framework views ($($expectedTfms -join ', '))."
+} else {
+    ''
+}
+Write-Host "Validated $($expectedById.Count) manifest example(s), $($referencedScripts.Count) Markdown reference(s), and $($expectedScripts.Count) generated script(s).$extraSummary"

@@ -82,11 +82,11 @@ jobs:
           ref_json="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$release_tag")"
           object_type="$(jq -r '.object.type' <<< "$ref_json")"
           object_sha="$(jq -r '.object.sha' <<< "$ref_json")"
-          if [[ "$object_type" == "tag" ]]; then
+          while [[ "$object_type" == "tag" ]]; do
             tag_json="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object_sha")"
             object_type="$(jq -r '.object.type' <<< "$tag_json")"
             object_sha="$(jq -r '.object.sha' <<< "$tag_json")"
-          fi
+          done
 
           if [[ "$object_type" != "commit" || ! "$object_sha" =~ ^[0-9a-fA-F]{40}$ ]]; then
             echo "::error::Release tag '$release_tag' does not resolve to a Git commit."
@@ -107,9 +107,19 @@ jobs:
             echo "- Released SHA: $object_sha"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  assurance:
+    needs: [resolve_release]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/assurance.yml
+    with:
+      tag: ${{ needs.resolve_release.outputs.tag }}
+      sha: ${{ needs.resolve_release.outputs.sha }}
+
   promote_docfx_image:
     name: Promote the released DocFX OCI image to JCR
-    needs: [resolve_release]
+    needs: [resolve_release, assurance]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: Production
@@ -122,11 +132,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.resolve_release.outputs.version }}
           RELEASE_TAG: ${{ needs.resolve_release.outputs.tag }}
+          RELEASE_SHA: ${{ needs.resolve_release.outputs.sha }}
         run: |
           set -euo pipefail
           release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
           if ! jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and .draft == false and (.published_at | type == "string")' <<< "$release_json" >/dev/null; then
             echo "::error::GitHub Release '$RELEASE_TAG' is no longer published."
+            exit 1
+          fi
+
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" != "$RELEASE_SHA" ]]; then
+            echo "::error::Release tag moved during approval. Refusing promotion."
             exit 1
           fi
 
@@ -168,5 +184,5 @@ jobs:
             echo "- Immutable registry digest: $DIGEST"
             echo "- Kubernetes-ready image reference: $IMAGE_BY_DIGEST"
             echo
-            echo "JCR publication succeeded. This POC stops at the immutable registry reference; Kubernetes rollout configuration is not present in this repository."
+            echo "JCR publication succeeded. Promotion stops at the immutable registry reference; Kubernetes rollout configuration is not present in this repository."
           } >> "$GITHUB_STEP_SUMMARY"

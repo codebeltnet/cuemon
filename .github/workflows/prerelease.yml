@@ -86,36 +86,105 @@ jobs:
     needs: [prerelease_preflight, verification]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      artifact: ${{ steps.original.outputs.artifact }}
+      digest: ${{ steps.original.outputs.digest }}
+      manifest: ${{ steps.validate.outputs.manifest }}
     steps:
       - name: Install .NET
         uses: codebeltnet/install-dotnet@v3
 
-      - name: Download verified Release packages
-        uses: actions/download-artifact@v8
+      - id: original
+        name: Bind exact package inventory and immutable archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.prerelease_preflight.outputs.sha }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          inventory="$(gh api -H 'Accept: application/vnd.github.raw+json' "$repo/contents/.github/nuget-packages.json?ref=$SHA")"
+          jq -er 'if length > 0 then "ids=" + (keys | join(",")), "symbols=" + ([to_entries[] | select(.value == true) | .key] | join(",")) else error("empty inventory") end' <<< "$inventory" >> "$GITHUB_OUTPUT"
+          gh api --paginate --slurp "$repo/actions/runs/$GITHUB_RUN_ID/artifacts?name=Verification-NuGet-Release&per_page=100" |
+            jq -er --arg sha "$SHA" '[.[].artifacts[]] |
+              if length == 1 and .[0].expired == false and .[0].workflow_run.head_sha == $sha and
+                 (.[0].digest | test("^sha256:[0-9a-f]{64}$")) then
+                "artifact=" + (.[0].id|tostring), "digest=" + .[0].digest
+              else error("Missing or ambiguous release artifact") end' >> "$GITHUB_OUTPUT"
+
+      - name: Download original packages by ID
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
-          name: Verification-NuGet-Release
+          artifact-ids: ${{ steps.original.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
           path: ${{ runner.temp }}/.nuget
 
-      - name: Validate package versions and existing NuGet content
-        uses: codebeltnet/nuget-release-validate@v1
+      - id: validate
+        name: Validate release inventory and registry content
+        uses: codebeltnet/nuget-release-validate@3568ad67dccd7182f99b35b09e9d2a0d871336cf
         with:
           package-directory: ${{ runner.temp }}/.nuget
           version: ${{ needs.prerelease_preflight.outputs.version }}
+          expected-sha: ${{ needs.prerelease_preflight.outputs.sha }}
+          expected-ids: ${{ steps.original.outputs.ids }}
+          expected-symbol-ids: ${{ steps.original.outputs.symbols }}
+
+      - name: Confirm live tag before requesting publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prerelease_preflight.outputs.tag }}
+          RELEASE_SHA: ${{ needs.prerelease_preflight.outputs.sha }}
+        run: |
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" != "$RELEASE_SHA" ]]; then
+            echo "::error::Release tag moved during validation. Refusing publication."
+            exit 1
+          fi
 
   publish_nuget:
-    name: Publish NuGet v${{ needs.prerelease_preflight.outputs.version }}
+    name: Publish NuGet v${{ needs.prerelease_preflight.outputs.version }} / Production
     needs: [prerelease_preflight, verification, validate_packages]
-    uses: codebeltnet/jobs-nuget-push/.github/workflows/default.yml@v3
-    with:
-      version: ${{ needs.prerelease_preflight.outputs.version }}
-      environment: Production
-      configuration: Release
-      download-build-artifact-name: Verification-NuGet-Release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    environment: Production
     permissions:
       contents: read
-      packages: write
-    secrets:
-      NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+      actions: read
+      id-token: write
+    steps:
+      - name: Verify the original archive after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.prerelease_preflight.outputs.sha }}
+          ID: ${{ needs.validate_packages.outputs.artifact }}
+          DIGEST: ${{ needs.validate_packages.outputs.digest }}
+          MANIFEST: ${{ needs.validate_packages.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" == "$GITHUB_SHA" && "$ID" =~ ^[0-9]+$ && "$MANIFEST" =~ ^[A-F0-9]{128}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID" |
+            jq -e --arg run "$GITHUB_RUN_ID" --arg digest "$DIGEST" --arg sha "$SHA" '
+              .name == "Verification-NuGet-Release" and .expired == false and .digest == $digest and
+              (.workflow_run.id|tostring) == $run and .workflow_run.head_sha == $sha' >/dev/null
+          echo "Run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT at $SHA, artifact $ID ($DIGEST), package manifest $MANIFEST" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          artifact-ids: ${{ needs.validate_packages.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/packages
+      - uses: codebeltnet/install-dotnet@v3
+      - uses: codebeltnet/nuget-push@2bc81594c86429363bc2abec6f361da40243889f
+        with:
+          trusted-publishing: 'true'
+          nuget-user: ${{ vars.NUGET_USER }}
+          version: ${{ needs.prerelease_preflight.outputs.version }}
+          package-directory: ${{ runner.temp }}/packages
+          expected-sha: ${{ needs.prerelease_preflight.outputs.sha }}
+          expected-manifest: ${{ needs.validate_packages.outputs.manifest }}
 
   prerelease_summary:
     if: ${{ always() }}

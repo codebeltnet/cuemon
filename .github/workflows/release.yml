@@ -283,11 +283,11 @@ jobs:
 
   publish_nuget:
     if: ${{ github.event_name == 'push' }}
-    name: Publish NuGet v${{ needs.release_preflight.outputs.version }} / Production
+    name: Publish NuGet v${{ needs.release_preflight.outputs.version }} / NuGet.org
     needs: [release_preflight, release_packages]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    environment: Production
+    environment: NuGet.org
     permissions:
       contents: read
       actions: read
@@ -724,7 +724,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$NUGET_RESULT" == "skipped" ]]; then
             {
-              echo "NuGet publication did not start. Check the protected Production environment decision or workflow dependency state."
+              echo "NuGet publication did not start. Check the protected NuGet.org environment decision or workflow dependency state."
             } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$NUGET_RESULT" != "success" ]]; then
             {

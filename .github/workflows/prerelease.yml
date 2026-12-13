@@ -3,6 +3,12 @@ on:
   push:
     tags:
       - 'v*-*' # SemVer prereleases from any branch; final releases use release.yml.
+  workflow_dispatch: # Break-glass: select the prerelease tag under "Use workflow from".
+    inputs:
+      run_mac_tests:
+        type: boolean
+        description: Run the macOS test matrix despite the additional cost and runtime.
+        default: false
 
 permissions:
   contents: read
@@ -34,8 +40,8 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" != "push" || "$SOURCE_REF" != refs/tags/v*-* ]]; then
-            echo '::error::Prereleases start by pushing a prerelease tag, for example v12.0.0-preview.1 or v12.0.0-rc.1.'
+          if [[ ( "$GITHUB_EVENT_NAME" != "push" && "$GITHUB_EVENT_NAME" != "workflow_dispatch" ) || "$SOURCE_REF" != refs/tags/v*-* ]]; then
+            echo '::error::Prereleases start by pushing a prerelease tag, for example v12.0.0-preview.1 or v12.0.0-rc.1. To run manually, select that tag under "Use workflow from".'
             exit 1
           fi
           tag="${SOURCE_REF#refs/tags/}"
@@ -64,7 +70,7 @@ jobs:
       ref: ${{ needs.prerelease_preflight.outputs.sha }}
       version: ${{ needs.prerelease_preflight.outputs.version }}
       prerelease: true
-      run-mac-tests: false
+      run-mac-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.run_mac_tests }}
     permissions:
       contents: read
       security-events: write

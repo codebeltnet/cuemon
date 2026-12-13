@@ -185,11 +185,11 @@ jobs:
           fi
 
   publish_nuget:
-    name: Publish NuGet v${{ needs.prerelease_preflight.outputs.version }} / NuGet.org
+    name: Publish NuGet v${{ needs.prerelease_preflight.outputs.version }} / nuget-org
     needs: [prerelease_preflight, verification, validate_packages]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    environment: NuGet.org
+    environment: nuget-org
     permissions:
       contents: read
       actions: read

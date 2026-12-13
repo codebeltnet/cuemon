@@ -128,7 +128,7 @@ jobs:
     needs: [resolve_release, assurance]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    environment: Production
+    environment: codebelt-net
     permissions:
       contents: read
     steps:

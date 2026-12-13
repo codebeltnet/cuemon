@@ -283,11 +283,11 @@ jobs:
 
   publish_nuget:
     if: ${{ github.event_name == 'push' }}
-    name: Publish NuGet v${{ needs.release_preflight.outputs.version }} / NuGet.org
+    name: Publish NuGet v${{ needs.release_preflight.outputs.version }} / nuget-org
     needs: [release_preflight, release_packages]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    environment: NuGet.org
+    environment: nuget-org
     permissions:
       contents: read
       actions: read
@@ -724,7 +724,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$NUGET_RESULT" == "skipped" ]]; then
             {
-              echo "NuGet publication did not start. Check the protected NuGet.org environment decision or workflow dependency state."
+              echo "NuGet publication did not start. Check the protected nuget-org environment decision or workflow dependency state."
             } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$NUGET_RESULT" != "success" ]]; then
             {
@@ -740,7 +740,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           else
             {
-              echo "NuGet packages are published and the verified OCI assets are attached to draft release ID '$RELEASE_ID'. Review/edit the draft and assurance results, then publish it manually to declare it deployable. Production environment approval remains a separate deployment decision."
+              echo "NuGet packages are published and the verified OCI assets are attached to draft release ID '$RELEASE_ID'. Review/edit the draft and assurance results, then publish it manually to declare it deployable. The codebelt-net environment approval remains a separate deployment decision."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 

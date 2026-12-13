@@ -612,6 +612,7 @@ jobs:
               echo '- GitHub Release: manual publication required; recovery never publishes it'
               echo '- Deployment: not started by this workflow'
             } >> "$GITHUB_STEP_SUMMARY"
+            [[ "$PREFLIGHT_RESULT" == success && "$DRAFT_RELEASE_RESULT" == success && "$DOCFX_ASSET_RESULT" == success ]] || exit 1
             exit 0
           fi
 
@@ -672,3 +673,10 @@ jobs:
               echo "The package and tag remain released. Resolve findings against the recorded SHA; dispatch assurance replay from main with source_run_id '$GITHUB_RUN_ID' and tag '$RELEASE_TAG'."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+          for result in "$PREFLIGHT_RESULT" "$PRODUCT_BUILD_RESULT" "$PRODUCT_PACK_RESULT" "$NUGET_RESULT" "$DRAFT_RELEASE_RESULT" "$DOCFX_BUILD_RESULT" "$DOCFX_ASSET_RESULT" "$VERIFICATION_RESULT"; do
+            if [[ "$result" != success ]]; then
+              echo "::error::Release or assurance incomplete. Review the publication status before retrying."
+              exit 1
+            fi
+          done

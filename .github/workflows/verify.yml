@@ -30,6 +30,9 @@ on:
       version:
         description: The MinVer version of the verified packages.
         value: ${{ jobs.build.outputs.version }}
+      package-ids:
+        description: The NuGet package IDs the verified Release pack is expected to contain.
+        value: ${{ jobs.pack.outputs.package-ids }}
     secrets:
       GCP_TOKEN:
         required: false
@@ -162,20 +165,29 @@ jobs:
       GCP_TOKEN: ${{ secrets.GCP_TOKEN }}
       GCP_BUCKETNAME: ${{ secrets.GCP_BUCKETNAME }}
 
+  # Release and Debug are separate calls because a matrix keeps only one job's package-ids output.
   pack:
     name: call-pack
     needs: [build]
-    strategy:
-      matrix:
-        configuration: [Debug, Release]
-    uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@v3
+    uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@ac698d5ea53bab52b63677f5c76a0731dbddd26a # v3.2.0 candidate
     with:
       ref: ${{ inputs.ref }}
-      configuration: ${{ matrix.configuration }}
+      configuration: Release
       version: ${{ needs.build.outputs.version }}
-      download-build-artifact-pattern: build-${{ matrix.configuration }}-X64
+      download-build-artifact-pattern: build-Release-X64
       # Keep verification packages separate from authoritative release products in the same run.
-      upload-packed-artifact-name: Verification-NuGet-${{ matrix.configuration }}
+      upload-packed-artifact-name: Verification-NuGet-Release
+
+  pack_debug:
+    name: call-pack-debug
+    needs: [build]
+    uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@ac698d5ea53bab52b63677f5c76a0731dbddd26a # v3.2.0 candidate
+    with:
+      ref: ${{ inputs.ref }}
+      configuration: Debug
+      version: ${{ needs.build.outputs.version }}
+      download-build-artifact-pattern: build-Debug-X64
+      upload-packed-artifact-name: Verification-NuGet-Debug
 
 
   test_linux:
@@ -488,7 +500,7 @@ jobs:
   verification_quality_gate:
     if: ${{ always() }}
     name: Verification quality gate
-    needs: [init, build, pack, test_qualitygate, sonarcloud, codecov, codeql]
+    needs: [init, build, pack, pack_debug, test_qualitygate, sonarcloud, codecov, codeql]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -503,6 +515,7 @@ jobs:
           EXPECTED_VERSION: ${{ inputs.version }}
           BUILD_VERSION: ${{ needs.build.outputs.version }}
           PACK_RESULT: ${{ needs.pack.result }}
+          PACK_DEBUG_RESULT: ${{ needs.pack_debug.result }}
           TEST_RESULT: ${{ needs.test_qualitygate.result }}
           SONAR_RESULT: ${{ needs.sonarcloud.result }}
           CODECOV_RESULT: ${{ needs.codecov.result }}
@@ -532,6 +545,7 @@ jobs:
 
           require_success "build" "$BUILD_RESULT"
           require_success "pack" "$PACK_RESULT"
+          require_success "pack_debug" "$PACK_DEBUG_RESULT"
           if [[ -n "$EXPECTED_VERSION" && "$BUILD_VERSION" != "$EXPECTED_VERSION" ]]; then
             echo "::error::Verification MinVer '$BUILD_VERSION' does not match released SemVer '$EXPECTED_VERSION'."
             exit 1

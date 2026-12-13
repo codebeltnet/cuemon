@@ -197,7 +197,7 @@ jobs:
     if: ${{ github.event_name == 'push' }}
     name: Pack authoritative Release products
     needs: [release_preflight, release_build]
-    uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@ac698d5ea53bab52b63677f5c76a0731dbddd26a # v3.2.0 candidate
+    uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@v3
     with:
       ref: ${{ needs.release_preflight.outputs.sha }}
       configuration: Release

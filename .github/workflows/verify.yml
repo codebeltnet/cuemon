@@ -169,7 +169,7 @@ jobs:
   pack:
     name: call-pack
     needs: [build]
-    uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@ac698d5ea53bab52b63677f5c76a0731dbddd26a # v3.2.0 candidate
+    uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@v3
     with:
       ref: ${{ inputs.ref }}
       configuration: Release
@@ -181,7 +181,7 @@ jobs:
   pack_debug:
     name: call-pack-debug
     needs: [build]
-    uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@ac698d5ea53bab52b63677f5c76a0731dbddd26a # v3.2.0 candidate
+    uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@v3
     with:
       ref: ${{ inputs.ref }}
       configuration: Debug

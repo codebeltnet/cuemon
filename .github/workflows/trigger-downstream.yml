@@ -24,7 +24,7 @@ jobs:
 
     steps:
       - name: Checkout (to read dispatch-targets.json)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@v7
 
       - name: Check for dispatch targets
         id: check
@@ -43,7 +43,7 @@ jobs:
 
       - name: Generate codebelt-aicia token
         id: app-token
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ vars.CODEBELT_AICIA_APP_ID }}
           private-key: ${{ secrets.CODEBELT_AICIA_PRIVATE_KEY }}

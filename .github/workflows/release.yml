@@ -197,7 +197,7 @@ jobs:
     if: ${{ github.event_name == 'push' }}
     name: Pack authoritative Release products
     needs: [release_preflight, release_build]
-    uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@v3
+    uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@ac698d5ea53bab52b63677f5c76a0731dbddd26a # v3.2.0 candidate
     with:
       ref: ${{ needs.release_preflight.outputs.sha }}
       configuration: Release
@@ -206,70 +206,18 @@ jobs:
       upload-packed-artifact-name: NuGet-Release
       timeout-minutes: 45
 
-  release_packages:
+  publish_nuget:
     if: ${{ github.event_name == 'push' }}
-    name: Validate authoritative Release packages
-    needs: [release_preflight, release_build, release_pack]
+    name: Publish NuGet v${{ needs.release_preflight.outputs.version }} / nuget-org
+    needs: [release_preflight, release_pack]
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
+    environment: nuget-org
     permissions:
-      actions: read
       contents: read
-    outputs:
-      artifact: ${{ steps.original.outputs.artifact }}
-      digest: ${{ steps.original.outputs.digest }}
-      manifest: ${{ steps.validate.outputs.manifest }}
+      id-token: write
     steps:
-      - name: Verify MinVer agrees with the existing tag
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ needs.release_preflight.outputs.version }}
-          BUILD_VERSION: ${{ needs.release_build.outputs.version }}
-        run: |
-          if [[ "$BUILD_VERSION" != "$RELEASE_VERSION" ]]; then
-            echo "::error::MinVer '$BUILD_VERSION' does not match release tag version '$RELEASE_VERSION'."
-            exit 1
-          fi
-
-      - name: Install .NET for package validation
-        uses: codebeltnet/install-dotnet@v3
-
-      - id: original
-        name: Bind exact package inventory and immutable archive
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ needs.release_preflight.outputs.sha }}
-        run: |
-          set -euo pipefail
-          repo="repos/$GITHUB_REPOSITORY"
-          inventory="$(gh api -H 'Accept: application/vnd.github.raw+json' "$repo/contents/.github/nuget-packages.json?ref=$SHA")"
-          jq -er 'if length > 0 then "ids=" + (keys | join(",")), "symbols=" + ([to_entries[] | select(.value == true) | .key] | join(",")) else error("empty inventory") end' <<< "$inventory" >> "$GITHUB_OUTPUT"
-          gh api --paginate --slurp "$repo/actions/runs/$GITHUB_RUN_ID/artifacts?name=NuGet-Release&per_page=100" |
-            jq -er --arg sha "$SHA" '[.[].artifacts[]] |
-              if length == 1 and .[0].expired == false and .[0].workflow_run.head_sha == $sha and
-                 (.[0].digest | test("^sha256:[0-9a-f]{64}$")) then
-                "artifact=" + (.[0].id|tostring), "digest=" + .[0].digest
-              else error("Missing or ambiguous release artifact") end' >> "$GITHUB_OUTPUT"
-
-      - name: Download original packages by ID
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          artifact-ids: ${{ steps.original.outputs.artifact }}
-          merge-multiple: true
-          digest-mismatch: error
-          path: ${{ runner.temp }}/.nuget
-
-      - id: validate
-        name: Validate release inventory and registry content
-        uses: codebeltnet/nuget-release-validate@3568ad67dccd7182f99b35b09e9d2a0d871336cf
-        with:
-          package-directory: ${{ runner.temp }}/.nuget
-          version: ${{ needs.release_preflight.outputs.version }}
-          expected-sha: ${{ needs.release_preflight.outputs.sha }}
-          expected-ids: ${{ steps.original.outputs.ids }}
-          expected-symbol-ids: ${{ steps.original.outputs.symbols }}
-
-      - name: Confirm live tag before requesting publication
+      - name: Confirm the live tag after approval
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -277,52 +225,26 @@ jobs:
           RELEASE_SHA: ${{ needs.release_preflight.outputs.sha }}
         run: |
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" != "$RELEASE_SHA" ]]; then
-            echo "::error::Release tag moved during validation. Refusing publication."
+            echo "::error::Release tag '$RELEASE_TAG' no longer identifies $RELEASE_SHA. Refusing publication."
             exit 1
           fi
-
-  publish_nuget:
-    if: ${{ github.event_name == 'push' }}
-    name: Publish NuGet v${{ needs.release_preflight.outputs.version }} / nuget-org
-    needs: [release_preflight, release_packages]
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    environment: nuget-org
-    permissions:
-      contents: read
-      actions: read
-      id-token: write
-    steps:
-      - name: Verify the original archive after approval
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ needs.release_preflight.outputs.sha }}
-          ID: ${{ needs.release_packages.outputs.artifact }}
-          DIGEST: ${{ needs.release_packages.outputs.digest }}
-          MANIFEST: ${{ needs.release_packages.outputs.manifest }}
-        run: |
-          set -euo pipefail
-          [[ "$SHA" == "$GITHUB_SHA" && "$ID" =~ ^[0-9]+$ && "$MANIFEST" =~ ^[A-F0-9]{128}$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID" |
-            jq -e --arg run "$GITHUB_RUN_ID" --arg digest "$DIGEST" --arg sha "$SHA" '
-              .name == "NuGet-Release" and .expired == false and .digest == $digest and
-              (.workflow_run.id|tostring) == $run and .workflow_run.head_sha == $sha' >/dev/null
-          echo "Run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT at $SHA, artifact $ID ($DIGEST), package manifest $MANIFEST" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - name: Download the verified Release packages of this run
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          artifact-ids: ${{ needs.release_packages.outputs.artifact }}
-          merge-multiple: true
+          name: NuGet-Release
           digest-mismatch: error
           path: ${{ runner.temp }}/packages
-      - uses: codebeltnet/install-dotnet@v3
-      - uses: codebeltnet/nuget-push@2bc81594c86429363bc2abec6f361da40243889f
+      - name: Install .NET
+        uses: codebeltnet/install-dotnet@v3
+      - name: Validate and publish with NuGet Trusted Publishing
+        uses: codebeltnet/nuget-push@0b8d00bddd85a8fadc3e951cf9a7d21aac3ef8ae # v3.0.0 candidate
         with:
-          trusted-publishing: 'true'
-          nuget-user: ${{ vars.NUGET_USER }}
-          version: ${{ needs.release_preflight.outputs.version }}
+          trusted-publishing-user: ${{ vars.NUGET_USER }}
           package-directory: ${{ runner.temp }}/packages
-          expected-sha: ${{ needs.release_preflight.outputs.sha }}
-          expected-manifest: ${{ needs.release_packages.outputs.manifest }}
+          validate-release: 'true'
+          version: ${{ needs.release_preflight.outputs.version }}
+          expected-commit-sha: ${{ needs.release_preflight.outputs.sha }}
+          expected-package-ids: ${{ needs.release_pack.outputs.package-ids }}
 
   draft_github_release:
     if: ${{ !cancelled() && needs.release_preflight.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.recovery == 'assets') || (github.event_name == 'push' && needs.publish_nuget.result == 'success')) }}
@@ -613,7 +535,6 @@ jobs:
       - release_preflight
       - release_build
       - release_pack
-      - release_packages
       - publish_nuget
       - draft_github_release
       - docfx_oci_build
@@ -636,7 +557,6 @@ jobs:
           RECOVERY_MODE: ${{ inputs.recovery || 'assets' }}
           PRODUCT_BUILD_RESULT: ${{ needs.release_build.result }}
           PRODUCT_PACK_RESULT: ${{ needs.release_pack.result }}
-          PACKAGE_BUILD_RESULT: ${{ needs.release_packages.result }}
           NUGET_RESULT: ${{ needs.publish_nuget.result }}
           DRAFT_RELEASE_RESULT: ${{ needs.draft_github_release.result }}
           DOCFX_BUILD_RESULT: ${{ needs.docfx_oci_build.result }}
@@ -702,7 +622,7 @@ jobs:
             echo "- Version: \`${RELEASE_VERSION:-not validated}\`"
             echo "- Released SHA: \`${RELEASE_SHA:-not validated}\`"
             echo '- Repository health identity: SonarCloud/Codecov main; CodeQL refs/heads/main at the released SHA'
-            echo "- Release product build: \`$PRODUCT_BUILD_RESULT\`; pack: \`$PRODUCT_PACK_RESULT\`; package validation: \`$PACKAGE_BUILD_RESULT\`"
+            echo "- Release product build: \`$PRODUCT_BUILD_RESULT\`; pack: \`$PRODUCT_PACK_RESULT\`"
             echo "- NuGet publication: \`$NUGET_RESULT\`"
             echo "- Draft GitHub Release: \`$DRAFT_RELEASE_RESULT\`"
             echo "- DocFX OCI build: \`$DOCFX_BUILD_RESULT\`"
@@ -718,9 +638,9 @@ jobs:
             {
               echo "No release was attempted because the triggering tag, SemVer or main ancestry failed preflight validation."
             } >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "$PACKAGE_BUILD_RESULT" != "success" ]]; then
+          elif [[ "$PRODUCT_BUILD_RESULT" != "success" || "$PRODUCT_PACK_RESULT" != "success" ]]; then
             {
-              echo "NuGet publication did not start because the Release package build or package validation failed."
+              echo "NuGet publication did not start because the Release package build failed."
             } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$NUGET_RESULT" == "skipped" ]]; then
             {
@@ -728,7 +648,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$NUGET_RESULT" != "success" ]]; then
             {
-              echo "NuGet publication did not complete. If the sequential push started, it may already have published some packages. Re-run the failed NuGet publication job on this workflow run to reuse the validated artifact; do not rebuild. Confirm primary and symbol results separately."
+              echo "NuGet validation or publication did not complete. Re-run the failed NuGet publication job on this workflow run to reuse the verified artifact; do not rebuild. Already published versions are skipped, and a symbol package that failed to publish can be pushed manually."
             } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$DRAFT_RELEASE_RESULT" != "success" ]]; then
             {

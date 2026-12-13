@@ -159,6 +159,7 @@ jobs:
           version: ${{ needs.prerelease_preflight.outputs.version }}
           expected-commit-sha: ${{ needs.prerelease_preflight.outputs.sha }}
           expected-package-ids: ${{ needs.verification.outputs.package-ids }}
+          verbosity-level: detailed
 
   draft_github_release:
     if: ${{ !cancelled() && needs.publish_nuget.result == 'success' }}

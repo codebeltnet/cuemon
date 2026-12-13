@@ -245,6 +245,7 @@ jobs:
           version: ${{ needs.release_preflight.outputs.version }}
           expected-commit-sha: ${{ needs.release_preflight.outputs.sha }}
           expected-package-ids: ${{ needs.release_pack.outputs.package-ids }}
+          verbosity-level: detailed
 
   draft_github_release:
     if: ${{ !cancelled() && needs.release_preflight.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.recovery == 'assets') || (github.event_name == 'push' && needs.publish_nuget.result == 'success')) }}

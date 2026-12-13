@@ -15,7 +15,7 @@ This repository is part of the Codebelt .NET library estate. The instructions be
 - `test/` contains xUnit v3 test projects.
 - `Cuemon.slnx` is the solution used for local development.
 - `.github/workflows/pr.yml` owns the PR test matrix and blocking quality gates.
-- `.github/workflows/prerelease.yml` publishes tagged NuGet prereleases from long-lived .NET branches through a manual run.
+- `.github/workflows/prerelease.yml` publishes NuGet prereleases when a SemVer prerelease tag is pushed, with a manual break-glass run from the tag.
 - `.github/workflows/release.yml` publishes packages from a version-tagged commit in `main` history; post-release assurance and DocFX production run after NuGet publication.
 - `.github/workflows/deploy.yml` promotes the published DocFX image without rebuilding it. See [Release and deployment](#release-and-deployment) for the CI/CD handoff.
 - `testenvironments.json` declares the supported `WSL-Ubuntu` environment and separate `Docker-Ubuntu (net10.0)` and `Docker-Ubuntu (net11.0)` test environments.
@@ -75,19 +75,21 @@ Package-specific release notes live under `.nuget/<ProjectName>/PackageReleaseNo
 
 ## Release and deployment
 
-### Prereleases from long-lived .NET branches
+### Prereleases
 
-Use **.NET Prerelease Flow** (`prerelease.yml`) for Preview and Release Candidate packages developed on long-lived branches for upcoming .NET releases, such as .NET 12. Keep this workflow and its shared verification inputs/outputs on `main` and in each development branch. GitHub requires the workflow's manual trigger on the default branch before it appears in the Actions UI. The existing `Production` environment's deployment branch rules must also allow the intended development branches.
+Use **Prerelease Flow** (`prerelease.yml`) for Preview and Release Candidate packages, typically developed on long-lived branches for upcoming .NET releases, such as .NET 12. Tag the intended branch tip with a SemVer prerelease tag, for example `v12.0.0-preview.1` or `v12.0.0-rc.1`, and push the branch and the tag. The tag push starts the workflow from any branch, including `main`. The workflow requires the tag to identify the triggering commit and MinVer's calculated version to match the tag. No workflow version changes are required for future package versions. SDK installation uses stable releases by default; branches targeting a preview SDK must opt in to preview SDK installation in their workflows.
 
-Tag the intended branch tip and push the branch and tag, for example `v12.0.0-preview.1` or `v12.0.0-rc.1`. In **Actions → .NET Prerelease Flow → Run workflow**, select that development branch. The workflow checks out the triggering commit, requires an existing SemVer prerelease tag at that commit, and requires MinVer's calculated version to match the tag. No workflow version changes are required for future package versions. SDK installation uses stable releases by default; branches targeting a preview SDK must opt in to preview SDK installation in their workflows.
+As a break-glass, use **Actions → Prerelease Flow → Run workflow** and select the prerelease tag under **Use workflow from**. A manual run validates the tag exactly like a tag push and may opt in to the macOS test matrix, which tag pushes skip because of its additional cost. Selecting a branch instead of a tag is rejected. GitHub lists the manual trigger only once the workflow is on the default branch.
 
-Shared verification builds signed Debug and Release packages, runs the Linux and Windows test matrices and SQL integration tests, and requires SonarCloud and Codecov success. macOS is optional. CodeQL follows the shared workflow's explicit support policy. Analysis retains the selected development branch identity rather than reporting canonical main. After verification, package validation checks the existing `Verification-NuGet-Release` artifact before the protected `Production` job publishes that same artifact to NuGet. No packages are rebuilt for publication.
+Analysis reports under the branch that carries the tagged commit, never under the tag. A branch other than `main` is preferred; `main` is used when no other branch contains the commit. When several branches contain it, a tag push chooses the branch whose tip is the tagged commit. Otherwise, run the workflow manually from the tag and set `analysis_branch`.
 
-This workflow does not create tags, GitHub Releases, DocFX release assets, or deployments. Prerelease tag pushes do not start the main-only release flow. If a NuGet push partially succeeds, rerun its failed publication job to reuse the validated artifact; do not move the tag or regenerate replacement packages.
+Shared verification builds signed Debug and Release packages, runs the Linux and Windows test matrices and SQL integration tests, and requires SonarCloud and Codecov success. CodeQL follows the shared workflow's explicit support policy. After verification, package validation checks the existing `Verification-NuGet-Release` artifact before the protected `NuGet.org` job publishes that same artifact to NuGet through Trusted Publishing. No packages are rebuilt for publication.
+
+After NuGet publication, the workflow creates a draft GitHub Release marked as a prerelease. A maintainer reviews it and presses **Publish**. Publishing a prerelease neither deploys DocFX nor dispatches downstream repositories. This workflow does not create tags or DocFX release assets, and prerelease tags do not start the main-only release flow. If a NuGet push partially succeeds, rerun its failed publication job to reuse the validated artifact; do not move the tag or regenerate replacement packages.
 
 ### Releases from main
 
-After PR validation and merge, a maintainer creates and pushes a `vX.Y.Z` tag for the intended commit in `main` history. The tag push starts `release.yml`, which checks the tag identity and ancestry, builds signed Release packages from that commit, validates their versions and existing NuGet content, and sends the validated package artifact to the protected `Production` publication job.
+After PR validation and merge, a maintainer creates and pushes a `vX.Y.Z` tag for the intended commit in `main` history. The tag push starts `release.yml`, which checks the tag identity and ancestry, builds signed Release packages from that commit, validates their versions and existing NuGet content, and sends the validated package artifact to the protected `NuGet.org` publication job.
 
 After NuGet publication, the workflow runs post-release tests and analysis and builds the multi-platform DocFX OCI image from the same commit. The verified archive and SHA-256 checksum are attached to a draft GitHub Release using its numeric release ID. The workflow leaves the release as a draft. A maintainer reviews/edits the release and assurance results, then presses **Publish** to declare it deployable. Post-release assurance failures do not roll back published packages; inspect the release summary and resolve failures against its recorded commit.
 

@@ -12,8 +12,12 @@ on:
         default: ''
       prerelease:
         type: boolean
-        description: Verify signed packages for manual prerelease publication from a long-lived branch.
+        description: Verify signed packages for prerelease publication from a SemVer prerelease tag.
         default: false
+      analysis-branch:
+        type: string
+        description: Branch that prerelease analysis reports under; resolved from the tagged commit, never the tag.
+        default: ''
       canonical-main:
         type: boolean
         description: Report main health at ref rather than the triggering PR identity.
@@ -67,18 +71,18 @@ jobs:
           SOURCE_REF: ${{ inputs.ref }}
           RELEASE_VERSION: ${{ inputs.version }}
           PRERELEASE: ${{ inputs.prerelease }}
+          ANALYSIS_BRANCH: ${{ inputs.analysis-branch }}
           WORKFLOW_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           if [[ "$PRERELEASE" == "true" ]]; then
-            if [[ "$EVENT_NAME" != "workflow_dispatch" || "$WORKFLOW_REF" != refs/heads/* ||
-                  "$WORKFLOW_REF" == "refs/heads/main" || "$SOURCE_REF" != "$WORKFLOW_SHA" ||
-                  "$CANONICAL_MAIN" == "true" || -z "$RELEASE_VERSION" ]]; then
-              echo '::error::Prerelease verification requires a manual non-main branch run at its triggering SHA and an expected version.'
+            if [[ ( "$EVENT_NAME" != "push" && "$EVENT_NAME" != "workflow_dispatch" ) || "$WORKFLOW_REF" != refs/tags/v*-* ||
+                  "$SOURCE_REF" != "$WORKFLOW_SHA" || "$CANONICAL_MAIN" == "true" || -z "$RELEASE_VERSION" ]]; then
+              echo '::error::Prerelease verification requires a prerelease tag run at its tagged SHA and an expected version.'
               exit 1
             fi
             # The branch name is passed as a scanner command-line parameter below.
-            if [[ ! "${WORKFLOW_REF#refs/heads/}" =~ ^[0-9A-Za-z._/-]+$ ]]; then
+            if [[ ! "$ANALYSIS_BRANCH" =~ ^[0-9A-Za-z._/-]+$ ]]; then
               echo '::error::Prerelease analysis branch names may contain letters, digits, dots, underscores, slashes and hyphens.'
               exit 1
             fi
@@ -447,7 +451,7 @@ jobs:
       parameters: >-
         -d:sonar.exclusions='**/obj/**,**/bin/**'
         ${{ inputs.canonical-main && format('-d:sonar.branch.name=main -d:sonar.scm.revision={0}', inputs.ref) || '' }}
-        ${{ inputs.prerelease && format('-d:sonar.branch.name={0} -d:sonar.scm.revision={1}', github.ref_name, inputs.ref) || '' }}
+        ${{ inputs.prerelease && format('-d:sonar.branch.name={0} -d:sonar.scm.revision={1}', inputs.analysis-branch, inputs.ref) || '' }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
@@ -460,7 +464,7 @@ jobs:
       repository: codebeltnet/cuemon
       configuration: .github/codecov.yml
       ref: ${{ inputs.ref }}
-      branch: ${{ inputs.canonical-main && 'main' || inputs.prerelease && github.ref_name || '' }}
+      branch: ${{ inputs.canonical-main && 'main' || inputs.prerelease && inputs.analysis-branch || '' }}
       commit: ${{ (inputs.canonical-main || inputs.prerelease) && inputs.ref || '' }}
       fail-on-error: true
     secrets:
@@ -473,8 +477,8 @@ jobs:
     uses: codebeltnet/jobs-codeql/.github/workflows/default.yml@v3
     with:
       ref: ${{ inputs.ref }}
-      analysis-ref: ${{ inputs.canonical-main && 'refs/heads/main' || '' }}
-      analysis-sha: ${{ inputs.canonical-main && inputs.ref || '' }}
+      analysis-ref: ${{ inputs.canonical-main && 'refs/heads/main' || inputs.prerelease && format('refs/heads/{0}', inputs.analysis-branch) || '' }}
+      analysis-sha: ${{ (inputs.canonical-main || inputs.prerelease) && inputs.ref || '' }}
       configuration: Debug # Same analysis build as SonarCloud and the original PR flow.
       timeout-minutes: 30
     permissions:

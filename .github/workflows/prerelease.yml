@@ -9,6 +9,10 @@ on:
         type: boolean
         description: Run the macOS test matrix despite the additional cost and runtime.
         default: false
+      analysis_branch:
+        type: string
+        description: Branch to report analysis under when the tagged commit is on several branches. Leave empty to resolve it.
+        default: ''
 
 permissions:
   contents: read
@@ -26,6 +30,7 @@ jobs:
       version: ${{ steps.validate.outputs.version }}
       tag: ${{ steps.validate.outputs.tag }}
       sha: ${{ steps.validate.outputs.sha }}
+      analysis_branch: ${{ steps.validate.outputs.analysis_branch }}
     steps:
       - name: Checkout the tagged commit
         uses: codebeltnet/git-checkout@v1
@@ -38,6 +43,7 @@ jobs:
         env:
           SOURCE_REF: ${{ github.ref }}
           SOURCE_SHA: ${{ github.sha }}
+          REQUESTED_BRANCH: ${{ inputs.analysis_branch }}
         run: |
           set -euo pipefail
           if [[ ( "$GITHUB_EVENT_NAME" != "push" && "$GITHUB_EVENT_NAME" != "workflow_dispatch" ) || "$SOURCE_REF" != refs/tags/v*-* ]]; then
@@ -56,10 +62,42 @@ jobs:
             echo "::error::Tag '$tag', checkout and triggering commit '$SOURCE_SHA' disagree. The tag may have moved; restore the original tag before retrying."
             exit 1
           fi
+
+          # Analysis reports under the branch carrying the tagged commit; a tag never becomes an analysis branch.
+          git fetch --no-tags --quiet origin '+refs/heads/*:refs/remotes/origin/*'
+          mapfile -t branches < <(git branch --remotes --contains "$SOURCE_SHA" --format='%(refname:lstrip=3)' | grep -vx 'HEAD' || true)
+          mapfile -t candidates < <(printf '%s\n' "${branches[@]}" | grep -v -e '^main$' -e '^$' || true)
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]] && (( ${#candidates[@]} > 1 )); then
+            # On tag push, prefer the branch whose tip is the tagged commit; manual reruns must name the branch.
+            mapfile -t tips < <(for b in "${candidates[@]}"; do [[ "$(git rev-parse "refs/remotes/origin/$b")" == "$SOURCE_SHA" ]] && echo "$b"; done || true)
+            if (( ${#tips[@]} == 1 )); then candidates=("${tips[0]}"); fi
+          fi
+          if [[ -n "${REQUESTED_BRANCH:-}" ]]; then
+            if ! printf '%s\n' "${branches[@]}" | grep -qxF -- "$REQUESTED_BRANCH"; then
+              echo "::error::Branch '$REQUESTED_BRANCH' does not contain the tagged commit. Candidates: ${branches[*]:-none}."
+              exit 1
+            fi
+            analysis_branch="$REQUESTED_BRANCH"
+          elif (( ${#candidates[@]} == 1 )); then
+            analysis_branch="${candidates[0]}"
+          elif (( ${#candidates[@]} == 0 )) && printf '%s\n' "${branches[@]}" | grep -qx 'main'; then
+            analysis_branch=main
+          elif (( ${#candidates[@]} == 0 )); then
+            echo "::error::Tagged commit '$SOURCE_SHA' is not on any branch. Push its branch, then run this workflow manually from the tag."
+            exit 1
+          else
+            echo "::error::Tagged commit '$SOURCE_SHA' is on several branches (${candidates[*]}). Run this workflow manually from the tag and set analysis_branch."
+            exit 1
+          fi
+          if [[ ! "$analysis_branch" =~ ^[0-9A-Za-z._/-]+$ ]]; then
+            echo '::error::Prerelease analysis branch names may contain letters, digits, dots, underscores, slashes and hyphens.'
+            exit 1
+          fi
           {
             echo "version=$version"
             echo "tag=$tag"
             echo "sha=$SOURCE_SHA"
+            echo "analysis_branch=$analysis_branch"
           } >> "$GITHUB_OUTPUT"
 
   verification:
@@ -70,6 +108,7 @@ jobs:
       ref: ${{ needs.prerelease_preflight.outputs.sha }}
       version: ${{ needs.prerelease_preflight.outputs.version }}
       prerelease: true
+      analysis-branch: ${{ needs.prerelease_preflight.outputs.analysis_branch }}
       run-mac-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.run_mac_tests }}
     permissions:
       contents: read
@@ -252,6 +291,7 @@ jobs:
         env:
           SOURCE_SHA: ${{ needs.prerelease_preflight.outputs.sha }}
           RELEASE_TAG: ${{ needs.prerelease_preflight.outputs.tag }}
+          ANALYSIS_BRANCH: ${{ needs.prerelease_preflight.outputs.analysis_branch }}
           RELEASE_VERSION: ${{ needs.verification.outputs.version }}
           PREFLIGHT_RESULT: ${{ needs.prerelease_preflight.result }}
           VERIFICATION_RESULT: ${{ needs.verification.result }}
@@ -264,7 +304,7 @@ jobs:
           {
             echo '## Cuemon prerelease status'
             printf -- '- Tag: `%s`; commit: `%s`\n' "$RELEASE_TAG" "$SOURCE_SHA"
-            printf -- '- MinVer version: `%s`\n' "$RELEASE_VERSION"
+            printf -- '- MinVer version: `%s`; analysis branch: `%s`\n' "$RELEASE_VERSION" "$ANALYSIS_BRANCH"
             printf -- '- Preflight: `%s`; verification: `%s`; package validation: `%s`; NuGet publication: `%s`; draft GitHub Release: `%s`\n' \
               "$PREFLIGHT_RESULT" "$VERIFICATION_RESULT" "$VALIDATION_RESULT" "$PUBLICATION_RESULT" "$DRAFT_RELEASE_RESULT"
             echo '- Shared verification reports analysis coverage and any CodeQL exception.'

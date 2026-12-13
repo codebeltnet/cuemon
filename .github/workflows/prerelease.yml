@@ -1,4 +1,4 @@
-name: .NET Prerelease Flow
+name: Prerelease Flow
 on:
   push:
     tags:
@@ -83,7 +83,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   validate_packages:
-    name: Validate the verified Release package artifact
+    name: Validate verified Release packages
     needs: [prerelease_preflight, verification]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -189,7 +189,7 @@ jobs:
 
   draft_github_release:
     if: ${{ !cancelled() && needs.publish_nuget.result == 'success' }}
-    name: Resolve draft GitHub prerelease for the existing tag
+    name: Resolve draft GitHub Release for the existing tag
     needs: [prerelease_preflight, publish_nuget]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -199,7 +199,7 @@ jobs:
       release_id: ${{ steps.draft.outputs.release_id }}
     steps:
       - id: draft
-        name: Create or resolve the draft GitHub prerelease
+        name: Create or resolve the draft GitHub Release ID
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -242,7 +242,7 @@ jobs:
 
   prerelease_summary:
     if: ${{ always() }}
-    name: Prerelease publication status
+    name: Prerelease status
     needs: [prerelease_preflight, verification, validate_packages, publish_nuget, draft_github_release]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -262,10 +262,10 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo '## .NET prerelease publication'
+            echo '## Cuemon prerelease status'
             printf -- '- Tag: `%s`; commit: `%s`\n' "$RELEASE_TAG" "$SOURCE_SHA"
             printf -- '- MinVer version: `%s`\n' "$RELEASE_VERSION"
-            printf -- '- Preflight: `%s`; verification: `%s`; package validation: `%s`; NuGet publication: `%s`; draft GitHub prerelease: `%s`\n' \
+            printf -- '- Preflight: `%s`; verification: `%s`; package validation: `%s`; NuGet publication: `%s`; draft GitHub Release: `%s`\n' \
               "$PREFLIGHT_RESULT" "$VERIFICATION_RESULT" "$VALIDATION_RESULT" "$PUBLICATION_RESULT" "$DRAFT_RELEASE_RESULT"
             echo '- Shared verification reports analysis coverage and any CodeQL exception.'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -275,7 +275,7 @@ jobs:
             exit 1
           fi
           if [[ "$DRAFT_RELEASE_RESULT" != "success" ]]; then
-            echo '::error::NuGet packages are published, but the draft GitHub prerelease was not resolved. Rerun the failed draft job; do not replay NuGet publication.'
+            echo '::error::NuGet packages are published, but the draft GitHub Release was not resolved. Rerun the failed draft job; do not replay NuGet publication.'
             exit 1
           fi
-          printf -- '- Draft GitHub prerelease ID `%s` awaits review. Publishing it neither deploys DocFX nor dispatches downstream repositories.\n' "$RELEASE_ID" >> "$GITHUB_STEP_SUMMARY"
+          printf -- '- Draft GitHub Release ID `%s` (prerelease) awaits review. Publishing it neither deploys DocFX nor dispatches downstream repositories.\n' "$RELEASE_ID" >> "$GITHUB_STEP_SUMMARY"

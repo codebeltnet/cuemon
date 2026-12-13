@@ -237,7 +237,7 @@ jobs:
       - name: Install .NET
         uses: codebeltnet/install-dotnet@v3
       - name: Validate and publish with NuGet Trusted Publishing
-        uses: codebeltnet/nuget-push@b054e77d374736663027ab670568753c87a6e9aa # v2.1.0 candidate
+        uses: codebeltnet/nuget-push@a38410e99d44646c46de2ef6812ce24a855899f8 # v2.1.0 candidate
         with:
           trusted-publishing-user: ${{ vars.NUGET_USER }}
           package-directory: ${{ runner.temp }}/packages

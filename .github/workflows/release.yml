@@ -408,7 +408,7 @@ jobs:
               gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" |
                 jq -e 'all(.[].jobs[] | select(.name == "Build multi-platform DocFX OCI artifact once");
                   .conclusion != "success" and all(.steps[]?;
-                    .conclusion != "success" or (.name != "Verify multi-TFM framework views and run-action assets in OCI archive" and
+                    .conclusion != "success" or (.name != "Build and verify the multi-platform DocFX OCI artifact" and
                       .name != "Persist OCI image between release jobs")))' >/dev/null ||
                 { echo "::error::Cannot rebuild an accepted DocFX artifact. Recover its exact bytes with assets."; exit 1; }
             fi
@@ -431,9 +431,6 @@ jobs:
             echo "::error::The strong-name key 'cuemon.snk' was not downloaded for DocFX metadata compilation."
             exit 1
           fi
-          # The isolated DocFX builder does not inherit the runner's CI property.
-          jq '.metadata[].properties |= (. + {SignAssembly:"true", SkipSignAssembly:"false"})' .docfx/docfx.json > "$RUNNER_TEMP/docfx.json"
-          mv "$RUNNER_TEMP/docfx.json" .docfx/docfx.json
 
       - name: Install .NET
         uses: codebeltnet/install-dotnet@v3
@@ -452,13 +449,10 @@ jobs:
           output-path: ${{ runner.temp }}/cuemon-docfx-${{ needs.release_preflight.outputs.version }}.oci.tar
           framework-views: 'true'
           platforms: linux/amd64,linux/arm64
-
-      - name: Verify multi-TFM framework views and run-action assets in OCI archive
-        shell: pwsh
-        env:
-          OCI_ARCHIVE_PATH: ${{ runner.temp }}/cuemon-docfx-${{ needs.release_preflight.outputs.version }}.oci.tar
-        run: |
-          & "$env:RUNNER_TEMP/TestRunActions.ps1" -DocfxRoot "$env:GITHUB_WORKSPACE/.docfx" -OciArchivePath $env:OCI_ARCHIVE_PATH
+          sign-assembly: 'true'
+          skip-sign-assembly: 'false'
+          signing-key-path: cuemon.snk
+          verify-run-actions: 'true'
 
       - name: Persist OCI image between release jobs
         uses: actions/upload-artifact@v7

@@ -5,11 +5,11 @@ on:
       - 'v*-*' # SemVer prereleases from any branch; final releases use release.yml.
   workflow_dispatch: # Break-glass: select the prerelease tag under "Use workflow from".
     inputs:
-      run_mac_tests:
+      run-mac-tests:
         type: boolean
         description: Run the macOS test matrix despite the additional cost and runtime.
         default: false
-      analysis_branch:
+      analysis-branch:
         type: string
         description: Branch to report analysis under when the tagged commit is on several branches. Leave empty to resolve it.
         default: ''
@@ -29,8 +29,8 @@ jobs:
     outputs:
       version: ${{ steps.validate.outputs.version }}
       tag: ${{ steps.validate.outputs.tag }}
-      sha: ${{ steps.validate.outputs.sha }}
-      analysis_branch: ${{ steps.validate.outputs.analysis_branch }}
+      commit-sha: ${{ steps.validate.outputs.commit-sha }}
+      analysis-branch: ${{ steps.validate.outputs.analysis-branch }}
     steps:
       - name: Checkout the tagged commit
         uses: codebeltnet/git-checkout@v1
@@ -43,7 +43,7 @@ jobs:
         env:
           SOURCE_REF: ${{ github.ref }}
           SOURCE_SHA: ${{ github.sha }}
-          REQUESTED_BRANCH: ${{ inputs.analysis_branch }}
+          REQUESTED_BRANCH: ${{ inputs.analysis-branch }}
         run: |
           set -euo pipefail
           if [[ ( "$GITHUB_EVENT_NAME" != "push" && "$GITHUB_EVENT_NAME" != "workflow_dispatch" ) || "$SOURCE_REF" != refs/tags/v*-* ]]; then
@@ -86,7 +86,7 @@ jobs:
             echo "::error::Tagged commit '$SOURCE_SHA' is not on any branch. Push its branch, then run this workflow manually from the tag."
             exit 1
           else
-            echo "::error::Tagged commit '$SOURCE_SHA' is on several branches (${candidates[*]}). Run this workflow manually from the tag and set analysis_branch."
+            echo "::error::Tagged commit '$SOURCE_SHA' is on several branches (${candidates[*]}). Run this workflow manually from the tag and set analysis-branch."
             exit 1
           fi
           if [[ ! "$analysis_branch" =~ ^[0-9A-Za-z._/-]+$ ]]; then
@@ -96,8 +96,8 @@ jobs:
           {
             echo "version=$version"
             echo "tag=$tag"
-            echo "sha=$SOURCE_SHA"
-            echo "analysis_branch=$analysis_branch"
+            echo "commit-sha=$SOURCE_SHA"
+            echo "analysis-branch=$analysis_branch"
           } >> "$GITHUB_OUTPUT"
 
   verification:
@@ -105,11 +105,11 @@ jobs:
     needs: [prerelease_preflight]
     uses: ./.github/workflows/verify.yml
     with:
-      ref: ${{ needs.prerelease_preflight.outputs.sha }}
+      ref: ${{ needs.prerelease_preflight.outputs.commit-sha }}
       version: ${{ needs.prerelease_preflight.outputs.version }}
       prerelease: true
-      analysis-branch: ${{ needs.prerelease_preflight.outputs.analysis_branch }}
-      run-mac-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.run_mac_tests }}
+      analysis-branch: ${{ needs.prerelease_preflight.outputs.analysis-branch }}
+      run-mac-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.run-mac-tests }}
     permissions:
       contents: read
       security-events: write
@@ -136,7 +136,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prerelease_preflight.outputs.tag }}
-          RELEASE_SHA: ${{ needs.prerelease_preflight.outputs.sha }}
+          RELEASE_SHA: ${{ needs.prerelease_preflight.outputs.commit-sha }}
         run: |
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" != "$RELEASE_SHA" ]]; then
             echo "::error::Release tag '$RELEASE_TAG' no longer identifies $RELEASE_SHA. Refusing publication."
@@ -157,7 +157,7 @@ jobs:
           package-directory: ${{ runner.temp }}/packages
           validate-release: 'true'
           version: ${{ needs.prerelease_preflight.outputs.version }}
-          expected-commit-sha: ${{ needs.prerelease_preflight.outputs.sha }}
+          expected-commit-sha: ${{ needs.prerelease_preflight.outputs.commit-sha }}
           expected-package-ids: ${{ needs.verification.outputs.package-ids }}
           verbosity-level: detailed
 
@@ -170,7 +170,7 @@ jobs:
     permissions:
       contents: write
     outputs:
-      release_id: ${{ steps.draft.outputs.release_id }}
+      release-id: ${{ steps.draft.outputs.release-id }}
     steps:
       - id: draft
         name: Create or resolve the draft GitHub Release ID
@@ -178,7 +178,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prerelease_preflight.outputs.tag }}
-          RELEASE_SHA: ${{ needs.prerelease_preflight.outputs.sha }}
+          RELEASE_SHA: ${{ needs.prerelease_preflight.outputs.commit-sha }}
         run: |
           set -euo pipefail
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" != "$RELEASE_SHA" ]]; then
@@ -212,7 +212,7 @@ jobs:
             echo "::error::GitHub Release for '$RELEASE_TAG' must be a draft prerelease. A published release is never modified."
             exit 1
           fi
-          echo "release_id=$(jq -r '.id' <<< "$release_json")" >> "$GITHUB_OUTPUT"
+          echo "release-id=$(jq -r '.id' <<< "$release_json")" >> "$GITHUB_OUTPUT"
 
   prerelease_summary:
     if: ${{ always() }}
@@ -224,15 +224,15 @@ jobs:
       - name: Report prerelease results
         shell: bash
         env:
-          SOURCE_SHA: ${{ needs.prerelease_preflight.outputs.sha }}
+          SOURCE_SHA: ${{ needs.prerelease_preflight.outputs.commit-sha }}
           RELEASE_TAG: ${{ needs.prerelease_preflight.outputs.tag }}
-          ANALYSIS_BRANCH: ${{ needs.prerelease_preflight.outputs.analysis_branch }}
+          ANALYSIS_BRANCH: ${{ needs.prerelease_preflight.outputs.analysis-branch }}
           RELEASE_VERSION: ${{ needs.verification.outputs.version }}
           PREFLIGHT_RESULT: ${{ needs.prerelease_preflight.result }}
           VERIFICATION_RESULT: ${{ needs.verification.result }}
           PUBLICATION_RESULT: ${{ needs.publish_nuget.result }}
           DRAFT_RELEASE_RESULT: ${{ needs.draft_github_release.result }}
-          RELEASE_ID: ${{ needs.draft_github_release.outputs.release_id }}
+          RELEASE_ID: ${{ needs.draft_github_release.outputs.release-id }}
         run: |
           set -euo pipefail
           {

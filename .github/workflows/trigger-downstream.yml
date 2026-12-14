@@ -13,7 +13,7 @@ jobs:
     uses: ./.github/workflows/assurance.yml
     with:
       tag: ${{ github.event.release.tag_name }}
-      sha: ${{ github.sha }}
+      commit-sha: ${{ github.sha }}
 
   dispatch:
     needs: [assurance]
@@ -29,10 +29,17 @@ jobs:
       - name: Check for dispatch targets
         id: check
         run: |
-          jq -e 'type == "array" and length > 0 and all(.[]; test("^[A-Za-z0-9_.-]+$")) and length == (unique | length)' .github/dispatch-targets.json
+          set -euo pipefail
+          jq -es '
+            length == 1 and (.[0] | type == "array" and
+              all(.[]; type == "string" and test("^[A-Za-z0-9_.-]{1,100}\\z") and . != "." and . != "..") and
+              length == (map(ascii_downcase) | unique | length))
+          ' .github/dispatch-targets.json || { echo "::error::Invalid or duplicate downstream repositories."; exit 1; }
+          echo "has-targets=$(jq 'length > 0' .github/dispatch-targets.json)" >> "$GITHUB_OUTPUT"
           echo "repositories=$(jq -r 'join(",")' .github/dispatch-targets.json)" >> "$GITHUB_OUTPUT"
 
       - name: Extract version from release tag
+        if: steps.check.outputs.has-targets == 'true'
         id: version
         env:
           VERSION: ${{ github.event.release.tag_name }}
@@ -42,6 +49,7 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Generate codebelt-aicia token
+        if: steps.check.outputs.has-targets == 'true'
         id: app-token
         uses: actions/create-github-app-token@v2
         with:
@@ -52,6 +60,7 @@ jobs:
           permission-contents: write
 
       - name: Dispatch to downstream repos
+        if: steps.check.outputs.has-targets == 'true'
         run: |
           python3 - <<'EOF'
           import json, urllib.request, os, sys
@@ -66,7 +75,10 @@ jobs:
               payload = json.dumps({
                   'event_type': 'codebelt-service-update',
                   'client_payload': {
-                      'source_repo':    source,
+                      'source-repo': source,
+                      'source-version': version,
+                      # Older consumers still read these repository_dispatch keys.
+                      'source_repo': source,
                       'source_version': version
                   }
               }).encode()

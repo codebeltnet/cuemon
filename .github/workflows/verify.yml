@@ -66,6 +66,7 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
           HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
           REPOSITORY: ${{ github.repository }}
           WORKFLOW_REF: ${{ github.ref }}
@@ -106,7 +107,7 @@ jobs:
             echo "run-mac-tests=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if [[ "$EVENT_NAME" == "pull_request" && "$HEAD_REPOSITORY" != "$REPOSITORY" ]]; then
+          if [[ "$EVENT_NAME" == "pull_request" && ( "$HEAD_REPOSITORY" != "$REPOSITORY" || "$ACTOR" == "dependabot[bot]" ) ]]; then
             echo "run-privileged-jobs=false" >> "$GITHUB_OUTPUT"
             echo "strong-name-key-filename=" >> "$GITHUB_OUTPUT"
             echo "build-switches=-p:SkipSignAssembly=true" >> "$GITHUB_OUTPUT"
@@ -133,7 +134,7 @@ jobs:
       - name: Checkout
         uses: codebeltnet/git-checkout@v1
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - id: test-projects
         name: Generate matrix for test projects
@@ -144,7 +145,10 @@ jobs:
             !test/**/Cuemon.Data.SqlClient.Tests.csproj
 
       - name: JSON output
-        run: echo "${{ steps.test-projects.outputs.result }}"
+        env:
+          PROJECTS: ${{ steps.test-projects.outputs.result }}
+        run: |
+          jq -e 'type == "array" and length > 0' <<< "$PROJECTS"
 
   build:
     name: call-build
@@ -266,7 +270,7 @@ jobs:
       - name: Checkout
         uses: codebeltnet/git-checkout@v1
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Install .NET
         uses: codebeltnet/install-dotnet@v3
@@ -511,6 +515,7 @@ jobs:
         shell: bash
         env:
           RUN_PRIVILEGED_JOBS: ${{ needs.init.outputs.run-privileged-jobs }}
+          INIT_RESULT: ${{ needs.init.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           EXPECTED_VERSION: ${{ inputs.version }}
           BUILD_VERSION: ${{ needs.build.outputs.version }}
@@ -543,6 +548,7 @@ jobs:
             fi
           }
 
+          require_success "init" "$INIT_RESULT"
           require_success "build" "$BUILD_RESULT"
           require_success "pack" "$PACK_RESULT"
           require_success "pack_debug" "$PACK_DEBUG_RESULT"

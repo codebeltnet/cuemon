@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      run_mac_tests:
+      run-mac-tests:
         type: boolean
         description: Run the macOS test matrix despite the additional cost and runtime.
         default: false
@@ -21,7 +21,7 @@ jobs:
     name: PR proof
     uses: ./.github/workflows/verify.yml
     with:
-      run-mac-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.run_mac_tests }}
+      run-mac-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.run-mac-tests }}
     permissions:
       contents: read
       security-events: write
@@ -34,7 +34,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   docfx_validation:
-    name: DocFX run-actions
+    name: DocFX run-actions and framework views
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -43,10 +43,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      - name: Test DocFX completion policy offline
+        run: bash .github/scripts/test-docfx-completion.sh
+
       - name: Install .NET
         uses: codebeltnet/install-dotnet@v3
 
-      - name: Generate, validate, and verify deterministic run-action scripts
+      - name: Verify deterministic run-action scripts
         shell: pwsh
         run: |
           & ./.docfx/BuildRunActions.ps1

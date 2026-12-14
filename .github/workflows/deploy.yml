@@ -27,7 +27,7 @@ jobs:
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       tag: ${{ steps.resolve.outputs.tag }}
-      sha: ${{ steps.resolve.outputs.sha }}
+      commit-sha: ${{ steps.resolve.outputs.commit-sha }}
     steps:
       - id: resolve
         name: Validate release identity and resolve the released commit
@@ -102,7 +102,7 @@ jobs:
           {
             echo "version=$RELEASE_VERSION"
             echo "tag=$release_tag"
-            echo "sha=$object_sha"
+            echo "commit-sha=$object_sha"
           } >> "$GITHUB_OUTPUT"
 
           {
@@ -121,7 +121,7 @@ jobs:
     uses: ./.github/workflows/assurance.yml
     with:
       tag: ${{ needs.resolve_release.outputs.tag }}
-      sha: ${{ needs.resolve_release.outputs.sha }}
+      commit-sha: ${{ needs.resolve_release.outputs.commit-sha }}
 
   promote_docfx_image:
     name: Promote the released DocFX OCI image to JCR
@@ -138,7 +138,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.resolve_release.outputs.version }}
           RELEASE_TAG: ${{ needs.resolve_release.outputs.tag }}
-          RELEASE_SHA: ${{ needs.resolve_release.outputs.sha }}
+          RELEASE_SHA: ${{ needs.resolve_release.outputs.commit-sha }}
         run: |
           set -euo pipefail
           release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
@@ -166,7 +166,7 @@ jobs:
           archive-path: ${{ runner.temp }}/docfx-release-asset/cuemon-docfx-${{ needs.resolve_release.outputs.version }}.oci.tar
           checksum-path: ${{ runner.temp }}/docfx-release-asset/cuemon-docfx-${{ needs.resolve_release.outputs.version }}.oci.tar.sha256
           version: ${{ needs.resolve_release.outputs.version }}
-          revision: ${{ needs.resolve_release.outputs.sha }}
+          revision: ${{ needs.resolve_release.outputs.commit-sha }}
           repository: jcr.codebelt.net/geekle/cuemon-docfx
           username: ${{ secrets.JCR_USERNAME }}
           password: ${{ secrets.JCR_PASSWORD }}
@@ -175,7 +175,7 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.resolve_release.outputs.version }}
-          RELEASE_SHA: ${{ needs.resolve_release.outputs.sha }}
+          RELEASE_SHA: ${{ needs.resolve_release.outputs.commit-sha }}
           IMAGE: ${{ steps.publish.outputs.image }}
           DIGEST: ${{ steps.publish.outputs.digest }}
           IMAGE_BY_DIGEST: ${{ steps.publish.outputs.image-by-digest }}

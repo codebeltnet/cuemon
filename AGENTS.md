@@ -23,6 +23,11 @@ Keep all shared repository instructions in `AGENTS.md`.
 - CI runs on Linux (ubuntu-26.04) and Windows (windows-2025), both X64 and ARM64.
 - TFM compatibility is mandatory: proposals and code changes must work for all source TFMs. Do not assume `net9.0`/`net10.0` APIs exist in `netstandard2.0`; use conditional compilation (`#if NET9_0_OR_GREATER`) or compatible fallbacks where needed.
 
+## GitHub Actions contracts
+
+- Use `snake_case` for job IDs, `UPPER_SNAKE_CASE` for environment variables and `kebab-case` for step IDs, workflow and action inputs and outputs, named arguments and environments. Distinguish commit SHAs, run IDs, artifact IDs, release IDs, OCI digests and package hashes.
+- Update declarations, references, output writes, scripts, tests and contributor instructions together. Preserve GitHub fields and published contracts. Confine legacy payload keys to the dispatch boundary and reject conflicting values.
+
 ## Build Commands
 
 ```

@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 For more details, please refer to `PackageReleaseNotes.txt` on a per assembly basis in the `.nuget` folder.
 
+## [11.0.2] - TBD
+
+This is a patch release with no breaking changes: it aligns the prerelease, release, deployment, and downstream dispatch workflows with NuGet Trusted Publishing and recorded release assurance, and extends DocFX validation to cover search settings and multi-platform OCI archives.
+
+### Added
+
+- `.github/workflows/assurance.yml`: Reusable workflow (`Check release assurance`) that verifies a final release tag resolves to the expected commit SHA, the GitHub Release is published, and `.github/workflows/release.yml` recorded a successful `Assured <tag> at <sha>` job before deployment or downstream dispatch runs,
+- `.docfx/TestFrameworkSearch.ps1`: Search-contract test script exercising `TestRunActions.ps1` across default (`net11.0`) and nested (`net10.0`, `netstandard2.0`) framework views with search disabled, enabled, and explicitly requested by `ExtractSearchIndex`, while guarding against missing `xrefmap.yml` and empty `index.json` files.
+
+### Changed
+
+- `.github/workflows/prerelease.yml`: Triggered by `v*-*` SemVer prerelease tag pushes from any branch while retaining `workflow_dispatch` from the tag (with opt-in `run_mac_tests` and `analysis_branch`), reports shared verification analysis under the branch carrying the tagged commit rather than the tag itself, validates and publishes packages through the protected `nuget-org` environment with `codebeltnet/nuget-push@v2` (NuGet Trusted Publishing), and creates or reuses a draft GitHub prerelease after publication,
+- `.github/workflows/release.yml` and `.github/workflows/verify.yml`: Split Release and Debug packing in `verify.yml` so Release packing exposes MSBuild-evaluated `package-ids`, replaced the separate `release_packages` job in `release.yml` with live-tag verification, digest-checked artifact download, and `codebeltnet/nuget-push@v2` validation and Trusted Publishing inside the protected `nuget-org` job at detailed verbosity, enabled CodeQL `refs/heads/main` service-identity verification, added the `assurance_evidence` job (`Assured <tag> at <sha>`), and made `release_summary` fail when any release, recovery, or assurance step is incomplete,
+- `.github/workflows/deploy.yml`: Skips prereleases, resolves nested annotated tags iteratively, gates promotion on `.github/workflows/assurance.yml`, rechecks the live tag after approval, and deploys through the protected `codebelt-net` environment,
+- `.github/workflows/trigger-downstream.yml`: Gates downstream dispatch on `.github/workflows/assurance.yml`, validates `.github/dispatch-targets.json` and the release tag, and scopes the `actions/create-github-app-token@v2` token to the listed repositories with `permission-contents: write`,
+- `.github/workflows/pr.yml`: Extended the `docfx_validation` job to run `.docfx/TestFrameworkSearch.ps1`, build the multi-platform (`linux/amd64,linux/arm64`) DocFX OCI archive with `codebeltnet/docfx-oci-build@v1`, and validate its framework-view and run-action assets with `.docfx/TestRunActions.ps1`,
+- `.github/workflows/scorecard.yml` and `.github/workflows/trigger-downstream.yml`: Updated trusted GitHub-owned actions (`actions/checkout@v7`, `actions/upload-artifact@v7`, `github/codeql-action/upload-sarif@v4`) to follow their major tags and pinned `ossf/scorecard-action` to `v2.6.0` (`23f22cd43608bae7a1f1fa2603d7314dee9538a5`),
+- `.github/CONTRIBUTING.md`: Documented the .NET 11 SDK requirement, `.github/workflows/verify.yml` and `.github/workflows/trigger-downstream.yml`, tag-started prereleases, kebab-case `nuget-org` and `codebelt-net` environments, dynamic package-ID validation from packable projects, per-boundary recovery procedures, and that no administrative bypass applies when validation detects different content under a published version.
+
+### Fixed
+
+- `.docfx/TestRunActions.ps1`: Required `index.json` for framework views only when `docfx.json` enables `_enableSearch` or specifies `ExtractSearchIndex` in `postProcessors` (while keeping `xrefmap.yml` and rendered API HTML mandatory for every view, and keeping `index.json` mandatory for OCI layouts), and normalized empty `projects` and `availability.sets` arrays when reading `framework-views.json`.
+
 ## [11.0.1] - 2026-12-10
 
 This is a patch release that contains no breaking changes identified in its scope: it updates centrally managed package versions in `Directory.Packages.props` and contains no source or public API changes.
@@ -1999,6 +2022,7 @@ This release was primarily focused on adapting a more modern way of performing C
 - XmlWriterUtility class from Cuemon.Xml namespace
 - XmlWriterUtilityExtensions class from the Cuemon.Xml namespace
 
+[11.0.2]: https://github.com/codebeltnet/cuemon/compare/v11.0.1...v11.0.2
 [11.0.1]: https://github.com/codebeltnet/cuemon/compare/v11.0.0...v11.0.1
 [11.0.0]: https://github.com/codebeltnet/cuemon/compare/v10.8.2...v11.0.0
 [10.8.2]: https://github.com/codebeltnet/cuemon/compare/v10.8.1...v10.8.2

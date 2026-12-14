@@ -194,6 +194,7 @@ function Test-FrameworkViewsManifest(
     [string] $ManifestJson,
     [string] $ContextLabel,
     [string[]] $ExpectedTfms,
+    [string[]] $RequiredViewFiles,
     [scriptblock] $HasNonEmptyFile,
     [scriptblock] $HasHtmlUnderPrefix,
     [System.Collections.Generic.List[string]] $Errors
@@ -263,7 +264,7 @@ function Test-FrameworkViewsManifest(
         $tfm = if ($viewDef.ContainsKey('tfm')) { [string]$viewDef['tfm'] } else { '' }
         $dir = if ($viewDef.ContainsKey('directory')) { [string]$viewDef['directory'] } else { '' }
         $xref = if ($viewDef.ContainsKey('xref')) { [string]$viewDef['xref'] } else { '' }
-        $projects = if ($viewDef.ContainsKey('projects') -and $null -ne $viewDef['projects']) { @($viewDef['projects']) } else { @() }
+        $projects = @($viewDef['projects'] | Where-Object { $null -ne $_ })
 
         if ([string]::IsNullOrWhiteSpace($tfm)) {
             Add-Failure $Errors "${ContextLabel}: framework view '$viewId' is missing 'tfm'."
@@ -282,7 +283,7 @@ function Test-FrameworkViewsManifest(
         }
 
         if ($viewId -ceq $defaultView) {
-            foreach ($reqFile in @('index.json', 'xrefmap.yml')) {
+            foreach ($reqFile in $RequiredViewFiles) {
                 if (-not (& $HasNonEmptyFile $reqFile)) {
                     Add-Failure $Errors "${ContextLabel}: default framework view '$viewId' is missing non-empty '$reqFile'."
                 }
@@ -292,7 +293,8 @@ function Test-FrameworkViewsManifest(
             }
         } else {
             $viewPrefix = "_frameworks/$dir"
-            foreach ($reqFile in @("$viewPrefix/index.json", "$viewPrefix/xrefmap.yml")) {
+            foreach ($file in $RequiredViewFiles) {
+                $reqFile = "$viewPrefix/$file"
                 if (-not (& $HasNonEmptyFile $reqFile)) {
                     Add-Failure $Errors "${ContextLabel}: framework view '$viewId' is missing non-empty '$reqFile'."
                 }
@@ -313,7 +315,7 @@ function Test-FrameworkViewsManifest(
     if ($null -eq $availability) {
         Add-Failure $Errors "${ContextLabel}: framework-views.json is missing 'availability'."
     } else {
-        $sets = if ($availability.ContainsKey('sets') -and $null -ne $availability['sets']) { @($availability['sets']) } else { @() }
+        $sets = @($availability['sets'] | Where-Object { $null -ne $_ })
         $pages = if ($availability.ContainsKey('pages') -and ($availability['pages'] -is [System.Collections.IDictionary])) { $availability['pages'] } else { $null }
         if ($sets.Count -eq 0) {
             Add-Failure $Errors "${ContextLabel}: framework-views.json availability.sets is empty."
@@ -326,7 +328,7 @@ function Test-FrameworkViewsManifest(
     return $manifest
 }
 
-function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generic.HashSet[string]] $ExpectedScripts, [string[]] $ExpectedTfms, [System.Collections.Generic.List[string]] $Errors) {
+function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generic.HashSet[string]] $ExpectedScripts, [string[]] $ExpectedTfms, [string[]] $RequiredViewFiles, [System.Collections.Generic.List[string]] $Errors) {
     if (-not (Test-Path -LiteralPath $ArchivePath -PathType Leaf)) {
         Add-Failure $Errors "OCI archive not found: $ArchivePath"
         return
@@ -595,6 +597,7 @@ function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generi
             -ManifestJson $fwManifestJson `
             -ContextLabel $manifestLabel `
             -ExpectedTfms $ExpectedTfms `
+            -RequiredViewFiles $RequiredViewFiles `
             -HasNonEmptyFile $hasOciSiteFile `
             -HasHtmlUnderPrefix $hasOciSiteHtmlUnder `
             -Errors $Errors
@@ -635,11 +638,20 @@ foreach ($id in $expectedById.Keys) {
 }
 
 # Validate docfx.json and template files.
+$requiredViewFiles = @('xrefmap.yml')
 $docfxConfigPath = Join-Path $docfxFullRoot 'docfx.json'
 if (-not (Test-Path -LiteralPath $docfxConfigPath -PathType Leaf)) {
     Add-Failure $errors "DocFX configuration not found: $docfxConfigPath"
 } else {
     $docfxConfig = Get-Content -LiteralPath $docfxConfigPath -Raw | ConvertFrom-Json -AsHashtable
+    # DocFX adds ExtractSearchIndex for boolean true. It can also be requested explicitly.
+    # This applies to site indexes only. The OCI layout always requires its own index.json.
+    $build = $docfxConfig['build']
+    $metadata = $build['globalMetadata']
+    if (($metadata -and $metadata['_enableSearch'] -is [bool] -and $metadata['_enableSearch']) -or
+        $build['postProcessors'] -ccontains 'ExtractSearchIndex') {
+        $requiredViewFiles += 'index.json'
+    }
     $resourceFiles = @()
     if ($docfxConfig.ContainsKey('build') -and $docfxConfig['build'] -and $docfxConfig['build'].ContainsKey('resource')) {
         foreach ($res in @($docfxConfig['build']['resource'])) {
@@ -881,6 +893,7 @@ if (-not [string]::IsNullOrWhiteSpace($SiteRoot)) {
                 -ManifestJson $siteManifestJson `
                 -ContextLabel "Published site '$siteFullRoot'" `
                 -ExpectedTfms $expectedTfms `
+                -RequiredViewFiles $requiredViewFiles `
                 -HasNonEmptyFile $hasSiteFile `
                 -HasHtmlUnderPrefix $hasSiteHtmlUnder `
                 -Errors $errors
@@ -981,7 +994,7 @@ if (-not [string]::IsNullOrWhiteSpace($SiteRoot)) {
 }
 
 if (-not [string]::IsNullOrWhiteSpace($OciArchivePath)) {
-    Test-OciArchiveAssets -ArchivePath $OciArchivePath -ExpectedScripts $expectedScripts -ExpectedTfms $expectedTfms -Errors $errors
+    Test-OciArchiveAssets -ArchivePath $OciArchivePath -ExpectedScripts $expectedScripts -ExpectedTfms $expectedTfms -RequiredViewFiles $requiredViewFiles -Errors $errors
 }
 
 if ($errors.Count -gt 0) {

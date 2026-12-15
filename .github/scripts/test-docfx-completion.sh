@@ -38,13 +38,19 @@ expect() {
 }
 
 expect ''
+failed_upload=$(jq '.[0].jobs[1].steps |= [.[0], (.[2] | .conclusion = "failure")]' <<< "$source_jobs")
+source_jobs=$failed_upload expect ''
+saved='[{"artifacts":[{"name":"DocFX-OCI-1.0.0"}]}]'
+source_jobs=$failed_upload artifacts=$saved expect "1 $RELEASE_SHA"
+source_jobs=$failed_upload artifacts='[{"artifacts":null}]' expect 'Cannot inspect'
+source_jobs=$(jq '.[0].jobs[1].steps[1].conclusion = "success"' <<< "$failed_upload") expect 'No failed DocFX'
 source_jobs=$(jq '.[0].jobs[1].steps[0].conclusion = "failure" | .[0].jobs[1].steps[1].conclusion = "skipped"' <<< "$source_jobs")
 expect ''
 role='write' expect 'Only a repository administrator'
 VALIDATOR_SHA=wrong expect 'Dispatch a new run'
 GITHUB_REF=refs/heads/topic expect 'Dispatch a new run'
 GITHUB_RUN_ATTEMPT=2 expect 'Dispatch a new run'
-artifacts='[{"artifacts":[{"name":"DocFX-OCI-1.0.0"}]}]' expect 'The source run already has'
+artifacts=$saved expect 'The source run already has'
 source_jobs=$(jq '.[0].jobs[1].conclusion = "success"' <<< "$source_jobs") expect 'No failed DocFX'
 source_jobs=$(jq '.[0].jobs[1].steps[2].conclusion = "failure"' <<< "$source_jobs") expect 'No failed DocFX'
 source_jobs=$(jq 'del(.[0].jobs[0])' <<< "$source_jobs")
@@ -60,6 +66,12 @@ prior=$(jq '.[0].jobs[1] += {"conclusion":"failure","steps":[
   {"name":"Build and verify the multi-platform DocFX OCI artifact","conclusion":"success"},
   {"name":"Persist OCI image between release jobs","conclusion":"failure"}]}' <<< "$prior")
 expect "2 $producer_sha"
+source_jobs=$failed_upload expect "2 $producer_sha"
+source_jobs=$failed_upload artifacts=$saved expect 'Ambiguous completion'
+prior=$(jq '.[0].jobs[1] |= (.conclusion = "cancelled" | .steps[1].conclusion = "cancelled")' <<< "$prior") expect "2 $producer_sha"
+prior=$(jq '.[0].jobs[1].steps = .[0].jobs[1].steps[:1] + [
+  {"name":"Verify multi-TFM framework views and run-action assets in OCI archive","conclusion":"failure"},
+  {"name":"Persist OCI image between release jobs","conclusion":"skipped"}]' <<< "$prior") expect ''
 producer_sha=invalid expect 'Invalid producer SHA'
 prior=$(jq '.[0].jobs += [.[0].jobs[1]]' <<< "$prior")
 expect 'Ambiguous completion'

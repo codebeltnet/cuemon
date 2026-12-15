@@ -158,6 +158,7 @@ jobs:
               read -r artifact_run artifact_sha <<< "$producer"
               if [[ -z "$artifact_run" ]]; then echo "complete-build=true" >> "$GITHUB_OUTPUT"; fi
               artifact_ref=main
+              if [[ "$artifact_run" == "$SOURCE_RUN_ID" ]]; then artifact_ref="$RELEASE_TAG"; fi
               echo "DocFX validator: $VALIDATOR_SHA. Released source: $RELEASE_SHA. Authorized by $GITHUB_ACTOR." >> "$GITHUB_STEP_SUMMARY"
             elif [[ "$RECOVERY_MODE" == "assets" ]]; then
               if ! jq -e '[.[].jobs[]] | any(.name == "Build multi-platform DocFX OCI artifact once" and .conclusion == "success")' <<< "$source_jobs" >/dev/null; then
@@ -410,7 +411,7 @@ jobs:
                   .conclusion != "success" and all(.steps[]?;
                     .conclusion != "success" or (.name != "Build and verify the multi-platform DocFX OCI artifact" and
                       .name != "Persist OCI image between release jobs")))' >/dev/null ||
-                { echo "::error::Cannot rebuild an accepted DocFX artifact. Recover its exact bytes with assets."; exit 1; }
+                { echo "::error::Cannot rebuild an accepted DocFX artifact. Use assets for successful jobs or complete-docfx for a failed first-attempt upload."; exit 1; }
             fi
           fi
           git show "$VALIDATOR_SHA:.docfx/TestRunActions.ps1" > "$RUNNER_TEMP/TestRunActions.ps1"

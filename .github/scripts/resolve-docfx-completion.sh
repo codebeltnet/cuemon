@@ -15,21 +15,33 @@ repo="repos/$GITHUB_REPOSITORY"
 [[ "$(gh api "$repo/collaborators/$GITHUB_ACTOR/permission" --jq .permission)" == admin ]] ||
   reject 'Only a repository administrator can authorize DocFX completion.'
 
-# A failed transfer, expired artifact or deleted artifact is never a build failure.
+# Only the original release can recover an explicitly failed upload without a saved artifact.
 jq -e '.status == "completed" and .conclusion == "failure" and .run_attempt == 1' <<< "$source_run" >/dev/null ||
   reject 'Expected an unambiguous failed first attempt of the original release.'
-jq -e '
+failure=$(jq -er '
+  def step($name; $result): any(.steps[]; .name == $name and .conclusion == $result);
+  "Persist OCI image between release jobs" as $upload |
+  "Build and verify the multi-platform DocFX OCI artifact" as $build |
+  "Verify multi-TFM framework views and run-action assets in OCI archive" as $legacy |
   [.[].jobs[] | select(.name == "Build multi-platform DocFX OCI artifact once")] |
-  length == 1 and (.[0] | .conclusion == "failure" and
-    any(.steps[]; .name == "Persist OCI image between release jobs" and .conclusion == "skipped") and
-    any(.steps[]; .conclusion == "failure" and
-      (.name == "Generate and validate DocFX run-action scripts" or
-       .name == "Build and verify the multi-platform DocFX OCI artifact" or
-       .name == "Verify multi-TFM framework views and run-action assets in OCI archive")))' \
-  <<< "$source_jobs" >/dev/null || reject 'No failed DocFX build or validation before persistence. Use assets for accepted builds.'
-gh api --paginate --slurp "$repo/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" |
-  jq -e --arg name "DocFX-OCI-${RELEASE_TAG#v}" 'all(.[].artifacts[]; .name != $name)' >/dev/null ||
-  reject 'The source run already has a DocFX artifact.'
+  select(length == 1) | .[0] | select(.conclusion == "failure") |
+  select([.steps[] | select(.name == $upload)] | length == 1) |
+  if step($upload; "failure") and step($build; "success") and
+     all(.steps[]; .name != $legacy or .conclusion == "success") then "upload"
+  elif step($upload; "skipped") and
+    (step("Generate and validate DocFX run-action scripts"; "failure") or
+     step($build; "failure") or step($legacy; "failure")) then "build"
+  else empty end' <<< "$source_jobs") || reject 'No failed DocFX build, validation or upload. Use assets for accepted builds.'
+saved=$(gh api --paginate --slurp "$repo/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" |
+  jq -er --arg name "DocFX-OCI-${RELEASE_TAG#v}" '
+    select(length > 0 and all(.[]; (.artifacts | type) == "array")) |
+    [.[].artifacts[] | select(.name == $name)] | length') || reject 'Cannot inspect source artifacts.'
+previous=''
+if [[ "$saved" != 0 ]]; then
+  [[ "$failure" == upload ]] || reject 'The source run already has a DocFX artifact.'
+  # Preflight validates uniqueness, expiry, digest and provenance before attachment.
+  previous="$SOURCE_RUN_ID $RELEASE_SHA"
+fi
 
 # Check successful jobs even on failed runs. Attachment can fail after persistence.
 assurance="Assured $RELEASE_TAG at $RELEASE_SHA"
@@ -40,18 +52,20 @@ candidates=$(jq -r --arg repo "$GITHUB_REPOSITORY" --argjson current "$GITHUB_RU
   .[].workflow_runs[] | select(.id != $current and .event == "workflow_dispatch" and .head_branch == "main" and
     .repository.full_name == $repo and .head_repository.full_name == $repo and .path == ".github/workflows/release.yml") |
   [.id, .head_sha] | @tsv' <<< "$runs")
-previous=''
 while read -r run sha; do
   [[ -n "$run" ]] || continue
   jobs=$(gh api --paginate --slurp "$repo/actions/runs/$run/jobs?filter=all&per_page=100")
   if jq -e --arg name "$assurance" 'any(.[].jobs[]; .name == $name and .conclusion == "success")' <<< "$jobs" >/dev/null; then
     assured=true
   fi
-  accepted=$(jq --arg name "$producer" '[.[].jobs[] | select(.name == $name and
-    (.conclusion == "success" or any(.steps[]?; .conclusion == "success" and
-      (.name == "Build and verify the multi-platform DocFX OCI artifact" or
-       .name == "Verify multi-TFM framework views and run-action assets in OCI archive" or
-       .name == "Persist OCI image between release jobs"))))] | length' <<< "$jobs")
+  # Older jobs required a separate verification step after the combined step.
+  accepted=$(jq --arg name "$producer" '
+    "Verify multi-TFM framework views and run-action assets in OCI archive" as $legacy |
+    [.[].jobs[] | select(.name == $name and
+      (.conclusion == "success" or
+       any(.steps[]?; .name == "Persist OCI image between release jobs" and .conclusion == "success") or
+       (if any(.steps[]?; .name == $legacy) then $legacy else "Build and verify the multi-platform DocFX OCI artifact" end
+        as $verify | any(.steps[]?; .name == $verify and .conclusion == "success"))))] | length' <<< "$jobs")
   if [[ "$accepted" != 0 ]]; then
     [[ -z "$previous" && "$accepted" == 1 ]] ||
       reject 'Ambiguous completion. Do not rebuild accepted bytes.'

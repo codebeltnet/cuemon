@@ -64,7 +64,7 @@ while read -r run sha; do
     [.[].jobs[] | select(.name == $name and
       (.conclusion == "success" or
        any(.steps[]?; .name == "Persist OCI image between release jobs" and .conclusion == "success") or
-       (if any(.steps[]?; .name == $legacy) then $legacy else "Build and verify the multi-platform DocFX OCI artifact" end
+       ((if any(.steps[]?; .name == $legacy) then $legacy else "Build and verify the multi-platform DocFX OCI artifact" end)
         as $verify | any(.steps[]?; .name == $verify and .conclusion == "success"))))] | length' <<< "$jobs")
   if [[ "$accepted" != 0 ]]; then
     [[ -z "$previous" && "$accepted" == 1 ]] ||

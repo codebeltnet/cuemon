@@ -21,7 +21,7 @@ gh() {
     */artifacts*) echo "$artifacts" ;;
     */release.yml/runs*) printf '[{"workflow_runs":[{"id":2,"event":"workflow_dispatch","head_branch":"main",
       "repository":{"full_name":"example/library"},"head_repository":{"full_name":"example/library"},
-      "path":".github/workflows/release.yml","head_sha":"%s"}]}]' "$GITHUB_SHA" ;;
+      "path":".github/workflows/release.yml","head_sha":"%s"}]}]' "${producer_sha:-$GITHUB_SHA}" ;;
     */2/jobs*) echo "$prior" ;;
     *) echo "Unexpected request $*" >&2; exit 1 ;;
   esac
@@ -52,8 +52,15 @@ expect 'Canonical-main assurance'
 prior='[{"jobs":[{"name":"Assured v1.0.0 at abc","conclusion":"success"}]}]'
 expect ''
 prior=$(jq '.[0].jobs += [{"name":"Complete DocFX v1.0.0 from 1","conclusion":"success"}]' <<< "$prior")
-expect 2
-prior=$(jq '.[0].jobs[1] += {"conclusion":"failure","steps":[{"name":"Verify multi-TFM framework views and run-action assets in OCI archive","conclusion":"success"}]}' <<< "$prior") expect 2
+expect "2 $GITHUB_SHA"
+export producer_sha=1234567890123456789012345678901234567890
+expect "2 $producer_sha"
+prior=$(jq '.[0].jobs[1] += {"conclusion":"failure","steps":[{"name":"Verify multi-TFM framework views and run-action assets in OCI archive","conclusion":"success"}]}' <<< "$prior") expect "2 $producer_sha"
+prior=$(jq '.[0].jobs[1] += {"conclusion":"failure","steps":[
+  {"name":"Build and verify the multi-platform DocFX OCI artifact","conclusion":"success"},
+  {"name":"Persist OCI image between release jobs","conclusion":"failure"}]}' <<< "$prior")
+expect "2 $producer_sha"
+producer_sha=invalid expect 'Invalid producer SHA'
 prior=$(jq '.[0].jobs += [.[0].jobs[1]]' <<< "$prior")
 expect 'Ambiguous completion'
 echo 'DocFX completion policy checks passed.'

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Called by release preflight after tag, ancestry, source run and NuGet checks.
-# Return the previous producer run ID on stdout, or nothing for a first build.
+# Return the previous producer run ID and head SHA, or nothing for a first build.
 set -euo pipefail
 source_run=$1
 source_jobs=$(cat)
@@ -49,12 +49,14 @@ while read -r run sha; do
   fi
   accepted=$(jq --arg name "$producer" '[.[].jobs[] | select(.name == $name and
     (.conclusion == "success" or any(.steps[]?; .conclusion == "success" and
-      (.name == "Verify multi-TFM framework views and run-action assets in OCI archive" or
+      (.name == "Build and verify the multi-platform DocFX OCI artifact" or
+       .name == "Verify multi-TFM framework views and run-action assets in OCI archive" or
        .name == "Persist OCI image between release jobs"))))] | length' <<< "$jobs")
   if [[ "$accepted" != 0 ]]; then
-    [[ -z "$previous" && "$accepted" == 1 && "$sha" == "$VALIDATOR_SHA" ]] ||
-      reject 'Ambiguous completion or changed validator revision. Do not rebuild accepted bytes.'
-    previous=$run
+    [[ -z "$previous" && "$accepted" == 1 ]] ||
+      reject 'Ambiguous completion. Do not rebuild accepted bytes.'
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || reject 'Invalid producer SHA. Do not rebuild accepted bytes.'
+    previous="$run $sha"
   fi
 done <<< "$candidates"
 [[ "$assured" == true ]] || reject 'Canonical-main assurance must succeed for this tag and SHA. Use assurance replay first.'

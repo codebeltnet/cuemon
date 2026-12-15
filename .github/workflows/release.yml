@@ -154,9 +154,9 @@ jobs:
 
             artifact_run=''
             if [[ "$RECOVERY_MODE" == "complete-docfx" ]]; then
-              artifact_run="$(bash .github/scripts/resolve-docfx-completion.sh "$source_run" <<< "$source_jobs")"
+              producer="$(bash .github/scripts/resolve-docfx-completion.sh "$source_run" <<< "$source_jobs")"
+              read -r artifact_run artifact_sha <<< "$producer"
               if [[ -z "$artifact_run" ]]; then echo "complete-build=true" >> "$GITHUB_OUTPUT"; fi
-              artifact_sha="$VALIDATOR_SHA"
               artifact_ref=main
               echo "DocFX validator: $VALIDATOR_SHA. Released source: $RELEASE_SHA. Authorized by $GITHUB_ACTOR." >> "$GITHUB_STEP_SUMMARY"
             elif [[ "$RECOVERY_MODE" == "assets" ]]; then

@@ -5,7 +5,18 @@ on:
     types: [published]
 
 jobs:
+  assurance:
+    if: github.event.release.prerelease == false
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/assurance.yml
+    with:
+      tag: ${{ github.event.release.tag_name }}
+      commit-sha: ${{ github.sha }}
+
   dispatch:
+    needs: [assurance]
     if: github.event.release.prerelease == false
     runs-on: ubuntu-26.04
     permissions:
@@ -13,38 +24,43 @@ jobs:
 
     steps:
       - name: Checkout (to read dispatch-targets.json)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check for dispatch targets
         id: check
         run: |
-          if [ ! -f .github/dispatch-targets.json ]; then
-            echo "No dispatch-targets.json found, skipping."
-            echo "has_targets=false" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-          COUNT=$(python3 -c "import json; print(len(json.load(open('.github/dispatch-targets.json'))))")
-          echo "has_targets=$([ $COUNT -gt 0 ] && echo true || echo false)" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          jq -es '
+            length == 1 and (.[0] | type == "array" and
+              all(.[]; type == "string" and test("^[A-Za-z0-9_.-]{1,100}\\z") and . != "." and . != "..") and
+              length == (map(ascii_downcase) | unique | length))
+          ' .github/dispatch-targets.json || { echo "::error::Invalid or duplicate downstream repositories."; exit 1; }
+          echo "has-targets=$(jq 'length > 0' .github/dispatch-targets.json)" >> "$GITHUB_OUTPUT"
+          echo "repositories=$(jq -r 'join(",")' .github/dispatch-targets.json)" >> "$GITHUB_OUTPUT"
 
       - name: Extract version from release tag
-        if: steps.check.outputs.has_targets == 'true'
+        if: steps.check.outputs.has-targets == 'true'
         id: version
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
         run: |
-          VERSION="${{ github.event.release.tag_name }}"
+          [[ "$VERSION" =~ ^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$ ]] || exit 1
           VERSION="${VERSION#v}"
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Generate codebelt-aicia token
-        if: steps.check.outputs.has_targets == 'true'
+        if: steps.check.outputs.has-targets == 'true'
         id: app-token
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ vars.CODEBELT_AICIA_APP_ID }}
           private-key: ${{ secrets.CODEBELT_AICIA_PRIVATE_KEY }}
           owner: codebeltnet
+          repositories: ${{ steps.check.outputs.repositories }}
+          permission-contents: write
 
       - name: Dispatch to downstream repos
-        if: steps.check.outputs.has_targets == 'true'
+        if: steps.check.outputs.has-targets == 'true'
         run: |
           python3 - <<'EOF'
           import json, urllib.request, os, sys
@@ -59,7 +75,10 @@ jobs:
               payload = json.dumps({
                   'event_type': 'codebelt-service-update',
                   'client_payload': {
-                      'source_repo':    source,
+                      'source-repo': source,
+                      'source-version': version,
+                      # Older consumers still read these repository_dispatch keys.
+                      'source_repo': source,
                       'source_version': version
                   }
               }).encode()

@@ -2,8 +2,8 @@
 <#
 .SYNOPSIS
 Validates Cuemon DocFX run-action manifest integrity, Markdown references,
-generated script completeness, .dockerignore rules, determinism, rendered
-DocFX site output, and exported OCI image archives.
+generated script completeness, .dockerignore rules, determinism,
+and rendered DocFX site output.
 #>
 [CmdletBinding()]
 param(
@@ -11,7 +11,6 @@ param(
     [string] $ManifestPath = (Join-Path $DocfxRoot 'run-actions.manifest.json'),
     [string] $ScriptsRoot = (Join-Path $DocfxRoot 'run-actions'),
     [string] $SiteRoot = '',
-    [string] $OciArchivePath = '',
     [switch] $CheckDeterminism,
     [switch] $RequireFrameworkViews
 )
@@ -194,6 +193,7 @@ function Test-FrameworkViewsManifest(
     [string] $ManifestJson,
     [string] $ContextLabel,
     [string[]] $ExpectedTfms,
+    [string[]] $RequiredViewFiles,
     [scriptblock] $HasNonEmptyFile,
     [scriptblock] $HasHtmlUnderPrefix,
     [System.Collections.Generic.List[string]] $Errors
@@ -263,7 +263,7 @@ function Test-FrameworkViewsManifest(
         $tfm = if ($viewDef.ContainsKey('tfm')) { [string]$viewDef['tfm'] } else { '' }
         $dir = if ($viewDef.ContainsKey('directory')) { [string]$viewDef['directory'] } else { '' }
         $xref = if ($viewDef.ContainsKey('xref')) { [string]$viewDef['xref'] } else { '' }
-        $projects = if ($viewDef.ContainsKey('projects') -and $null -ne $viewDef['projects']) { @($viewDef['projects']) } else { @() }
+        $projects = @($viewDef['projects'] | Where-Object { $null -ne $_ })
 
         if ([string]::IsNullOrWhiteSpace($tfm)) {
             Add-Failure $Errors "${ContextLabel}: framework view '$viewId' is missing 'tfm'."
@@ -282,7 +282,7 @@ function Test-FrameworkViewsManifest(
         }
 
         if ($viewId -ceq $defaultView) {
-            foreach ($reqFile in @('index.json', 'xrefmap.yml')) {
+            foreach ($reqFile in $RequiredViewFiles) {
                 if (-not (& $HasNonEmptyFile $reqFile)) {
                     Add-Failure $Errors "${ContextLabel}: default framework view '$viewId' is missing non-empty '$reqFile'."
                 }
@@ -292,7 +292,8 @@ function Test-FrameworkViewsManifest(
             }
         } else {
             $viewPrefix = "_frameworks/$dir"
-            foreach ($reqFile in @("$viewPrefix/index.json", "$viewPrefix/xrefmap.yml")) {
+            foreach ($file in $RequiredViewFiles) {
+                $reqFile = "$viewPrefix/$file"
                 if (-not (& $HasNonEmptyFile $reqFile)) {
                     Add-Failure $Errors "${ContextLabel}: framework view '$viewId' is missing non-empty '$reqFile'."
                 }
@@ -313,7 +314,7 @@ function Test-FrameworkViewsManifest(
     if ($null -eq $availability) {
         Add-Failure $Errors "${ContextLabel}: framework-views.json is missing 'availability'."
     } else {
-        $sets = if ($availability.ContainsKey('sets') -and $null -ne $availability['sets']) { @($availability['sets']) } else { @() }
+        $sets = @($availability['sets'] | Where-Object { $null -ne $_ })
         $pages = if ($availability.ContainsKey('pages') -and ($availability['pages'] -is [System.Collections.IDictionary])) { $availability['pages'] } else { $null }
         if ($sets.Count -eq 0) {
             Add-Failure $Errors "${ContextLabel}: framework-views.json availability.sets is empty."
@@ -324,303 +325,6 @@ function Test-FrameworkViewsManifest(
     }
 
     return $manifest
-}
-
-function Test-OciArchiveAssets([string] $ArchivePath, [System.Collections.Generic.HashSet[string]] $ExpectedScripts, [string[]] $ExpectedTfms, [System.Collections.Generic.List[string]] $Errors) {
-    if (-not (Test-Path -LiteralPath $ArchivePath -PathType Leaf)) {
-        Add-Failure $Errors "OCI archive not found: $ArchivePath"
-        return
-    }
-
-    $blobs = @{}
-    $archiveStream = [IO.File]::OpenRead($ArchivePath)
-    try {
-        $tarReader = [System.Formats.Tar.TarReader]::new($archiveStream, $true)
-        try {
-            while ($null -ne ($entry = $tarReader.GetNextEntry())) {
-                if ($entry.EntryType -ne [System.Formats.Tar.TarEntryType]::RegularFile -and
-                    $entry.EntryType -ne [System.Formats.Tar.TarEntryType]::V7RegularFile) {
-                    continue
-                }
-                $name = $entry.Name.Replace('\', '/').TrimStart('./')
-                if ($name -ceq 'index.json' -or $name.StartsWith('blobs/sha256/', [StringComparison]::Ordinal)) {
-                    $ms = [IO.MemoryStream]::new()
-                    if ($null -ne $entry.DataStream) {
-                        $entry.DataStream.CopyTo($ms)
-                    }
-                    $blobs[$name] = $ms.ToArray()
-                    $ms.Dispose()
-                }
-            }
-        } finally {
-            $tarReader.Dispose()
-        }
-    } finally {
-        $archiveStream.Dispose()
-    }
-
-    if (-not $blobs.ContainsKey('index.json')) {
-        Add-Failure $Errors "OCI archive '$ArchivePath' is missing index.json."
-        return
-    }
-
-    $indexDoc = [Text.Encoding]::UTF8.GetString($blobs['index.json']) | ConvertFrom-Json -AsHashtable
-    $manifestRefs = @($indexDoc['manifests'])
-    if ($manifestRefs.Count -eq 0) {
-        Add-Failure $Errors "OCI archive '$ArchivePath' index.json contains no manifests."
-        return
-    }
-
-    $platformManifests = [System.Collections.Generic.List[hashtable]]::new()
-    $seenManifestDigests = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($mRef in $manifestRefs) {
-        $digest = [string] $mRef['digest']
-        if ($digest -cnotmatch '^sha256:([a-f0-9]{64})$') { continue }
-        $blobKey = "blobs/sha256/$($Matches[1])"
-        if (-not $blobs.ContainsKey($blobKey)) {
-            Add-Failure $Errors "OCI archive '$ArchivePath' is missing manifest blob '$blobKey'."
-            continue
-        }
-        $mObj = [Text.Encoding]::UTF8.GetString($blobs[$blobKey]) | ConvertFrom-Json -AsHashtable
-        if ($mObj.ContainsKey('manifests')) {
-            foreach ($nested in @($mObj['manifests'])) {
-                $p = $nested['platform']
-                if ($p -and $p['os'] -ceq 'unknown' -and $p['architecture'] -ceq 'unknown') { continue }
-                if ([string]$nested['digest'] -cmatch '^sha256:([a-f0-9]{64})$') {
-                    $hex = $Matches[1]
-                    if ($seenManifestDigests.Add($hex)) {
-                        $plat = if ($p -and $p['os'] -and $p['architecture']) { "$($p['os'])/$($p['architecture'])" } else { 'unknown' }
-                        $platformManifests.Add(@{ Digest = $hex; Platform = $plat })
-                    }
-                }
-            }
-        } elseif ($mObj.ContainsKey('layers')) {
-            $p = $mRef['platform']
-            if ($p -and $p['os'] -ceq 'unknown' -and $p['architecture'] -ceq 'unknown') { continue }
-            $hex = $digest.Substring(7)
-            if ($seenManifestDigests.Add($hex)) {
-                $plat = if ($p -and $p['os'] -and $p['architecture']) { "$($p['os'])/$($p['architecture'])" } else { 'unknown' }
-                $platformManifests.Add(@{ Digest = $hex; Platform = $plat })
-            }
-        }
-    }
-
-    if ($platformManifests.Count -eq 0) {
-        Add-Failure $Errors "OCI archive '$ArchivePath' contains no runnable platform manifests."
-        return
-    }
-
-    $foundPlatforms = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($pm in $platformManifests) {
-        $null = $foundPlatforms.Add($pm.Platform)
-    }
-    foreach ($requiredPlatform in @('linux/amd64', 'linux/arm64')) {
-        if (-not $foundPlatforms.Contains($requiredPlatform)) {
-            Add-Failure $Errors "OCI archive '$ArchivePath' is missing required platform manifest '$requiredPlatform'."
-        }
-    }
-
-    $capturedPaths = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $null = $capturedPaths.Add('usr/share/nginx/html/framework-views.json')
-    $null = $capturedPaths.Add('etc/nginx/conf.d/default.conf')
-
-    foreach ($pm in $platformManifests) {
-        $manifestHex = $pm.Digest
-        $manifestLabel = "OCI manifest '$($pm.Platform)' ($manifestHex)"
-        $mBlobKey = "blobs/sha256/$manifestHex"
-        $manifestDoc = [Text.Encoding]::UTF8.GetString($blobs[$mBlobKey]) | ConvertFrom-Json -AsHashtable
-        $files = @{}
-        $fileContents = @{}
-
-        foreach ($layer in @($manifestDoc['layers'])) {
-            $layerDigest = [string] $layer['digest']
-            if ($layerDigest -cnotmatch '^sha256:([a-f0-9]{64})$') { continue }
-            $layerKey = "blobs/sha256/$($Matches[1])"
-            if (-not $blobs.ContainsKey($layerKey)) {
-                Add-Failure $Errors "OCI archive '$ArchivePath' is missing layer blob '$layerKey' for $manifestLabel."
-                continue
-            }
-
-            $layerBytes = $blobs[$layerKey]
-            $mediaType = [string] $layer['mediaType']
-            $isGzip = $mediaType -like '*gzip*' -or ($layerBytes.Length -ge 2 -and $layerBytes[0] -eq 0x1F -and $layerBytes[1] -eq 0x8B)
-            $isZstd = $mediaType -like '*zstd*' -or ($layerBytes.Length -ge 4 -and $layerBytes[0] -eq 0x28 -and $layerBytes[1] -eq 0xB5 -and $layerBytes[2] -eq 0x2F -and $layerBytes[3] -eq 0xFD)
-
-            $layerStream = [IO.MemoryStream]::new($layerBytes, $false)
-            $decompressedTemp = $null
-            $tarInput = $null
-            if ($isGzip) {
-                $tarInput = [IO.Compression.GzipStream]::new($layerStream, [IO.Compression.CompressionMode]::Decompress)
-            } elseif ($isZstd) {
-                $zstdType = 'System.IO.Compression.ZstandardStream' -as [type]
-                if ($null -ne $zstdType) {
-                    $tarInput = $zstdType::new($layerStream, [IO.Compression.CompressionMode]::Decompress)
-                } elseif (Get-Command zstd -ErrorAction SilentlyContinue) {
-                    $tmpIn = [IO.Path]::GetTempFileName()
-                    $decompressedTemp = [IO.Path]::GetTempFileName()
-                    try {
-                        [IO.File]::WriteAllBytes($tmpIn, $layerBytes)
-                        & zstd -d -f -q $tmpIn -o $decompressedTemp
-                        if ($LASTEXITCODE -ne 0) { throw "zstd decompression failed for layer '$layerKey'." }
-                        $tarInput = [IO.File]::OpenRead($decompressedTemp)
-                    } finally {
-                        if (Test-Path -LiteralPath $tmpIn) { Remove-Item -LiteralPath $tmpIn -Force }
-                    }
-                } else {
-                    $tmpTar = [IO.Path]::GetTempFileName()
-                    try {
-                        [IO.File]::WriteAllBytes($tmpTar, $layerBytes)
-                        $tarEntries = @(& tar -tvf $tmpTar 2>&1)
-                        if ($LASTEXITCODE -ne 0) { throw "Failed to inspect zstd layer '$layerKey' with tar: $($tarEntries -join ' ')" }
-                        foreach ($line in $tarEntries) {
-                            if ($line -match '^[^d]\S*\s+\S+\s+(?<size>\d+)\s+.+?\s+(?<path>\S+)$') {
-                                $rawTarPath = $Matches['path']
-                                $entryPath = $rawTarPath.Replace('\', '/').TrimStart('./')
-                                $files[$entryPath] = [long]$Matches['size']
-                                if ($capturedPaths.Contains($entryPath)) {
-                                    $extracted = (& tar -xOf $tmpTar $rawTarPath 2>$null | Out-String)
-                                    if ($LASTEXITCODE -eq 0) {
-                                        $fileContents[$entryPath] = $extracted
-                                    }
-                                }
-                            }
-                        }
-                    } finally {
-                        if (Test-Path -LiteralPath $tmpTar) { Remove-Item -LiteralPath $tmpTar -Force }
-                    }
-                    $layerStream.Dispose()
-                    continue
-                }
-            } else {
-                $tarInput = $layerStream
-            }
-            try {
-                $layerReader = [System.Formats.Tar.TarReader]::new($tarInput, $true)
-                try {
-                    while ($null -ne ($entry = $layerReader.GetNextEntry())) {
-                        $entryPath = $entry.Name.Replace('\', '/').TrimStart('./')
-                        $entryDir = [IO.Path]::GetDirectoryName($entryPath)?.Replace('\', '/')
-                        $entryLeaf = [IO.Path]::GetFileName($entryPath)
-                        if ($entryLeaf -ceq '.wh..wh..opq' -and $entryDir) {
-                            $prefix = "$entryDir/"
-                            foreach ($existing in @($files.Keys | Where-Object { $_.StartsWith($prefix, [StringComparison]::Ordinal) })) {
-                                $files.Remove($existing)
-                                $fileContents.Remove($existing)
-                            }
-                            continue
-                        }
-                        if ($entryLeaf.StartsWith('.wh.', [StringComparison]::Ordinal)) {
-                            $targetName = $entryLeaf.Substring(4)
-                            $targetPath = if ($entryDir) { "$entryDir/$targetName" } else { $targetName }
-                            $files.Remove($targetPath)
-                            $fileContents.Remove($targetPath)
-                            $dirPrefix = "$targetPath/"
-                            foreach ($existing in @($files.Keys | Where-Object { $_.StartsWith($dirPrefix, [StringComparison]::Ordinal) })) {
-                                $files.Remove($existing)
-                                $fileContents.Remove($existing)
-                            }
-                            continue
-                        }
-                        if ($entry.EntryType -eq [System.Formats.Tar.TarEntryType]::RegularFile -or
-                            $entry.EntryType -eq [System.Formats.Tar.TarEntryType]::V7RegularFile) {
-                            $files[$entryPath] = $entry.Length
-                            if ($capturedPaths.Contains($entryPath)) {
-                                $ms = [IO.MemoryStream]::new()
-                                try {
-                                    if ($null -ne $entry.DataStream) {
-                                        $entry.DataStream.CopyTo($ms)
-                                    }
-                                    $fileContents[$entryPath] = [Text.Encoding]::UTF8.GetString($ms.ToArray())
-                                } finally {
-                                    $ms.Dispose()
-                                }
-                            }
-                        }
-                    }
-                } finally {
-                    $layerReader.Dispose()
-                }
-            } finally {
-                if ($null -ne $tarInput -and $tarInput -ne $layerStream) { $tarInput.Dispose() }
-                $layerStream.Dispose()
-                if ($decompressedTemp -and (Test-Path -LiteralPath $decompressedTemp)) {
-                    Remove-Item -LiteralPath $decompressedTemp -Force
-                }
-            }
-        }
-
-        $jsPath = 'usr/share/nginx/html/public/run-actions.js'
-        if (-not $files.ContainsKey($jsPath) -or $files[$jsPath] -le 0) {
-            Add-Failure $Errors "${manifestLabel}: missing non-empty '$jsPath'."
-        }
-
-        $missingInLayer = 0
-        foreach ($relScript in $ExpectedScripts) {
-            $ociPath = "usr/share/nginx/html/run-actions/$relScript"
-            if (-not $files.ContainsKey($ociPath) -or $files[$ociPath] -le 0) {
-                $missingInLayer++
-                if ($missingInLayer -le 10) {
-                    Add-Failure $Errors "${manifestLabel}: missing '$ociPath'."
-                }
-            }
-        }
-        if ($missingInLayer -gt 10) {
-            Add-Failure $Errors "${manifestLabel}: missing $missingInLayer total run-action script(s)."
-        }
-
-        # Permanent multi-TFM framework-view acceptance gate: reject legacy single-view OCI artifacts.
-        $fwManifestJson = if ($fileContents.ContainsKey('usr/share/nginx/html/framework-views.json')) {
-            $fileContents['usr/share/nginx/html/framework-views.json']
-        } else {
-            ''
-        }
-        $hasOciSiteFile = {
-            param([string]$rel)
-            $full = "usr/share/nginx/html/$rel"
-            return ($files.ContainsKey($full) -and $files[$full] -gt 0)
-        }
-        $hasOciSiteHtmlUnder = {
-            param([string]$relPrefix)
-            $fullPrefix = "usr/share/nginx/html/$relPrefix"
-            foreach ($k in $files.Keys) {
-                if ($k.StartsWith($fullPrefix, [StringComparison]::Ordinal) -and
-                    $k.EndsWith('.html', [StringComparison]::Ordinal) -and
-                    $files[$k] -gt 0) {
-                    return $true
-                }
-            }
-            return $false
-        }
-        $parsedManifest = Test-FrameworkViewsManifest `
-            -ManifestJson $fwManifestJson `
-            -ContextLabel $manifestLabel `
-            -ExpectedTfms $ExpectedTfms `
-            -HasNonEmptyFile $hasOciSiteFile `
-            -HasHtmlUnderPrefix $hasOciSiteHtmlUnder `
-            -Errors $Errors
-
-        $nginxConfPath = 'etc/nginx/conf.d/default.conf'
-        $nginxConf = if ($fileContents.ContainsKey($nginxConfPath)) { $fileContents[$nginxConfPath] } else { '' }
-        if ([string]::IsNullOrWhiteSpace($nginxConf)) {
-            Add-Failure $Errors "${manifestLabel}: missing or empty '$nginxConfPath'."
-        } else {
-            foreach ($requiredDirective in @('map $arg_view $framework_root', 'location ^~ /_frameworks/', '@framework_fallback')) {
-                if ($nginxConf.IndexOf($requiredDirective, [StringComparison]::Ordinal) -lt 0) {
-                    Add-Failure $Errors "${manifestLabel}: '$nginxConfPath' is missing framework-view routing directive '$requiredDirective'."
-                }
-            }
-            if ($null -ne $parsedManifest -and $parsedManifest.ContainsKey('views') -and $parsedManifest.ContainsKey('defaultView')) {
-                $defView = [string]$parsedManifest['defaultView']
-                foreach ($vEntry in $parsedManifest['views'].GetEnumerator()) {
-                    if ($vEntry.Key -ceq $defView) { continue }
-                    $vDir = [string]$vEntry.Value['directory']
-                    if (-not [string]::IsNullOrWhiteSpace($vDir) -and $nginxConf.IndexOf("/_frameworks/$vDir", [StringComparison]::Ordinal) -lt 0) {
-                        Add-Failure $Errors "${manifestLabel}: '$nginxConfPath' is missing route for framework view '$($vEntry.Key)' (/_frameworks/$vDir)."
-                    }
-                }
-            }
-        }
-    }
 }
 
 $errors = [System.Collections.Generic.List[string]]::new()
@@ -635,11 +339,20 @@ foreach ($id in $expectedById.Keys) {
 }
 
 # Validate docfx.json and template files.
+$requiredViewFiles = @('xrefmap.yml')
 $docfxConfigPath = Join-Path $docfxFullRoot 'docfx.json'
 if (-not (Test-Path -LiteralPath $docfxConfigPath -PathType Leaf)) {
     Add-Failure $errors "DocFX configuration not found: $docfxConfigPath"
 } else {
     $docfxConfig = Get-Content -LiteralPath $docfxConfigPath -Raw | ConvertFrom-Json -AsHashtable
+    # DocFX adds ExtractSearchIndex for boolean true. It can also be requested explicitly.
+    # This applies to site indexes only. The OCI layout always requires its own index.json.
+    $build = $docfxConfig['build']
+    $metadata = $build['globalMetadata']
+    if (($metadata -and $metadata['_enableSearch'] -is [bool] -and $metadata['_enableSearch']) -or
+        $build['postProcessors'] -ccontains 'ExtractSearchIndex') {
+        $requiredViewFiles += 'index.json'
+    }
     $resourceFiles = @()
     if ($docfxConfig.ContainsKey('build') -and $docfxConfig['build'] -and $docfxConfig['build'].ContainsKey('resource')) {
         foreach ($res in @($docfxConfig['build']['resource'])) {
@@ -881,6 +594,7 @@ if (-not [string]::IsNullOrWhiteSpace($SiteRoot)) {
                 -ManifestJson $siteManifestJson `
                 -ContextLabel "Published site '$siteFullRoot'" `
                 -ExpectedTfms $expectedTfms `
+                -RequiredViewFiles $requiredViewFiles `
                 -HasNonEmptyFile $hasSiteFile `
                 -HasHtmlUnderPrefix $hasSiteHtmlUnder `
                 -Errors $errors
@@ -980,10 +694,6 @@ if (-not [string]::IsNullOrWhiteSpace($SiteRoot)) {
     }
 }
 
-if (-not [string]::IsNullOrWhiteSpace($OciArchivePath)) {
-    Test-OciArchiveAssets -ArchivePath $OciArchivePath -ExpectedScripts $expectedScripts -ExpectedTfms $expectedTfms -Errors $errors
-}
-
 if ($errors.Count -gt 0) {
     foreach ($err in $errors) {
         Write-Error $err -ErrorAction Continue
@@ -991,9 +701,7 @@ if ($errors.Count -gt 0) {
     throw "DocFX validation failed with $($errors.Count) error(s)."
 }
 
-$extraSummary = if (-not [string]::IsNullOrWhiteSpace($OciArchivePath)) {
-    " Verified multi-platform OCI archive '$OciArchivePath' with multi-TFM framework views ($($expectedTfms -join ', ')) and run-action assets."
-} elseif ($RequireFrameworkViews -and -not [string]::IsNullOrWhiteSpace($SiteRoot)) {
+$extraSummary = if ($RequireFrameworkViews -and -not [string]::IsNullOrWhiteSpace($SiteRoot)) {
     " Verified published site '$SiteRoot' with multi-TFM framework views ($($expectedTfms -join ', '))."
 } else {
     ''

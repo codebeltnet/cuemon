@@ -1,0 +1,45 @@
+name: Check release assurance
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      commit-sha:
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require successful release assurance or authorized replay
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.commit-sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9][0-9A-Za-z.-]*$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          [[ "$(gh api "$repo/commits/refs/tags/$TAG" --jq .sha)" == "$SHA" ]]
+          gh api "$repo/releases/tags/$TAG" | jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .published_at != null' >/dev/null
+          runs="$(gh api --paginate --slurp "$repo/actions/workflows/release.yml/runs?per_page=100")"
+          candidates="$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg tag "$TAG" --arg sha "$SHA" '
+            .[].workflow_runs[] | select(.path == ".github/workflows/release.yml" and
+              .repository.full_name == $repo and .head_repository.full_name == $repo and
+              ((.event == "push" and .head_branch == $tag and .head_sha == $sha) or
+               (.event == "workflow_dispatch" and .head_branch == "main"))) | .id' <<< "$runs")"
+          for run in $candidates; do
+            jobs="$(gh api --paginate --slurp "$repo/actions/runs/$run/jobs?per_page=100")"
+            if jq -e --arg name "Assured $TAG at $SHA" 'any(.[].jobs[]; .name == $name and .conclusion == "success")' <<< "$jobs" >/dev/null; then
+              echo "Assurance confirmed by run $run for $TAG at $SHA" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "::error::Missing successful assurance for $TAG at $SHA. Replay assurance from main against the original release run, then retry."
+          exit 1

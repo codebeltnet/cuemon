@@ -23,6 +23,11 @@ Keep all shared repository instructions in `AGENTS.md`.
 - CI runs on Linux (ubuntu-26.04) and Windows (windows-2025), both X64 and ARM64.
 - TFM compatibility is mandatory: proposals and code changes must work for all source TFMs. Do not assume `net9.0`/`net10.0` APIs exist in `netstandard2.0`; use conditional compilation (`#if NET9_0_OR_GREATER`) or compatible fallbacks where needed.
 
+## GitHub Actions contracts
+
+- Use `snake_case` for job IDs, `UPPER_SNAKE_CASE` for environment variables and `kebab-case` for step IDs, workflow and action inputs and outputs, named arguments and environments. Distinguish commit SHAs, run IDs, artifact IDs, release IDs, OCI digests and package hashes.
+- Update declarations, references, output writes, scripts, tests and contributor instructions together. Preserve GitHub fields and published contracts. Confine legacy payload keys to the dispatch boundary and reject conflicting values.
+
 ## Build Commands
 
 ```
@@ -614,7 +619,7 @@ For the scripted local build, use PowerShell 7, Git, MinVer, `tar`, and Docker w
 - **Scripted local image build:** Run `.\.docfx\BuildDocfxImage.ps1` (from PowerShell 7 at the repository root, or `pwsh .docfx/BuildDocfxImage.ps1`). The script generates and verifies Cuemon's run-action scripts, invokes `/opt/docfx/framework-views/Build-DocfxFrameworkViews.ps1` against `.docfx/docfx.json` to discover projects, target frameworks, default view, and API root automatically, and packages the generated site and NGINX configuration using the upstream bundled `framework-views.Dockerfile` into `cuemon-docfx`. Use `-ForceMetadata` to refresh the shared builder's metadata cache. Generated output and logs are saved under `.bot/docfx/output/`; the persistent metadata cache lives under `.bot/docfx/cache/` and survives output cleanup and repeated container runs.
 - **Local browser testing:** Run `docker run --rm -p 127.0.0.1:8080:8080 cuemon-docfx` and open `http://localhost:8080/`.
 - **Direct Docker build:** Run `pwsh .docfx/BuildRunActions.ps1`, `pwsh .docfx/TestRunActions.ps1`, and `docfx metadata .docfx/docfx.json` first, then run `docker build -f .docfx/Dockerfile.docfx .docfx`. Direct Docker builds validate the build context and rendered `wwwroot` via `.docfx/verify-docfx-site.sh` and fail immediately if run-action scripts are missing or incomplete.
-- **CI release build:** `.github/workflows/release.yml` runs `.docfx/BuildRunActions.ps1` and `.docfx/TestRunActions.ps1` before `codebeltnet/docfx-oci-build@v1`, and validates the exported OCI archive with `.docfx/TestRunActions.ps1 -OciArchivePath ...`.
+- **CI release build:** `.github/workflows/release.yml` runs `.docfx/BuildRunActions.ps1` and `.docfx/TestRunActions.ps1` before `codebeltnet/docfx-oci-build@v1`, which passes explicit signing properties without mutating `.docfx/docfx.json` and validates the exported multi-platform OCI archive (framework views, NGINX routing, signing-key exclusion, and run-action assets).
 - **PR validation:** `.github/workflows/pr.yml` runs `.docfx/BuildRunActions.ps1`, `.docfx/TestRunActions.ps1 -CheckDeterminism`, and a Docker build context check against `.docfx/.dockerignore`.
 
 <!-- dotnet-docfx-digest:start -->

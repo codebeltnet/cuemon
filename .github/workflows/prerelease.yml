@@ -1,11 +1,18 @@
-name: .NET Prerelease Flow
+name: Prerelease Flow
 on:
-  workflow_dispatch:
+  push:
+    tags:
+      - 'v*-*' # SemVer prereleases from any branch; final releases use release.yml.
+  workflow_dispatch: # Break-glass: select the prerelease tag under "Use workflow from".
     inputs:
-      run_mac_tests:
+      run-mac-tests:
         type: boolean
         description: Run the macOS test matrix despite the additional cost and runtime.
         default: false
+      analysis-branch:
+        type: string
+        description: Branch to report analysis under when the tagged commit is on several branches. Leave empty to resolve it.
+        default: ''
 
 permissions:
   contents: read
@@ -16,15 +23,16 @@ concurrency:
 
 jobs:
   prerelease_preflight:
-    name: Validate tagged prerelease branch
+    name: Validate prerelease tag
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       version: ${{ steps.validate.outputs.version }}
       tag: ${{ steps.validate.outputs.tag }}
-      sha: ${{ steps.validate.outputs.sha }}
+      commit-sha: ${{ steps.validate.outputs.commit-sha }}
+      analysis-branch: ${{ steps.validate.outputs.analysis-branch }}
     steps:
-      - name: Checkout the selected branch's triggering commit
+      - name: Checkout the tagged commit
         uses: codebeltnet/git-checkout@v1
         with:
           ref: ${{ github.sha }}
@@ -35,30 +43,61 @@ jobs:
         env:
           SOURCE_REF: ${{ github.ref }}
           SOURCE_SHA: ${{ github.sha }}
+          REQUESTED_BRANCH: ${{ inputs.analysis-branch }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" || "$SOURCE_REF" != refs/heads/* || "$SOURCE_REF" == "refs/heads/main" ]]; then
-            echo '::error::Select the long-lived .NET branch when manually running this workflow; main uses release.yml.'
+          if [[ ( "$GITHUB_EVENT_NAME" != "push" && "$GITHUB_EVENT_NAME" != "workflow_dispatch" ) || "$SOURCE_REF" != refs/tags/v*-* ]]; then
+            echo '::error::Prereleases start by pushing a prerelease tag, for example v12.0.0-preview.1 or v12.0.0-rc.1. To run manually, select that tag under "Use workflow from".'
             exit 1
           fi
-          if [[ "$(git rev-parse HEAD)" != "$SOURCE_SHA" ]]; then
-            echo '::error::Checkout does not match the selected branch commit.'
-            exit 1
-          fi
-          if ! tag="$(git describe --tags --exact-match --match 'v*-*' HEAD)"; then
-            echo '::error::Tag and push the selected branch tip first, for example v12.0.0-preview.1 or v12.0.0-rc.1.'
-            exit 1
-          fi
+          tag="${SOURCE_REF#refs/tags/}"
           version="${tag#v}"
           prerelease_regex='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-((0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)$'
           if [[ ! "$version" =~ $prerelease_regex ]]; then
             echo "::error::Tag '$tag' must be a SemVer prerelease without build metadata."
             exit 1
           fi
+          if ! tagged_sha="$(git rev-parse --verify "refs/tags/$tag^{commit}" 2>/dev/null)" ||
+             [[ "$tagged_sha" != "$SOURCE_SHA" || "$(git rev-parse HEAD)" != "$SOURCE_SHA" ]]; then
+            echo "::error::Tag '$tag', checkout and triggering commit '$SOURCE_SHA' disagree. The tag may have moved; restore the original tag before retrying."
+            exit 1
+          fi
+
+          # Analysis reports under the branch carrying the tagged commit; a tag never becomes an analysis branch.
+          git fetch --no-tags --quiet origin '+refs/heads/*:refs/remotes/origin/*'
+          mapfile -t branches < <(git branch --remotes --contains "$SOURCE_SHA" --format='%(refname:lstrip=3)' | grep -vx 'HEAD' || true)
+          mapfile -t candidates < <(printf '%s\n' "${branches[@]}" | grep -v -e '^main$' -e '^$' || true)
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]] && (( ${#candidates[@]} > 1 )); then
+            # On tag push, prefer the branch whose tip is the tagged commit; manual reruns must name the branch.
+            mapfile -t tips < <(for b in "${candidates[@]}"; do [[ "$(git rev-parse "refs/remotes/origin/$b")" == "$SOURCE_SHA" ]] && echo "$b"; done || true)
+            if (( ${#tips[@]} == 1 )); then candidates=("${tips[0]}"); fi
+          fi
+          if [[ -n "${REQUESTED_BRANCH:-}" ]]; then
+            if ! printf '%s\n' "${branches[@]}" | grep -qxF -- "$REQUESTED_BRANCH"; then
+              echo "::error::Branch '$REQUESTED_BRANCH' does not contain the tagged commit. Candidates: ${branches[*]:-none}."
+              exit 1
+            fi
+            analysis_branch="$REQUESTED_BRANCH"
+          elif (( ${#candidates[@]} == 1 )); then
+            analysis_branch="${candidates[0]}"
+          elif (( ${#candidates[@]} == 0 )) && printf '%s\n' "${branches[@]}" | grep -qx 'main'; then
+            analysis_branch=main
+          elif (( ${#candidates[@]} == 0 )); then
+            echo "::error::Tagged commit '$SOURCE_SHA' is not on any branch. Push its branch, then run this workflow manually from the tag."
+            exit 1
+          else
+            echo "::error::Tagged commit '$SOURCE_SHA' is on several branches (${candidates[*]}). Run this workflow manually from the tag and set analysis-branch."
+            exit 1
+          fi
+          if [[ ! "$analysis_branch" =~ ^[0-9A-Za-z._/-]+$ ]]; then
+            echo '::error::Prerelease analysis branch names may contain letters, digits, dots, underscores, slashes and hyphens.'
+            exit 1
+          fi
           {
             echo "version=$version"
             echo "tag=$tag"
-            echo "sha=$SOURCE_SHA"
+            echo "commit-sha=$SOURCE_SHA"
+            echo "analysis-branch=$analysis_branch"
           } >> "$GITHUB_OUTPUT"
 
   verification:
@@ -66,10 +105,11 @@ jobs:
     needs: [prerelease_preflight]
     uses: ./.github/workflows/verify.yml
     with:
-      ref: ${{ needs.prerelease_preflight.outputs.sha }}
+      ref: ${{ needs.prerelease_preflight.outputs.commit-sha }}
       version: ${{ needs.prerelease_preflight.outputs.version }}
       prerelease: true
-      run-mac-tests: ${{ inputs.run_mac_tests }}
+      analysis-branch: ${{ needs.prerelease_preflight.outputs.analysis-branch }}
+      run-mac-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.run-mac-tests }}
     permissions:
       contents: read
       security-events: write
@@ -81,73 +121,134 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
-  validate_packages:
-    name: Validate the verified Release package artifact
+  publish_nuget:
+    name: Publish NuGet v${{ needs.prerelease_preflight.outputs.version }} / nuget-org
     needs: [prerelease_preflight, verification]
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
+    environment: nuget-org
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - name: Install .NET
-        uses: codebeltnet/install-dotnet@v3
-
-      - name: Download verified Release packages
+      - name: Confirm the live tag after approval
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prerelease_preflight.outputs.tag }}
+          RELEASE_SHA: ${{ needs.prerelease_preflight.outputs.commit-sha }}
+        run: |
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" != "$RELEASE_SHA" ]]; then
+            echo "::error::Release tag '$RELEASE_TAG' no longer identifies $RELEASE_SHA. Refusing publication."
+            exit 1
+          fi
+      - name: Download the verified Release packages of this run
         uses: actions/download-artifact@v8
         with:
           name: Verification-NuGet-Release
-          path: ${{ runner.temp }}/.nuget
-
-      - name: Validate package versions and existing NuGet content
-        uses: codebeltnet/nuget-release-validate@v1
+          digest-mismatch: error
+          path: ${{ runner.temp }}/packages
+      - name: Install .NET
+        uses: codebeltnet/install-dotnet@v3
+      - name: Validate and publish with NuGet Trusted Publishing
+        uses: codebeltnet/nuget-push@v2
         with:
-          package-directory: ${{ runner.temp }}/.nuget
+          trusted-publishing-user: ${{ vars.NUGET_USER }}
+          package-directory: ${{ runner.temp }}/packages
+          validate-release: 'true'
           version: ${{ needs.prerelease_preflight.outputs.version }}
+          expected-commit-sha: ${{ needs.prerelease_preflight.outputs.commit-sha }}
+          expected-package-ids: ${{ needs.verification.outputs.package-ids }}
+          verbosity-level: detailed
 
-  publish_nuget:
-    name: Publish NuGet v${{ needs.prerelease_preflight.outputs.version }}
-    needs: [prerelease_preflight, verification, validate_packages]
-    uses: codebeltnet/jobs-nuget-push/.github/workflows/default.yml@v3
-    with:
-      version: ${{ needs.prerelease_preflight.outputs.version }}
-      environment: Production
-      configuration: Release
-      download-build-artifact-name: Verification-NuGet-Release
+  draft_github_release:
+    if: ${{ !cancelled() && needs.publish_nuget.result == 'success' }}
+    name: Resolve draft GitHub Release for the existing tag
+    needs: [prerelease_preflight, publish_nuget]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
     permissions:
-      contents: read
-      packages: write
-    secrets:
-      NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+      contents: write
+    outputs:
+      release-id: ${{ steps.draft.outputs.release-id }}
+    steps:
+      - id: draft
+        name: Create or resolve the draft GitHub Release ID
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prerelease_preflight.outputs.tag }}
+          RELEASE_SHA: ${{ needs.prerelease_preflight.outputs.commit-sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" != "$RELEASE_SHA" ]]; then
+            echo "::error::Live tag '$RELEASE_TAG' does not identify prerelease SHA '$RELEASE_SHA'. Restore the original tag before retrying."
+            exit 1
+          fi
+
+          # Listing with contents:write includes drafts; tag-oriented lookup can return 404 for them.
+          releases="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
+          matches="$(jq -c --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name == $tag)]' <<< "$releases")"
+          count="$(jq 'length' <<< "$matches")"
+          if [[ "$count" -gt 1 ]]; then
+            echo "::error::Multiple GitHub Releases identify '$RELEASE_TAG'; resolve the ambiguity before retrying."
+            exit 1
+          fi
+          if [[ "$count" -eq 1 ]]; then
+            release_json="$(jq -c '.[0]' <<< "$matches")"
+          else
+            notes="$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$RELEASE_TAG" -f target_commitish="$RELEASE_SHA" --jq '.body')"
+            # Capture the ID directly from creation, never rediscover the new draft by tag.
+            release_json="$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$RELEASE_TAG" -f target_commitish="$RELEASE_SHA" \
+              -f name="$RELEASE_TAG" -f body="$notes" \
+              -F draft=true -F prerelease=true -f make_latest=false)"
+          fi
+
+          if ! jq -e --arg tag "$RELEASE_TAG" \
+            '.tag_name == $tag and .draft == true and .prerelease == true and
+             (.id | type == "number" and . > 0)' <<< "$release_json" >/dev/null; then
+            echo "::error::GitHub Release for '$RELEASE_TAG' must be a draft prerelease. A published release is never modified."
+            exit 1
+          fi
+          echo "release-id=$(jq -r '.id' <<< "$release_json")" >> "$GITHUB_OUTPUT"
 
   prerelease_summary:
     if: ${{ always() }}
-    name: Prerelease publication status
-    needs: [prerelease_preflight, verification, validate_packages, publish_nuget]
+    name: Prerelease status
+    needs: [prerelease_preflight, verification, publish_nuget, draft_github_release]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Report prerelease results
         shell: bash
         env:
-          SOURCE_BRANCH: ${{ github.ref_name }}
-          SOURCE_SHA: ${{ needs.prerelease_preflight.outputs.sha }}
+          SOURCE_SHA: ${{ needs.prerelease_preflight.outputs.commit-sha }}
           RELEASE_TAG: ${{ needs.prerelease_preflight.outputs.tag }}
+          ANALYSIS_BRANCH: ${{ needs.prerelease_preflight.outputs.analysis-branch }}
           RELEASE_VERSION: ${{ needs.verification.outputs.version }}
           PREFLIGHT_RESULT: ${{ needs.prerelease_preflight.result }}
           VERIFICATION_RESULT: ${{ needs.verification.result }}
-          VALIDATION_RESULT: ${{ needs.validate_packages.result }}
           PUBLICATION_RESULT: ${{ needs.publish_nuget.result }}
+          DRAFT_RELEASE_RESULT: ${{ needs.draft_github_release.result }}
+          RELEASE_ID: ${{ needs.draft_github_release.outputs.release-id }}
         run: |
           set -euo pipefail
           {
-            echo '## .NET prerelease publication'
-            printf -- '- Branch: `%s`\n' "$SOURCE_BRANCH"
+            echo '## Cuemon prerelease status'
             printf -- '- Tag: `%s`; commit: `%s`\n' "$RELEASE_TAG" "$SOURCE_SHA"
-            printf -- '- MinVer version: `%s`\n' "$RELEASE_VERSION"
-            printf -- '- Preflight: `%s`; verification: `%s`; package validation: `%s`; NuGet publication: `%s`\n' \
-              "$PREFLIGHT_RESULT" "$VERIFICATION_RESULT" "$VALIDATION_RESULT" "$PUBLICATION_RESULT"
+            printf -- '- MinVer version: `%s`; analysis branch: `%s`\n' "$RELEASE_VERSION" "$ANALYSIS_BRANCH"
+            printf -- '- Preflight: `%s`; verification: `%s`; NuGet validation and publication: `%s`; draft GitHub Release: `%s`\n' \
+              "$PREFLIGHT_RESULT" "$VERIFICATION_RESULT" "$PUBLICATION_RESULT" "$DRAFT_RELEASE_RESULT"
             echo '- Shared verification reports analysis coverage and any CodeQL exception.'
           } >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$PREFLIGHT_RESULT" != "success" || "$VERIFICATION_RESULT" != "success" ||
-                "$VALIDATION_RESULT" != "success" || "$PUBLICATION_RESULT" != "success" ]]; then
-            echo '::error::Prerelease publication did not complete. If a NuGet push partially succeeded, rerun the failed publication job to reuse its validated artifact.'
+          if [[ "$PREFLIGHT_RESULT" != "success" || "$VERIFICATION_RESULT" != "success" || "$PUBLICATION_RESULT" != "success" ]]; then
+            echo '::error::Prerelease publication did not complete. Rerun the failed publication job to reuse its verified artifact; already published versions are skipped.'
             exit 1
           fi
+          if [[ "$DRAFT_RELEASE_RESULT" != "success" ]]; then
+            echo '::error::NuGet packages are published, but the draft GitHub Release was not resolved. Rerun the failed draft job; do not replay NuGet publication.'
+            exit 1
+          fi
+          printf -- '- Draft GitHub Release ID `%s` (prerelease) awaits review. Publishing it neither deploys DocFX nor dispatches downstream repositories.\n' "$RELEASE_ID" >> "$GITHUB_STEP_SUMMARY"

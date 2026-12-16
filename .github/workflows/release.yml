@@ -3,26 +3,33 @@ on:
   push:
     tags:
       - 'v*'
-      - '!v*-*' # Branch prereleases are published manually through prerelease.yml.
+      - '!v*-*' # Prerelease tags start prerelease.yml.
   workflow_dispatch:
     inputs:
       tag:
         type: string
         description: Existing release tag to recover, e.g. v10.8.0.
         required: true
-      source_run_id:
+      source-run-id:
         type: string
         description: Original tag-push release run anchoring the already-published SHA (and OCI artifact for assets).
         required: true
       recovery:
         type: choice
-        description: Recover OCI asset attachment or replay assurance against main at the released SHA.
+        description: Promote persisted assets, complete a failed DocFX stage, or replay assurance.
         required: true
         default: assets
         options:
           - assets
+          - complete-docfx
           - assurance
-      run_mac_tests:
+      validator-commit-sha:
+        type: string
+        description: For complete-docfx only, the approved full main SHA containing the validator.
+      draft-release-id:
+        type: string
+        description: For complete-docfx only, the existing draft release ID.
+      run-mac-tests:
         type: boolean
         description: Opt in to the same macOS verification matrix as PR (assurance replay only).
         default: false
@@ -44,9 +51,11 @@ jobs:
     outputs:
       version: ${{ steps.validate.outputs.version }}
       tag: ${{ steps.validate.outputs.tag }}
-      sha: ${{ steps.validate.outputs.sha }}
-      source_run_id: ${{ steps.validate.outputs.source_run_id }}
-      artifact_id: ${{ steps.validate.outputs.artifact_id }}
+      commit-sha: ${{ steps.validate.outputs.commit-sha }}
+      source-run-id: ${{ steps.validate.outputs.source-run-id }}
+      artifact-id: ${{ steps.validate.outputs.artifact-id }}
+      artifact-run-id: ${{ steps.validate.outputs.artifact-run-id }}
+      complete-build: ${{ steps.validate.outputs.complete-build }}
     steps:
       # git-checkout fetches full history and tags for MinVer and ancestry validation.
       - name: Checkout the triggering SHA
@@ -61,15 +70,16 @@ jobs:
           RELEASE_REF: ${{ github.ref }}
           RELEASE_SHA: ${{ github.sha }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_RUN_ID: ${{ inputs.source-run-id }}
           RECOVERY_MODE: ${{ inputs.recovery || 'assets' }}
+          VALIDATOR_SHA: ${{ inputs.validator-commit-sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             if [[ "$RELEASE_REF" != "refs/heads/main" || ! "$SOURCE_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
-              echo "::error::Recovery must run from main with an existing numeric source_run_id."
+              echo "::error::Recovery must run from main with an existing numeric source-run-id."
               exit 1
             fi
           elif [[ "$GITHUB_EVENT_NAME" != "push" || "$RELEASE_REF" != "refs/tags/$RELEASE_TAG" ]]; then
@@ -114,6 +124,13 @@ jobs:
             exit 1
           fi
 
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" -gt 1 ]]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" |
+              jq -e 'all(.[].jobs[]; .conclusion != "success" or
+                ((.name | startswith("Pack authoritative Release products / ") or startswith("Publish NuGet v")) | not))' >/dev/null ||
+              { echo "::error::Cannot repack an accepted release. Retry only the failed job or use release recovery."; exit 1; }
+          fi
+
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             source_run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
             if ! jq -e --arg repo "$GITHUB_REPOSITORY" --arg tag "$RELEASE_TAG" --arg sha "$RELEASE_SHA" \
@@ -135,36 +152,50 @@ jobs:
               exit 1
             fi
 
-            if [[ "$RECOVERY_MODE" == "assets" ]]; then
+            artifact_run=''
+            if [[ "$RECOVERY_MODE" == "complete-docfx" ]]; then
+              producer="$(bash .github/scripts/resolve-docfx-completion.sh "$source_run" <<< "$source_jobs")"
+              read -r artifact_run artifact_sha <<< "$producer"
+              if [[ -z "$artifact_run" ]]; then echo "complete-build=true" >> "$GITHUB_OUTPUT"; fi
+              artifact_ref=main
+              if [[ "$artifact_run" == "$SOURCE_RUN_ID" ]]; then artifact_ref="$RELEASE_TAG"; fi
+              echo "DocFX validator: $VALIDATOR_SHA. Released source: $RELEASE_SHA. Authorized by $GITHUB_ACTOR." >> "$GITHUB_STEP_SUMMARY"
+            elif [[ "$RECOVERY_MODE" == "assets" ]]; then
               if ! jq -e '[.[].jobs[]] | any(.name == "Build multi-platform DocFX OCI artifact once" and .conclusion == "success")' <<< "$source_jobs" >/dev/null; then
                 echo "::error::Source run '$SOURCE_RUN_ID' has no confirmed successful DocFX OCI build. Asset recovery cannot rebuild replacement bytes."
                 exit 1
               fi
-              source_artifacts="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100")"
+              artifact_run="$SOURCE_RUN_ID"
+              artifact_sha="$RELEASE_SHA"
+              artifact_ref="$RELEASE_TAG"
+            elif [[ "$RECOVERY_MODE" != "assurance" ]]; then
+              echo "::error::Unknown recovery mode '$RECOVERY_MODE'."
+              exit 1
+            fi
+            if [[ -n "$artifact_run" ]]; then
+              source_artifacts="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$artifact_run/artifacts?per_page=100")"
               artifact_json="$(jq -c --arg name "DocFX-OCI-$RELEASE_VERSION" '[.[].artifacts[] | select(.name == $name)]' <<< "$source_artifacts")"
-              if ! jq -e --arg sha "$RELEASE_SHA" --arg tag "$RELEASE_TAG" --argjson run "$SOURCE_RUN_ID" \
+              if ! jq -e --arg sha "$artifact_sha" --arg tag "$artifact_ref" --argjson run "$artifact_run" \
                 --argjson repo "$(jq '.repository.id' <<< "$source_run")" '
-                length == 1 and (.[0] | .expired == false and
+                length == 1 and (.[0] | (.id | type == "number" and . > 0) and .expired == false and
                 (.expires_at | fromdateiso8601) > now and (.digest | test("^sha256:[0-9a-f]{64}$")) and
                 .workflow_run.id == $run and .workflow_run.repository_id == $repo and
                 .workflow_run.head_repository_id == $repo and .workflow_run.head_branch == $tag and
                 .workflow_run.head_sha == $sha)' <<< "$artifact_json" >/dev/null; then
-                echo "::error::Expected unique, unexpired, SHA-256 identified DocFX-OCI-$RELEASE_VERSION artifact from run '$SOURCE_RUN_ID' for '$RELEASE_SHA'. Restore access to that exact artifact; recovery will not rebuild replacement bytes."
+                echo "::error::Expected unique, unexpired, SHA-256 identified DocFX-OCI-$RELEASE_VERSION artifact from run '$artifact_run' for '$RELEASE_SHA'. Restore access to that exact artifact; recovery will not rebuild replacement bytes."
                 exit 1
               fi
-              echo "artifact_id=$(jq -r '.[0].id' <<< "$artifact_json")" >> "$GITHUB_OUTPUT"
-            elif [[ "$RECOVERY_MODE" != "assurance" ]]; then
-              echo "::error::Unknown recovery mode '$RECOVERY_MODE'. Select assets or assurance."
-              exit 1
+              echo "artifact-id=$(jq -r '.[0].id' <<< "$artifact_json")" >> "$GITHUB_OUTPUT"
+              echo "artifact-run-id=$artifact_run" >> "$GITHUB_OUTPUT"
             fi
-            echo "source_run_id=$SOURCE_RUN_ID" >> "$GITHUB_OUTPUT"
+            echo "source-run-id=$SOURCE_RUN_ID" >> "$GITHUB_OUTPUT"
             echo "NuGet v$RELEASE_VERSION: already published (source run confirmed); recovery will not invoke publication."
           fi
 
           {
             echo "version=$RELEASE_VERSION"
             echo "tag=$RELEASE_TAG"
-            echo "sha=$RELEASE_SHA"
+            echo "commit-sha=$RELEASE_SHA"
           } >> "$GITHUB_OUTPUT"
 
           {
@@ -183,7 +214,7 @@ jobs:
     needs: [release_preflight]
     uses: codebeltnet/jobs-dotnet-build/.github/workflows/default.yml@v3
     with:
-      ref: ${{ needs.release_preflight.outputs.sha }}
+      ref: ${{ needs.release_preflight.outputs.commit-sha }}
       configuration: Release
       runs-on: ubuntu-26.04
       strong-name-key-filename: cuemon.snk
@@ -199,78 +230,70 @@ jobs:
     needs: [release_preflight, release_build]
     uses: codebeltnet/jobs-dotnet-pack/.github/workflows/default.yml@v3
     with:
-      ref: ${{ needs.release_preflight.outputs.sha }}
+      ref: ${{ needs.release_preflight.outputs.commit-sha }}
       configuration: Release
       version: ${{ needs.release_build.outputs.version }}
       download-build-artifact-pattern: release-build-Release-X64
       upload-packed-artifact-name: NuGet-Release
       timeout-minutes: 45
 
-  release_packages:
+  publish_nuget:
     if: ${{ github.event_name == 'push' }}
-    name: Validate authoritative Release packages
-    needs: [release_preflight, release_build, release_pack]
+    name: Publish NuGet v${{ needs.release_preflight.outputs.version }} / nuget-org
+    needs: [release_preflight, release_pack]
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
+    environment: nuget-org
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - name: Verify MinVer agrees with the existing tag
+      - name: Confirm the live tag after approval
         shell: bash
         env:
-          RELEASE_VERSION: ${{ needs.release_preflight.outputs.version }}
-          BUILD_VERSION: ${{ needs.release_build.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release_preflight.outputs.tag }}
+          RELEASE_SHA: ${{ needs.release_preflight.outputs.commit-sha }}
         run: |
-          if [[ "$BUILD_VERSION" != "$RELEASE_VERSION" ]]; then
-            echo "::error::MinVer '$BUILD_VERSION' does not match release tag version '$RELEASE_VERSION'."
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" != "$RELEASE_SHA" ]]; then
+            echo "::error::Release tag '$RELEASE_TAG' no longer identifies $RELEASE_SHA. Refusing publication."
             exit 1
           fi
-
-      - name: Install .NET for package validation
-        uses: codebeltnet/install-dotnet@v3
-
-      - name: Download authoritative Release packages
+      - name: Download the verified Release packages of this run
         uses: actions/download-artifact@v8
         with:
           name: NuGet-Release
-          path: ${{ runner.temp }}/.nuget
-
-      - name: Validate package versions and existing NuGet content
-        uses: codebeltnet/nuget-release-validate@v1
+          digest-mismatch: error
+          path: ${{ runner.temp }}/packages
+      - name: Install .NET
+        uses: codebeltnet/install-dotnet@v3
+      - name: Validate and publish with NuGet Trusted Publishing
+        uses: codebeltnet/nuget-push@v2
         with:
-          package-directory: ${{ runner.temp }}/.nuget
+          trusted-publishing-user: ${{ vars.NUGET_USER }}
+          package-directory: ${{ runner.temp }}/packages
+          validate-release: 'true'
           version: ${{ needs.release_preflight.outputs.version }}
-
-  publish_nuget:
-    if: ${{ github.event_name == 'push' }}
-    name: Publish NuGet v${{ needs.release_preflight.outputs.version }}
-    needs: [release_preflight, release_packages]
-    uses: codebeltnet/jobs-nuget-push/.github/workflows/default.yml@v3
-    with:
-      version: ${{ needs.release_preflight.outputs.version }}
-      environment: Production
-      configuration: Release
-      download-build-artifact-name: NuGet-Release
-    permissions:
-      contents: read
-      packages: write
-    secrets:
-      NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+          expected-commit-sha: ${{ needs.release_preflight.outputs.commit-sha }}
+          expected-package-ids: ${{ needs.release_pack.outputs.package-ids }}
+          verbosity-level: detailed
 
   draft_github_release:
-    if: ${{ !cancelled() && needs.release_preflight.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.recovery == 'assets') || (github.event_name == 'push' && needs.publish_nuget.result == 'success')) }}
+    if: ${{ !cancelled() && needs.release_preflight.result == 'success' && ((github.event_name == 'workflow_dispatch' && (inputs.recovery == 'assets' || inputs.recovery == 'complete-docfx')) || (github.event_name == 'push' && needs.publish_nuget.result == 'success')) }}
     name: Resolve draft GitHub Release for the existing tag
     needs: [release_preflight, publish_nuget]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
     outputs:
-      release_id: ${{ steps.draft.outputs.release_id }}
+      release-id: ${{ steps.draft.outputs.release-id }}
     steps:
       - name: Verify the existing release tag still identifies the released SHA
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.release_preflight.outputs.tag }}
-          RELEASE_SHA: ${{ needs.release_preflight.outputs.sha }}
+          RELEASE_SHA: ${{ needs.release_preflight.outputs.commit-sha }}
         run: |
           set -euo pipefail
           ref_json="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG")"
@@ -290,10 +313,13 @@ jobs:
         name: Create or resolve the draft GitHub Release ID
         shell: bash
         env:
+          COMPLETION: ${{ inputs.recovery == 'complete-docfx' }}
+          DRAFT_ID: ${{ inputs.draft-release-id }}
+          ARTIFACT_ID: ${{ needs.release_preflight.outputs.artifact-id }}
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.release_preflight.outputs.version }}
           RELEASE_TAG: ${{ needs.release_preflight.outputs.tag }}
-          RELEASE_SHA: ${{ needs.release_preflight.outputs.sha }}
+          RELEASE_SHA: ${{ needs.release_preflight.outputs.commit-sha }}
         run: |
           set -euo pipefail
 
@@ -301,8 +327,24 @@ jobs:
           releases="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
           matches="$(jq -c --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name == $tag)]' <<< "$releases")"
           count="$(jq 'length' <<< "$matches")"
+          if [[ "$COMPLETION" == true ]]; then
+            jq -e --arg id "$DRAFT_ID" --arg sha "$RELEASE_SHA" \
+              'length == 1 and (.[0] | (.id | tostring) == $id and .target_commitish == $sha and .draft)' <<< "$matches" >/dev/null ||
+              { echo "::error::Completion requires the approved existing draft at the released SHA."; exit 1; }
+            if [[ -z "$ARTIFACT_ID" ]]; then
+              gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID/assets?per_page=100" |
+                jq -e --arg archive "cuemon-docfx-$RELEASE_VERSION.oci.tar" \
+                  'all(.[][]; .name != $archive and .name != ($archive + ".sha256"))' >/dev/null ||
+                { echo "::error::Existing DocFX assets prohibit a new build."; exit 1; }
+            fi
+          fi
           if [[ "$count" -gt 1 ]]; then
             echo "::error::Multiple GitHub Releases identify '$RELEASE_TAG'; resolve the ambiguity before recovery."
+            exit 1
+          fi
+
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$count" != 1 ]]; then
+            echo "::error::Recovery requires the existing draft GitHub Release for '$RELEASE_TAG'."
             exit 1
           fi
 
@@ -326,21 +368,54 @@ jobs:
             echo "::error::GitHub Release must be a draft with tag '$RELEASE_TAG' and its expected prerelease identity. Published releases cannot be finalized by recovery."
             exit 1
           fi
-          echo "release_id=$(jq -r '.id' <<< "$release_json")" >> "$GITHUB_OUTPUT"
+          echo "release-id=$(jq -r '.id' <<< "$release_json")" >> "$GITHUB_OUTPUT"
 
   docfx_oci_build:
-    if: ${{ github.event_name == 'push' }}
-    name: Build multi-platform DocFX OCI artifact once
-    needs: [release_preflight, publish_nuget]
+    if: >-
+      ${{ !cancelled() && needs.release_preflight.result == 'success' &&
+          ((github.event_name == 'push' && needs.publish_nuget.result == 'success') ||
+           (github.event_name == 'workflow_dispatch' && inputs.recovery == 'complete-docfx' &&
+            needs.draft_github_release.result == 'success' && needs.release_preflight.outputs.complete-build == 'true' &&
+            !needs.release_preflight.outputs.artifact-id)) }}
+    name: ${{ github.event_name == 'push' && 'Build multi-platform DocFX OCI artifact once' || format('Complete DocFX {0} from {1}', inputs.tag, inputs.source-run-id) }}
+    needs: [release_preflight, publish_nuget, draft_github_release]
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Checkout the released SHA
         uses: codebeltnet/git-checkout@v1
         with:
-          ref: ${{ needs.release_preflight.outputs.sha }}
+          ref: ${{ needs.release_preflight.outputs.commit-sha }}
+
+      - name: Select the approved validator outside the released build context
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ needs.release_preflight.outputs.commit-sha }}
+          RELEASE_TAG: ${{ needs.release_preflight.outputs.tag }}
+          VALIDATOR_SHA: ${{ inputs.validator-commit-sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$RELEASE_SHA" ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$VALIDATOR_SHA" == "$GITHUB_SHA" ]]
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" == "$RELEASE_SHA" ]]
+          else
+            VALIDATOR_SHA="$RELEASE_SHA"
+            if [[ "$GITHUB_RUN_ATTEMPT" -gt 1 ]]; then
+              gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" |
+                jq -e 'all(.[].jobs[] | select(.name == "Build multi-platform DocFX OCI artifact once");
+                  .conclusion != "success" and all(.steps[]?;
+                    .conclusion != "success" or (.name != "Build and verify the multi-platform DocFX OCI artifact" and
+                      .name != "Persist OCI image between release jobs")))' >/dev/null ||
+                { echo "::error::Cannot rebuild an accepted DocFX artifact. Use assets for successful jobs or complete-docfx for a failed first-attempt upload."; exit 1; }
+            fi
+          fi
+          git show "$VALIDATOR_SHA:.docfx/TestRunActions.ps1" > "$RUNNER_TEMP/TestRunActions.ps1"
+          echo "Validator $VALIDATOR_SHA, documentation $RELEASE_SHA"
 
       - name: Download strong-name key for DocFX metadata compilation
         uses: codebeltnet/gcp-download-file@v1
@@ -365,23 +440,20 @@ jobs:
         shell: pwsh
         run: |
           & ./.docfx/BuildRunActions.ps1
-          & ./.docfx/TestRunActions.ps1
+          & "$env:RUNNER_TEMP/TestRunActions.ps1" -DocfxRoot "$env:GITHUB_WORKSPACE/.docfx"
 
       - name: Build and verify the multi-platform DocFX OCI artifact
         uses: codebeltnet/docfx-oci-build@v1
         with:
           version: ${{ needs.release_preflight.outputs.version }}
-          revision: ${{ needs.release_preflight.outputs.sha }}
+          revision: ${{ needs.release_preflight.outputs.commit-sha }}
           output-path: ${{ runner.temp }}/cuemon-docfx-${{ needs.release_preflight.outputs.version }}.oci.tar
           framework-views: 'true'
           platforms: linux/amd64,linux/arm64
-
-      - name: Verify multi-TFM framework views and run-action assets in OCI archive
-        shell: pwsh
-        env:
-          OCI_ARCHIVE_PATH: ${{ runner.temp }}/cuemon-docfx-${{ needs.release_preflight.outputs.version }}.oci.tar
-        run: |
-          & ./.docfx/TestRunActions.ps1 -OciArchivePath $env:OCI_ARCHIVE_PATH
+          sign-assembly: 'true'
+          skip-sign-assembly: 'false'
+          signing-key-path: cuemon.snk
+          verify-run-actions: 'true'
 
       - name: Persist OCI image between release jobs
         uses: actions/upload-artifact@v7
@@ -395,7 +467,9 @@ jobs:
           retention-days: 30
 
   upload_docfx_release_asset:
-    if: ${{ !cancelled() && needs.release_preflight.result == 'success' && needs.draft_github_release.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.recovery == 'assets') || (github.event_name == 'push' && needs.docfx_oci_build.result == 'success')) }}
+    if: >-
+      ${{ !cancelled() && needs.release_preflight.result == 'success' && needs.draft_github_release.result == 'success' &&
+          (needs.docfx_oci_build.result == 'success' || needs.release_preflight.outputs.artifact-id != '') }}
     name: Attach the built DocFX OCI artifact to its release
     needs: [release_preflight, draft_github_release, docfx_oci_build]
     runs-on: ubuntu-26.04
@@ -404,18 +478,19 @@ jobs:
       actions: read
     steps:
       - name: Download the already-built OCI artifact
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ needs.docfx_oci_build.result == 'success' }}
         uses: actions/download-artifact@v8
         with:
           name: DocFX-OCI-${{ needs.release_preflight.outputs.version }}
+          digest-mismatch: error
           path: ${{ runner.temp }}/docfx-release-asset
 
-      - name: Recover the exact OCI artifact from the source release run
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+      - name: Recover the exact OCI artifact from its verified producer
+        if: ${{ needs.release_preflight.outputs.artifact-id != '' }}
         uses: actions/download-artifact@v8
         with:
-          artifact-ids: ${{ needs.release_preflight.outputs.artifact_id }}
-          run-id: ${{ needs.release_preflight.outputs.source_run_id }}
+          artifact-ids: ${{ needs.release_preflight.outputs.artifact-id }}
+          run-id: ${{ needs.release_preflight.outputs.artifact-run-id }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
           digest-mismatch: error
@@ -427,7 +502,7 @@ jobs:
           archive-path: ${{ runner.temp }}/docfx-release-asset/cuemon-docfx-${{ needs.release_preflight.outputs.version }}.oci.tar
           checksum-path: ${{ runner.temp }}/docfx-release-asset/cuemon-docfx-${{ needs.release_preflight.outputs.version }}.oci.tar.sha256
           version: ${{ needs.release_preflight.outputs.version }}
-          revision: ${{ needs.release_preflight.outputs.sha }}
+          revision: ${{ needs.release_preflight.outputs.commit-sha }}
 
       - name: Upload immutable image and checksum assets to the draft release
         shell: bash
@@ -435,8 +510,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.release_preflight.outputs.version }}
           RELEASE_TAG: ${{ needs.release_preflight.outputs.tag }}
-          RELEASE_SHA: ${{ needs.release_preflight.outputs.sha }}
-          RELEASE_ID: ${{ needs.draft_github_release.outputs.release_id }}
+          RELEASE_SHA: ${{ needs.release_preflight.outputs.commit-sha }}
+          RELEASE_ID: ${{ needs.draft_github_release.outputs.release-id }}
         run: |
           set -euo pipefail
 
@@ -508,10 +583,10 @@ jobs:
     needs: [release_preflight, publish_nuget]
     uses: ./.github/workflows/verify.yml
     with:
-      ref: ${{ needs.release_preflight.outputs.sha }}
+      ref: ${{ needs.release_preflight.outputs.commit-sha }}
       version: ${{ needs.release_preflight.outputs.version }}
       canonical-main: true
-      run-mac-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.run_mac_tests }}
+      run-mac-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.run-mac-tests }}
     permissions:
       contents: read
       security-events: write
@@ -523,6 +598,20 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  assurance_evidence:
+    name: Assured ${{ needs.release_preflight.outputs.tag }} at ${{ needs.release_preflight.outputs.commit-sha }}
+    needs: [release_preflight, post_release_verification]
+    if: ${{ !cancelled() && needs.release_preflight.result == 'success' && needs.post_release_verification.result == 'success' }}
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+      - name: Record verified release identity
+        env:
+          TAG: ${{ needs.release_preflight.outputs.tag }}
+          SHA: ${{ needs.release_preflight.outputs.commit-sha }}
+          SOURCE: ${{ needs.release_preflight.outputs.source-run-id || github.run_id }}
+        run: echo "Assured $TAG at $SHA from source run $SOURCE" >> "$GITHUB_STEP_SUMMARY"
+
   release_summary:
     if: ${{ always() }}
     name: Release and post-release status
@@ -530,7 +619,6 @@ jobs:
       - release_preflight
       - release_build
       - release_pack
-      - release_packages
       - publish_nuget
       - draft_github_release
       - docfx_oci_build
@@ -545,18 +633,18 @@ jobs:
         env:
           PREFLIGHT_RESULT: ${{ needs.release_preflight.result }}
           RELEASE_VERSION: ${{ needs.release_preflight.outputs.version }}
-          RELEASE_SHA: ${{ needs.release_preflight.outputs.sha }}
+          RELEASE_SHA: ${{ needs.release_preflight.outputs.commit-sha }}
           RELEASE_TAG: ${{ needs.release_preflight.outputs.tag }}
-          RELEASE_ID: ${{ needs.draft_github_release.outputs.release_id }}
-          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          RELEASE_ID: ${{ needs.draft_github_release.outputs.release-id }}
+          SOURCE_RUN_ID: ${{ inputs.source-run-id }}
           REQUESTED_TAG: ${{ inputs.tag }}
           RECOVERY_MODE: ${{ inputs.recovery || 'assets' }}
           PRODUCT_BUILD_RESULT: ${{ needs.release_build.result }}
           PRODUCT_PACK_RESULT: ${{ needs.release_pack.result }}
-          PACKAGE_BUILD_RESULT: ${{ needs.release_packages.result }}
           NUGET_RESULT: ${{ needs.publish_nuget.result }}
           DRAFT_RELEASE_RESULT: ${{ needs.draft_github_release.result }}
           DOCFX_BUILD_RESULT: ${{ needs.docfx_oci_build.result }}
+          ARTIFACT_RUN: ${{ needs.release_preflight.outputs.artifact-run-id || github.run_id }}
           DOCFX_ASSET_RESULT: ${{ needs.upload_docfx_release_asset.result }}
           VERIFICATION_RESULT: ${{ needs.post_release_verification.result }}
         run: |
@@ -599,16 +687,17 @@ jobs:
                 echo "- GitHub draft resolution: \`$DRAFT_RELEASE_RESULT\`"
               fi
               if [[ "$DOCFX_ASSET_RESULT" == "success" ]]; then
-                echo "- DocFX OCI artifact: recovered and verified from run $SOURCE_RUN_ID"
+                echo "- DocFX OCI artifact: verified from run $ARTIFACT_RUN (mode $RECOVERY_MODE)"
                 echo '- OCI assets: attached (exact existing assets accepted)'
                 echo '- Recovery: complete'
               else
                 echo "- OCI recovery/attachment orchestration: \`$DOCFX_ASSET_RESULT\`"
-                echo '- Recovery incomplete; inspect the failed step. No immutable products were rebuilt or republished.'
+                echo "- DocFX build: $DOCFX_BUILD_RESULT. Inspect persistence before retrying. NuGet publication was not invoked."
               fi
               echo '- GitHub Release: manual publication required; recovery never publishes it'
               echo '- Deployment: not started by this workflow'
             } >> "$GITHUB_STEP_SUMMARY"
+            [[ "$PREFLIGHT_RESULT" == success && "$DRAFT_RELEASE_RESULT" == success && "$DOCFX_ASSET_RESULT" == success ]] || exit 1
             exit 0
           fi
 
@@ -619,7 +708,7 @@ jobs:
             echo "- Version: \`${RELEASE_VERSION:-not validated}\`"
             echo "- Released SHA: \`${RELEASE_SHA:-not validated}\`"
             echo '- Repository health identity: SonarCloud/Codecov main; CodeQL refs/heads/main at the released SHA'
-            echo "- Release product build: \`$PRODUCT_BUILD_RESULT\`; pack: \`$PRODUCT_PACK_RESULT\`; package validation: \`$PACKAGE_BUILD_RESULT\`"
+            echo "- Release product build: \`$PRODUCT_BUILD_RESULT\`; pack: \`$PRODUCT_PACK_RESULT\`"
             echo "- NuGet publication: \`$NUGET_RESULT\`"
             echo "- Draft GitHub Release: \`$DRAFT_RELEASE_RESULT\`"
             echo "- DocFX OCI build: \`$DOCFX_BUILD_RESULT\`"
@@ -635,17 +724,17 @@ jobs:
             {
               echo "No release was attempted because the triggering tag, SemVer or main ancestry failed preflight validation."
             } >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "$PACKAGE_BUILD_RESULT" != "success" ]]; then
+          elif [[ "$PRODUCT_BUILD_RESULT" != "success" || "$PRODUCT_PACK_RESULT" != "success" ]]; then
             {
-              echo "NuGet publication did not start because the Release package build or package validation failed."
+              echo "NuGet publication did not start because the Release package build failed."
             } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$NUGET_RESULT" == "skipped" ]]; then
             {
-              echo "NuGet publication did not start. Check the protected Production environment decision or workflow dependency state."
+              echo "NuGet publication did not start. Check the protected nuget-org environment decision or workflow dependency state."
             } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$NUGET_RESULT" != "success" ]]; then
             {
-              echo "NuGet publication did not complete. If the sequential push started, it may already have published some packages. Re-run the failed NuGet publication job on this workflow run to reuse the validated artifact; do not start a fresh run with the same version unless the packages' SHA-512 values match."
+              echo "NuGet validation or publication did not complete. Re-run the failed NuGet publication job on this workflow run to reuse the verified artifact; do not rebuild. Already published versions are skipped, and a symbol package that failed to publish can be pushed manually."
             } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$DRAFT_RELEASE_RESULT" != "success" ]]; then
             {
@@ -653,11 +742,11 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$DOCFX_BUILD_RESULT" != "success" || "$DOCFX_ASSET_RESULT" != "success" ]]; then
             {
-              echo "NuGet packages were published for the existing source tag, but DocFX finalization did not complete. If the DocFX-OCI-$RELEASE_VERSION Actions artifact was persisted, dispatch recovery from main with tag '$RELEASE_TAG' and source_run_id '$GITHUB_RUN_ID' to reuse those exact bytes. Do not replay NuGet publication. The GitHub Release awaits finalization and manual publication."
+              echo "NuGet packages were published for the existing source tag, but DocFX finalization did not complete. If the DocFX-OCI-$RELEASE_VERSION Actions artifact was persisted, dispatch recovery from main with tag '$RELEASE_TAG' and source-run-id '$GITHUB_RUN_ID' to reuse those exact bytes. Do not replay NuGet publication. The GitHub Release awaits finalization and manual publication."
             } >> "$GITHUB_STEP_SUMMARY"
           else
             {
-              echo "NuGet packages are published and the verified OCI assets are attached to draft release ID '$RELEASE_ID'. Review/edit the draft and assurance results, then publish it manually to declare it deployable. Production environment approval remains a separate deployment decision."
+              echo "NuGet packages are published and the verified OCI assets are attached to draft release ID '$RELEASE_ID'. Review/edit the draft and assurance results, then publish it manually to declare it deployable. The codebelt-net environment approval remains a separate deployment decision."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -666,6 +755,13 @@ jobs:
             {
               echo
               echo "**NuGet publication succeeded; post-release verification: \`$VERIFICATION_RESULT\`.**"
-              echo "The package and tag remain released. Resolve findings against the recorded SHA; dispatch assurance replay from main with source_run_id '$GITHUB_RUN_ID' and tag '$RELEASE_TAG'."
+              echo "The package and tag remain released. Resolve findings against the recorded SHA; dispatch assurance replay from main with source-run-id '$GITHUB_RUN_ID' and tag '$RELEASE_TAG'."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+          for result in "$PREFLIGHT_RESULT" "$PRODUCT_BUILD_RESULT" "$PRODUCT_PACK_RESULT" "$NUGET_RESULT" "$DRAFT_RELEASE_RESULT" "$DOCFX_BUILD_RESULT" "$DOCFX_ASSET_RESULT" "$VERIFICATION_RESULT"; do
+            if [[ "$result" != success ]]; then
+              echo "::error::Release or assurance incomplete. Review the publication status before retrying."
+              exit 1
+            fi
+          done

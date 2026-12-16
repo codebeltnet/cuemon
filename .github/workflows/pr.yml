@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      run_mac_tests:
+      run-mac-tests:
         type: boolean
         description: Run the macOS test matrix despite the additional cost and runtime.
         default: false
@@ -21,7 +21,7 @@ jobs:
     name: PR proof
     uses: ./.github/workflows/verify.yml
     with:
-      run-mac-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.run_mac_tests }}
+      run-mac-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.run-mac-tests }}
     permissions:
       contents: read
       security-events: write
@@ -34,18 +34,27 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   docfx_validation:
-    name: DocFX run-actions
+    name: DocFX run-actions and framework views
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: codebeltnet/git-checkout@v1
+        with:
+          ref: ${{ github.sha }}
 
-      - name: Generate, validate, and verify deterministic run-action scripts
+      - name: Test DocFX completion policy offline
+        run: bash .github/scripts/test-docfx-completion.sh
+
+      - name: Install .NET
+        uses: codebeltnet/install-dotnet@v3
+
+      - name: Verify deterministic run-action scripts
         shell: pwsh
         run: |
           & ./.docfx/BuildRunActions.ps1
           & ./.docfx/TestRunActions.ps1 -CheckDeterminism
+          & ./.docfx/TestFrameworkSearch.ps1
 
       - name: Verify Docker build context preserves run-action scripts
         shell: bash
@@ -60,6 +69,16 @@ jobs:
           RUN test ! -e BuildRunActions.ps1 && test ! -e BuildDocfxImage.ps1 && sh ./verify-docfx-site.sh --context .
           EOF
           docker build --no-cache -f "$tmp_dockerfile" .docfx
+
+      - name: Build and verify the multi-platform DocFX OCI artifact
+        uses: codebeltnet/docfx-oci-build@v1
+        with:
+          version: 0.0.0-pr.${{ github.run_id }}
+          revision: ${{ github.sha }}
+          output-path: ${{ runner.temp }}/docfx.oci.tar
+          framework-views: 'true'
+          platforms: linux/amd64,linux/arm64
+          verify-run-actions: 'true'
 
   # Keep the existing aggregate required-check name for branch protection.
   pr_quality_gate:

@@ -464,10 +464,8 @@ jobs:
       ref: ${{ inputs.ref }}
       configuration: Debug # Preserve PR's proven analysis build configuration for both callers.
       coverage-mode: normalized
-      parameters: >-
-        -d:sonar.exclusions='**/obj/**,**/bin/**'
-        ${{ inputs.canonical-main && format('-d:sonar.branch.name=main -d:sonar.scm.revision={0}', inputs.ref) || '' }}
-        ${{ inputs.prerelease && format('-d:sonar.branch.name={0} -d:sonar.scm.revision={1}', inputs.analysis-branch, inputs.ref) || '' }}
+      branch: ${{ inputs.canonical-main && 'main' || (inputs.prerelease && inputs.analysis-branch || '') }}
+      revision: ${{ (inputs.canonical-main || inputs.prerelease) && inputs.ref || '' }}
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 

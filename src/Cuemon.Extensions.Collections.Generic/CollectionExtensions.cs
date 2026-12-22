@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Cuemon.Collections.Generic;
 
@@ -14,6 +15,13 @@ public static class CollectionExtensions
     /// <param name="collection">The <see cref="ICollection{T}"/> to extend.</param>
     /// <param name="partitionSize">The size of the partitions.</param>
     /// <returns>An instance of <see cref="PartitionerCollection{T}"/>.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="collection"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="partitionSize" /> is lower than or equal to 0.
+    /// </exception>
+    /// <remarks>Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first partition only.</remarks>
     public static PartitionerCollection<T> ToPartitioner<T>(this ICollection<T> collection, int partitionSize = 128)
     {
         Validator.ThrowIfNull(collection);

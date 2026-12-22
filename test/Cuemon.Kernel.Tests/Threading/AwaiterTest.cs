@@ -826,6 +826,22 @@ public class AwaiterTest : Test
         Assert.Equal(42, explicitlyTyped.Result);
     }
 
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldPreserveOverload_WhenAsynchronousLambdaExpressionReturnsConditionalValueOfT()
+    {
+        static Task<ConditionalValue<int>> Method() => Task.FromResult<ConditionalValue<int>>(new SuccessfulValue<int>(42));
+
+        Task<ConditionalValue> preserved = Awaiter.RunUntilSuccessfulOrTimeoutAsync(async () => await Method()); // does not compile when bound to the overload with a strongly typed result
+        Task<ConditionalValue<int>> specified = Awaiter.RunUntilSuccessfulOrTimeoutAsync<int>(async () => await Method());
+        Task<ConditionalValue<int>> inferredFromLambdaExpression = Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Method());
+        Task<ConditionalValue<int>> inferredFromMethodGroup = Awaiter.RunUntilSuccessfulOrTimeoutAsync(Method);
+
+        Assert.Equal(42, Assert.IsType<SuccessfulValue<int>>(await preserved).Result);
+        Assert.Equal(42, (await specified).Result);
+        Assert.Equal(42, (await inferredFromLambdaExpression).Result);
+        Assert.Equal(42, (await inferredFromMethodGroup).Result);
+    }
+
     private static Task<ConditionalValue> Run(Func<Task<ConditionalValue>> method, TimeSpan timeout, TimeSpan delay, int maximumAttempts = 0, CancellationToken? cancellationToken = null, Func<CancellationToken> cancellationTokenProvider = null)
     {
         return Awaiter.RunUntilSuccessfulOrTimeoutAsync(method, Configure(timeout, delay, maximumAttempts, cancellationToken, cancellationTokenProvider));

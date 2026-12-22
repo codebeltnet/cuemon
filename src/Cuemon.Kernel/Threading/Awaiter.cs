@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace Cuemon.Threading;
@@ -80,9 +81,10 @@ public static class Awaiter
     /// <remarks>
     /// Apart from providing a strongly typed <see cref="ConditionalValue{TResult}.Result"/>, this overload behaves exactly as <see cref="RunUntilSuccessfulOrTimeoutAsync(Func{Task{ConditionalValue}},Action{AsyncRunOptions})"/>.
     /// <para>
-    /// Specify <typeparamref name="TResult"/> explicitly when <paramref name="method"/> is a lambda expression that returns <see cref="SuccessfulValue{TResult}"/> or <see cref="UnsuccessfulValue{TResult}"/>. The compiler does not infer <typeparamref name="TResult"/> from a derived class, hence it would otherwise choose the overload without a strongly typed result.
+    /// Specify <typeparamref name="TResult"/> explicitly when <paramref name="method"/> is an asynchronous lambda expression, or a lambda expression that returns <see cref="SuccessfulValue{TResult}"/> or <see cref="UnsuccessfulValue{TResult}"/>; the compiler otherwise chooses the overload without a strongly typed result.
     /// </para>
     /// </remarks>
+    [OverloadResolutionPriority(-1)] // an asynchronous lambda expression can satisfy both overloads; source code that predates this overload must remain bound to the other one
     public static Task<ConditionalValue<TResult>> RunUntilSuccessfulOrTimeoutAsync<TResult>(Func<Task<ConditionalValue<TResult>>> method, Action<AsyncRunOptions> setup = null)
     {
         Validator.ThrowIfNull(method);

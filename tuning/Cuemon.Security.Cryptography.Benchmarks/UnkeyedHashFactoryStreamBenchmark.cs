@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -29,7 +30,7 @@ public class UnkeyedHashFactoryStreamBenchmark
         await File.WriteAllBytesAsync(_path, bytes);
 
         var expected = new HashResult(SHA256.HashData(bytes));
-        foreach (var actual in new[] { Stream_Platform(), Stream_Cuemon(), await StreamAsync_Platform(), await StreamAsync_Cuemon(), File_Platform(), File_Cuemon() })
+        foreach (var actual in new[] { Stream_Platform(), Stream_Cuemon(), await StreamAsync_Platform(), await StreamAsync_Cuemon(), File_Platform(), File_PlatformWithSameBlockSize(), File_Cuemon() })
         {
             if (!expected.FixedTimeEquals(new HashResult(actual))) { throw new InvalidOperationException($"Expected {expected}, but got {new HashResult(actual)}."); }
         }
@@ -78,6 +79,23 @@ public class UnkeyedHashFactoryStreamBenchmark
         using (var file = File.OpenRead(_path))
         {
             return SHA256.HashData(file);
+        }
+    }
+
+    [BenchmarkCategory("File")]
+    [Benchmark(Description = "IncrementalHash, same block size - file")]
+    public byte[] File_PlatformWithSameBlockSize() // SHA256.HashData reads 4 KB at a time; this tells the effect of the block size from the one of the implementation
+    {
+        using (var file = File.OpenRead(_path))
+        {
+            using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            {
+                var block = ArrayPool<byte>.Shared.Rent(81920); // the pool provides 128 KB, as it does for UnkeyedHashFactory
+                int bytesRead;
+                while ((bytesRead = file.Read(block, 0, block.Length)) > 0) { hash.AppendData(block, 0, bytesRead); }
+                ArrayPool<byte>.Shared.Return(block, true);
+                return hash.GetHashAndReset();
+            }
         }
     }
 

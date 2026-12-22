@@ -50,7 +50,7 @@ namespace Cuemon.Threading
 <div class="docfx-run-actions" data-example-id="6bb670bc4ca395540305a6b5"><a href="~/run-actions/6bb670bc4ca395540305a6b5/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/6bb670bc4ca395540305a6b5/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->
 
-Use the generic overload when the operation provides a result. The following example polls the status of an order until it is known; the status is available from the `Result` property with its type intact. The type argument must be specified when the delegate is a lambda expression.
+Use the generic overload when the operation provides a result. The following example polls the status of an order until it is known; the status is available from the `Result` property with its type intact. The type argument makes the compiler choose this overload, which is necessary when the delegate is an asynchronous lambda expression.
 
 ```csharp
 // Program.cs

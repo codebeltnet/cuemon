@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Cuemon.Collections.Generic;
 using Cuemon.IO;
@@ -120,7 +122,8 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
             var ha1 = options.UseServerSideHa1Storage ? password : db.ComputeHash1(password);
             var ha2 = db.ComputeHash2(context.Request.Method, Decorator.Enclose(body).ToEncodedString());
             var serverResponse = db.ComputeResponse(ha1, ha2);
-            if (serverResponse != null && serverResponse.Equals(header.Response, StringComparison.OrdinalIgnoreCase))
+            var clientResponse = header.Response?.ToLowerInvariant(); // hexadecimal digits are not case-sensitive, and serverResponse is always in lowercase
+            if (serverResponse != null && clientResponse != null && CryptographicOperations.FixedTimeEquals(MemoryMarshal.AsBytes(serverResponse.AsSpan()), MemoryMarshal.AsBytes(clientResponse.AsSpan())))
             {
                 result = new SuccessfulValue<ClaimsPrincipal>(presult);
                 return true;

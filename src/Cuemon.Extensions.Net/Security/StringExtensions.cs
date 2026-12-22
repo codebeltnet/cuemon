@@ -1,7 +1,9 @@
 using System;
 using System.Globalization;
 using System.Security;
+using System.Text;
 using Cuemon.Net;
+using Cuemon.Security;
 using Cuemon.Security.Cryptography;
 
 namespace Cuemon.Extensions.Net.Security;
@@ -71,7 +73,7 @@ public static class StringExtensions
         qsc.Remove(options.SignatureFieldName);
 
         var computedSignature = KeyedHashFactory.CreateHmacCrypto(secret, options.Algorithm).ComputeHash(options.CanonicalRepresentationBuilder(FormattableString.Invariant($"{signedUriString.SkipQueryString()}{qsc.ToQueryString()}"))).ToUrlEncodedBase64String();
-        if (!signature.Equals(computedSignature, StringComparison.Ordinal)) { throw new SecurityException(message); }
+        if (!new HashResult(Encoding.UTF8.GetBytes(signature)).FixedTimeEquals(new HashResult(Encoding.UTF8.GetBytes(computedSignature)))) { throw new SecurityException(message); } // compares the text, as decoding would accept more than one representation of the same signature
     }
 
     private static QueryStringCollection ToQueryStringCollection(this string uriString)

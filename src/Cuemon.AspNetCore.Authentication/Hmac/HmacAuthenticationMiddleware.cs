@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Cuemon.Collections.Generic;
 using Cuemon.Security.Cryptography;
@@ -92,7 +94,7 @@ public class HmacAuthenticationMiddleware : ConfigurableMiddleware<HmacAuthentic
                 .AddFromRequest(context.Request);
 
             var computedSignature = hb.ComputeSignature();
-            if (computedSignature != null && signature.Equals(computedSignature, StringComparison.Ordinal))
+            if (computedSignature != null && CryptographicOperations.FixedTimeEquals(MemoryMarshal.AsBytes(signature.AsSpan()), MemoryMarshal.AsBytes(computedSignature.AsSpan())))
             {
                 result = new SuccessfulValue<ClaimsPrincipal>(presult);
                 return true;

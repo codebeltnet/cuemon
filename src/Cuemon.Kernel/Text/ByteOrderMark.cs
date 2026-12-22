@@ -9,6 +9,12 @@ namespace Cuemon.Text;
 /// </summary>
 public static class ByteOrderMark
 {
+    private const int Utf8CodePage = 65001;
+    private const int Utf16CodePage = 1200;
+    private const int Utf16BigEndianCodePage = 1201;
+    private const int Utf32CodePage = 12000;
+    private const int Utf32BigEndianCodePage = 12001;
+
     /// <summary>
     /// Decodes the byte order mark (BOM) in the specified byte array to its corresponding <see cref="Encoding"/>.
     /// </summary>
@@ -23,50 +29,55 @@ public static class ByteOrderMark
     public static Encoding Decode(byte[] bytes)
     {
         Validator.ThrowIfNull(bytes);
-        if (BomIsUtf8(bytes)) { return Encoding.GetEncoding("UTF-8"); }
-        if (BomIsUtf32BigEndian(bytes)) { return Encoding.GetEncoding("UTF-32BE"); }
-        if (BomIsUtf32(bytes)) { return Encoding.GetEncoding("UTF-32"); }
-        if (BomIsUtf16BigEndian(bytes)) { return Encoding.GetEncoding("UNICODEFFFE"); }
-        if (BomIsUtf16(bytes)) { return Encoding.GetEncoding("UTF-16"); }
-        throw new ArgumentException("Unable to locate and decode BOM.", nameof(bytes));
+        return DecodeOrDefault(bytes, bytes.Length) ?? throw new ArgumentException("Unable to locate and decode BOM.", nameof(bytes));
     }
 
-    private static bool BomIsUtf8(byte[] bytes)
+    private static Encoding DecodeOrDefault(byte[] bytes, int count)
     {
-        return bytes.Length >= 3 &&
+        if (BomIsUtf8(bytes, count)) { return Encoding.UTF8; }
+        if (BomIsUtf32BigEndian(bytes, count)) { return Encoding.GetEncoding(Utf32BigEndianCodePage); }
+        if (BomIsUtf32(bytes, count)) { return Encoding.UTF32; } // must precede UTF-16, whose BOM is the first half of this one
+        if (BomIsUtf16BigEndian(bytes, count)) { return Encoding.BigEndianUnicode; }
+        if (BomIsUtf16(bytes, count)) { return Encoding.Unicode; }
+        return null;
+    }
+
+    private static bool BomIsUtf8(byte[] bytes, int count)
+    {
+        return count >= 3 &&
                bytes[0] == 0xEF &&
                bytes[1] == 0xBB &&
                bytes[2] == 0xBF;
     }
 
-    private static bool BomIsUtf32BigEndian(byte[] bytes)
+    private static bool BomIsUtf32BigEndian(byte[] bytes, int count)
     {
-        return bytes.Length >= 4 &&
+        return count >= 4 &&
                bytes[0] == 0x00 &&
                bytes[1] == 0x00 &&
                bytes[2] == 0xFE &&
                bytes[3] == 0xFF;
     }
 
-    private static bool BomIsUtf32(byte[] bytes)
+    private static bool BomIsUtf32(byte[] bytes, int count)
     {
-        return bytes.Length >= 4 &&
+        return count >= 4 &&
                bytes[0] == 0xFF &&
                bytes[1] == 0xFE &&
                bytes[2] == 0x00 &&
                bytes[3] == 0x00;
     }
 
-    private static bool BomIsUtf16BigEndian(byte[] bytes)
+    private static bool BomIsUtf16BigEndian(byte[] bytes, int count)
     {
-        return bytes.Length >= 2 &&
+        return count >= 2 &&
                bytes[0] == 0xFE &&
                bytes[1] == 0xFF;
     }
 
-    private static bool BomIsUtf16(byte[] bytes)
+    private static bool BomIsUtf16(byte[] bytes, int count)
     {
-        return bytes.Length >= 2 &&
+        return count >= 2 &&
                bytes[0] == 0xFF &&
                bytes[1] == 0xFE;
     }
@@ -117,7 +128,8 @@ public static class ByteOrderMark
     /// <returns><see langword="true"/> if an encoding was detected; otherwise, <see langword="false"/>.</returns>
     public static bool TryDetectEncoding(byte[] input, out Encoding result)
     {
-        return Patterns.TryInvoke(() => Decode(input), out result);
+        result = input == null ? null : DecodeOrDefault(input, input.Length);
+        return result != null;
     }
 
     /// <summary>
@@ -141,20 +153,16 @@ public static class ByteOrderMark
             return false;
         }
 
-        byte[] byteOrderMarks = { 0, 0, 0, 0 };
+        var bytes = new byte[4];
+        var bytesRead = 0;
         var startingPosition = value.Position;
         value.Position = 0;
-        var bytesRead = value.Read(byteOrderMarks, 0, 4); // only read the first 4 bytes
+        int read;
+        while (bytesRead < bytes.Length && (read = value.Read(bytes, bytesRead, bytes.Length - bytesRead)) > 0) { bytesRead += read; } // a stream may return less than requested
         value.Seek(startingPosition, SeekOrigin.Begin); // reset to original position
 
-        if (bytesRead < byteOrderMarks.Length)
-        {
-            var resizedByteOrderMarks = new byte[bytesRead];
-            Array.Copy(byteOrderMarks, resizedByteOrderMarks, bytesRead);
-            byteOrderMarks = resizedByteOrderMarks;
-        }
-
-        return TryDetectEncoding(byteOrderMarks, out result);
+        result = DecodeOrDefault(bytes, bytesRead);
+        return result != null;
     }
 
     /// <summary>
@@ -167,6 +175,10 @@ public static class ByteOrderMark
     /// <exception cref="ArgumentNullException">
     /// <paramref name="value"/> or <paramref name="encoding"/> is <see langword="null"/>.
     /// </exception>
+    /// <remarks>
+    /// The preamble is removed regardless of whether <paramref name="encoding"/> is configured to emit one, e.g., <c>new UTF8Encoding(false, true)</c>.
+    /// Only the preamble of <paramref name="encoding"/> is removed; a byte order mark that belongs to another encoding is preserved.
+    /// </remarks>
     public static Stream Remove(Stream value, Encoding encoding, Action<DisposableOptions> setup = null)
     {
         Validator.ThrowIfNull(value);
@@ -174,10 +186,10 @@ public static class ByteOrderMark
 
         var option = Patterns.Configure(setup);
         var bytes = Decorator.Enclose(value).InvokeToByteArray(leaveOpen: option.LeaveOpen);
-        bytes = Remove(bytes, encoding);
-        return Patterns.SafeInvoke(() => new MemoryStream(bytes.Length), ms =>
+        var preambleLength = GetPreambleLength(bytes, encoding);
+        return Patterns.SafeInvoke(() => new MemoryStream(bytes.Length - preambleLength), ms =>
         {
-            ms.Write(bytes, 0, bytes.Length);
+            ms.Write(bytes, preambleLength, bytes.Length - preambleLength);
             ms.Position = 0;
             return ms;
         });
@@ -192,20 +204,50 @@ public static class ByteOrderMark
     /// <exception cref="ArgumentNullException">
     /// <paramref name="bytes"/> or <paramref name="encoding"/> is <see langword="null"/>.
     /// </exception>
+    /// <remarks>
+    /// The preamble is removed regardless of whether <paramref name="encoding"/> is configured to emit one, e.g., <c>new UTF8Encoding(false, true)</c>.
+    /// Only the preamble of <paramref name="encoding"/> is removed; a byte order mark that belongs to another encoding is preserved.
+    /// </remarks>
     public static byte[] Remove(byte[] bytes, Encoding encoding)
     {
         Validator.ThrowIfNull(bytes);
         Validator.ThrowIfNull(encoding);
-        if (bytes.Length <= 1) { return bytes; }
+        var preambleLength = GetPreambleLength(bytes, encoding);
+        if (preambleLength == 0) { return bytes; }
+        var bytesWithNoPreamble = new byte[bytes.Length - preambleLength];
+        Array.Copy(bytes, preambleLength, bytesWithNoPreamble, 0, bytesWithNoPreamble.Length);
+        return bytesWithNoPreamble;
+    }
+
+    private static int GetPreambleLength(byte[] bytes, Encoding encoding)
+    {
+        if (bytes.Length <= 1) { return 0; }
         var preamble = encoding.GetPreamble();
-        if (preamble.Length == 0 || bytes.Length < preamble.Length) { return bytes; }
+        if (preamble.Length > 0) { return StartsWith(bytes, preamble) ? preamble.Length : 0; }
+        switch (encoding.CodePage) // the encoding is configured to not emit a preamble; that does not tell whether the bytes have one
+        {
+            case Utf8CodePage:
+                return BomIsUtf8(bytes, bytes.Length) ? 3 : 0;
+            case Utf16CodePage:
+                return BomIsUtf16(bytes, bytes.Length) ? 2 : 0;
+            case Utf16BigEndianCodePage:
+                return BomIsUtf16BigEndian(bytes, bytes.Length) ? 2 : 0;
+            case Utf32CodePage:
+                return BomIsUtf32(bytes, bytes.Length) ? 4 : 0;
+            case Utf32BigEndianCodePage:
+                return BomIsUtf32BigEndian(bytes, bytes.Length) ? 4 : 0;
+            default:
+                return 0;
+        }
+    }
+
+    private static bool StartsWith(byte[] bytes, byte[] preamble)
+    {
+        if (bytes.Length < preamble.Length) { return false; }
         for (var i = 0; i < preamble.Length; i++)
         {
-            if (preamble[i] != bytes[i]) { return bytes; }
+            if (preamble[i] != bytes[i]) { return false; }
         }
-        var bytesToRead = bytes.Length - preamble.Length;
-        var bytesWithNoPreamble = new byte[bytesToRead];
-        Array.Copy(bytes, preamble.Length, bytesWithNoPreamble, 0, bytesToRead);
-        return bytesWithNoPreamble;
+        return true;
     }
 }

@@ -67,8 +67,8 @@ public static class StreamExtensions
     {
         Validator.ThrowIfNull(input);
         var options = Patterns.Configure(setup);
-        if (options.Encoding.Equals(EncodingOptions.DefaultEncoding)) { options.Encoding = ByteOrderMark.DetectEncodingOrDefault(input, options.Encoding); }
         var valueInBytes = Decorator.Enclose(input).ToByteArray();
+        if (options.Encoding.Equals(EncodingOptions.DefaultEncoding)) { options.Encoding = ByteOrderMark.DetectEncodingOrDefault(valueInBytes, options.Encoding); }
         switch (options.Preamble)
         {
             case PreambleSequence.Keep:

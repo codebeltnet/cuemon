@@ -92,20 +92,15 @@ public static class StreamDecoratorExtensions
                 return s.ToArray();
             }
 
-            using (var memoryStream = new MemoryStream(new byte[decorator.Inner.Length]))
+            var source = decorator.Inner;
+            var canSeek = source.CanSeek;
+            var length = canSeek ? source.Length : 0;
+            using (var memoryStream = new MemoryStream(length <= int.MaxValue ? (int)length : 0))
             {
-                var oldPosition = decorator.Inner.Position;
-                if (decorator.Inner.CanSeek)
-                {
-                    decorator.Inner.Position = 0;
-                }
-
-                await decorator.Inner.CopyToAsync(memoryStream, options.BufferSize, options.CancellationToken).ConfigureAwait(false);
-                if (decorator.Inner.CanSeek)
-                {
-                    decorator.Inner.Position = oldPosition;
-                }
-
+                var oldPosition = canSeek ? source.Position : 0;
+                if (canSeek) { source.Position = 0; }
+                await source.CopyToAsync(memoryStream, options.BufferSize, options.CancellationToken).ConfigureAwait(false);
+                if (canSeek) { source.Position = oldPosition; }
                 return memoryStream.ToArray();
             }
         }
@@ -139,11 +134,6 @@ public static class StreamDecoratorExtensions
     {
         Validator.ThrowIfNull(decorator);
         var options = Patterns.Configure(setup);
-        if (options.Encoding.Equals(EncodingOptions.DefaultEncoding))
-        {
-            options.Encoding = ByteOrderMark.DetectEncodingOrDefault(decorator.Inner, options.Encoding);
-        }
-
         if (options.Preamble < PreambleSequence.Keep || options.Preamble > PreambleSequence.Remove)
         {
             throw new InvalidEnumArgumentException(nameof(setup), (int)options.Preamble, typeof(PreambleSequence));
@@ -178,11 +168,6 @@ public static class StreamDecoratorExtensions
     {
         Validator.ThrowIfNull(decorator);
         var options = Patterns.Configure(setup);
-        if (options.Encoding.Equals(EncodingOptions.DefaultEncoding))
-        {
-            options.Encoding = ByteOrderMark.DetectEncodingOrDefault(decorator.Inner, options.Encoding);
-        }
-
         if (options.Preamble < PreambleSequence.Keep || options.Preamble > PreambleSequence.Remove)
         {
             throw new InvalidEnumArgumentException(nameof(setup), (int)options.Preamble, typeof(PreambleSequence));

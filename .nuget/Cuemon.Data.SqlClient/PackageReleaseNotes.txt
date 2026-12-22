@@ -1,3 +1,9 @@
+Version: 11.1.0
+Availability: .NET 11, .NET 10 and .NET Standard 2.0
+
+# ALM
+- CHANGED Microsoft.Bcl.Cryptography dependency pinned to 10.0.16 for .NET 10 and .NET Standard 2.0 and to 11.0.1 for .NET 11, as the version that Microsoft.Data.SqlClient depends on is affected by a known vulnerability (CVE-2026-128145)
+
 Version: 11.0.1
 Availability: .NET 11, .NET 10 and .NET Standard 2.0
 

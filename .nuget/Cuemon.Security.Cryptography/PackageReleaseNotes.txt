@@ -1,3 +1,17 @@
+Version: 11.1.0
+Availability: .NET 11, .NET 10 and .NET Standard 2.0
+
+# ALM
+- CHANGED Dependencies have been upgraded to the latest compatible versions for all supported target frameworks (TFMs)
+
+# New Features
+- ADDED ComputeHashAsync method to the UnkeyedCryptoHash{TAlgorithm} class in the Cuemon.Security.Cryptography namespace that computes the hash value of a Stream asynchronously, one buffer at a time
+
+# Improvements
+- OPTIMIZED UnkeyedCryptoHash{TAlgorithm} and KeyedCryptoHash{TAlgorithm} classes in the Cuemon.Security.Cryptography namespace to read a Stream one buffer at a time; memory consumption no longer depends on the length of the Stream
+- OPTIMIZED UnkeyedCryptoHash{TAlgorithm} and KeyedCryptoHash{TAlgorithm} classes in the Cuemon.Security.Cryptography namespace to use the one-shot implementations of the platform on .NET 10 and later
+- OPTIMIZED KeyedCryptoHash{TAlgorithm} class in the Cuemon.Security.Cryptography namespace so that the provided algorithms no longer rely on reflection
+
 Version: 11.0.1
 Availability: .NET 11, .NET 10 and .NET Standard 2.0
 

@@ -1,3 +1,12 @@
+Version: 11.1.0
+Availability: .NET 11 and .NET 10
+
+# ALM
+- CHANGED Dependencies have been upgraded to the latest compatible versions for all supported target frameworks (TFMs)
+
+# Bug Fixes
+- FIXED ApiKeySentinelOptions class in the Cuemon.AspNetCore.Http.Headers namespace so that an API key is compared with every allowed key in fixed time; the time spent could disclose how much of a key is correct
+
 Version: 11.0.1
 Availability: .NET 11 and .NET 10
 

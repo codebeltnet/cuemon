@@ -152,10 +152,11 @@ public class ApiKeySentinelOptions : IValidatableParameterObject
     private bool IsAllowed(string apiKey)
     {
         var allowed = false;
-        var candidate = MemoryMarshal.AsBytes(apiKey.ToUpperInvariant().AsSpan()); // equivalent of StringComparison.OrdinalIgnoreCase
+        var candidate = MemoryMarshal.AsBytes(apiKey.ToUpperInvariant().AsSpan());
         foreach (var allowedKey in AllowedKeys) // compares every key, so that the time spent does not disclose which one is a match
         {
-            allowed |= CryptographicOperations.FixedTimeEquals(candidate, MemoryMarshal.AsBytes((allowedKey?.ToUpperInvariant()).AsSpan()));
+            allowed |= CryptographicOperations.FixedTimeEquals(candidate, MemoryMarshal.AsBytes((allowedKey?.ToUpperInvariant()).AsSpan()))
+                       && apiKey.Equals(allowedKey, StringComparison.OrdinalIgnoreCase); // only evaluated for a match; rejects letters that merely have the same uppercase letter, e.g., U+017F
         }
         return allowed;
     }

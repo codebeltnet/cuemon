@@ -129,6 +129,7 @@ public class ApiKeySentinelOptionsTest : Test
     [InlineData("c0b5bbe2-4a7f-4a5c-9b5e-8f0f1f0e7d1", false)]
     [InlineData("c0b5bbe2-4a7f-4a5c-9b5e-8f0f1f0e7d110", false)]
     [InlineData("second-\u212Aey", false)] // the Kelvin sign is not the letter K
+    [InlineData("\u017Fecond-key", false)] // the long s is not the letter S
     [InlineData("second", false)]
     [InlineData("ar\u00F8", false)]
     public void ResponseHandler_ShouldOnlyAcceptAllowedKeys(string apiKey, bool expected)

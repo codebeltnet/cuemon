@@ -11,6 +11,10 @@ namespace Cuemon.Security.Cryptography;
 /// <seealso cref="Hash{TOptions}"/>
 public abstract class KeyedCryptoHash<TAlgorithm> : UnkeyedCryptoHash<TAlgorithm> where TAlgorithm : KeyedHashAlgorithm
 {
+#if NET10_0_OR_GREATER
+    private readonly byte[] _secret;
+#endif
+
     /// <summary>
     /// Initializes a new instance of the <see cref="KeyedCryptoHash{TAlgorithm}"/> class.
     /// </summary>
@@ -20,15 +24,17 @@ public abstract class KeyedCryptoHash<TAlgorithm> : UnkeyedCryptoHash<TAlgorithm
     {
     }
 
-    /// <summary>
-    /// Computes the hash value for the specified <see cref="byte"/> array.
-    /// </summary>
-    /// <param name="input">The <see cref="byte"/> array to compute the hash code for.</param>
-    /// <returns>A <see cref="HashResult" /> containing the computed hash code of the specified <paramref name="input" />.</returns>
-    public override HashResult ComputeHash(byte[] input)
+    private protected KeyedCryptoHash(HashAlgorithmName algorithmName, byte[] secret, Func<byte[], TAlgorithm> initializer, Action<ConvertibleOptions> setup) : base(algorithmName, () => initializer(secret), setup)
     {
-        Validator.ThrowIfNull(input);
-        using var h = Initializer();
-        return new HashResult(h.ComputeHash(input));
+#if NET10_0_OR_GREATER
+        _secret = secret;
+#endif
     }
+
+#if NET10_0_OR_GREATER
+    private protected override byte[] ComputeHashCore(HashAlgorithmName algorithmName, ReadOnlySpan<byte> input)
+    {
+        return CryptographicOperations.HmacData(algorithmName, _secret, input);
+    }
+#endif
 }

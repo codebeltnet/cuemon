@@ -1,3 +1,5 @@
+using System.Threading;
+
 namespace Cuemon;
 /// <summary>
 /// Configuration options for <see cref="Convertible"/>.
@@ -5,6 +7,8 @@ namespace Cuemon;
 /// <seealso cref="EndianOptions"/>
 public class ConvertibleOptions : EndianOptions
 {
+    private ConvertibleConverterDictionary _converters;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ConvertibleOptions"/> class.
     /// </summary>
@@ -23,12 +27,20 @@ public class ConvertibleOptions : EndianOptions
     /// </remarks>
     public ConvertibleOptions()
     {
-        Converters = new ConvertibleConverterDictionary();
     }
 
     /// <summary>
     /// Gets the converters associated with this instance.
     /// </summary>
     /// <value>The converters associated with this instance.</value>
-    public ConvertibleConverterDictionary Converters { get; }
+    public ConvertibleConverterDictionary Converters
+    {
+        get
+        {
+            if (_converters == null) { Interlocked.CompareExchange(ref _converters, new ConvertibleConverterDictionary(), null); } // created on demand as custom converters are rarely configured
+            return _converters;
+        }
+    }
+
+    internal bool HasConverters => _converters != null && _converters.Count > 0;
 }

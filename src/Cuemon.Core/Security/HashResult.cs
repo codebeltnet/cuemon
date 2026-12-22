@@ -1,4 +1,9 @@
 using System;
+#if NET10_0_OR_GREATER
+using System.Security.Cryptography;
+#else
+using System.Runtime.CompilerServices;
+#endif
 
 namespace Cuemon.Security;
 /// <summary>
@@ -42,6 +47,32 @@ public class HashResult : IEquatable<HashResult>
     public virtual string ToHexadecimalString()
     {
         return StringFactory.CreateHexadecimal(_input);
+    }
+
+    /// <summary>
+    /// Converts the underlying value of this instance to its equivalent hexadecimal representation using the specified <paramref name="casing"/>.
+    /// </summary>
+    /// <param name="casing">The casing of the hexadecimal digits; <see cref="CasingMethod.Default"/> is equivalent to <see cref="CasingMethod.LowerCase"/>.</param>
+    /// <returns>A <see cref="string"/> representation, in hexadecimal, of the contents of the underlying value of this instance.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="casing"/> is neither <see cref="CasingMethod.Default"/>, <see cref="CasingMethod.LowerCase"/> nor <see cref="CasingMethod.UpperCase"/>.
+    /// </exception>
+    public virtual string ToHexadecimalString(CasingMethod casing)
+    {
+        switch (casing)
+        {
+            case CasingMethod.Default:
+            case CasingMethod.LowerCase:
+                return ToHexadecimalString();
+            case CasingMethod.UpperCase:
+#if NET10_0_OR_GREATER
+                return Convert.ToHexString(_input);
+#else
+                return BitConverter.ToString(_input).Replace("-", "");
+#endif
+            default:
+                throw new ArgumentOutOfRangeException(nameof(casing), casing, "Hexadecimal digits are either lowercase or uppercase.");
+        }
     }
 
     /// <summary>
@@ -96,11 +127,44 @@ public class HashResult : IEquatable<HashResult>
     /// </summary>
     /// <param name="other">An object to compare with this object.</param>
     /// <returns><c>true</c> if the current object is equal to the other parameter; otherwise, <c>false</c>. </returns>
+    /// <remarks>
+    /// The comparison relies on the identity of the underlying arrays and does not consider their content, hence it is not suitable for comparing checksums that are computed independently of each other.<br/>
+    /// Use <see cref="FixedTimeEquals(HashResult)"/> to determine whether the content is identical.
+    /// </remarks>
     public virtual bool Equals(HashResult other)
     {
         if (other == null) { return false; }
         return GetHashCode() == other.GetHashCode();
     }
+
+    /// <summary>
+    /// Determines whether the underlying value of this instance and the underlying value of the specified <paramref name="other"/> are identical, in an amount of time that depends on the length of the values, but not on their content.
+    /// </summary>
+    /// <param name="other">The <see cref="HashResult"/> to compare with this instance.</param>
+    /// <returns><c>true</c> if both underlying values have the same length and the same content; otherwise, <c>false</c>.</returns>
+    /// <remarks>
+    /// Suitable for any comparison of checksums. As the time spent does not disclose where two values differ, it is the preferred choice when verifying a value that is received from an untrusted party, e.g., a message authentication code.
+    /// </remarks>
+    public bool FixedTimeEquals(HashResult other)
+    {
+        if (other == null) { return false; }
+#if NET10_0_OR_GREATER
+        return CryptographicOperations.FixedTimeEquals(_input, other._input);
+#else
+        return FixedTimeEquals(_input, other._input);
+#endif
+    }
+
+#if !NET10_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)] // equivalent of CryptographicOperations.FixedTimeEquals; neither inlining nor optimization may introduce an early exit
+    private static bool FixedTimeEquals(byte[] left, byte[] right)
+    {
+        if (left.Length != right.Length) { return false; }
+        var difference = 0;
+        for (var i = 0; i < left.Length; i++) { difference |= left[i] ^ right[i]; }
+        return difference == 0;
+    }
+#endif
 
     /// <summary>
     /// Returns a <see cref="string" /> that represents this instance.

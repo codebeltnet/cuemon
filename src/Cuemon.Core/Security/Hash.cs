@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using Cuemon.Collections.Generic;
 using Cuemon.Configuration;
 using Cuemon.IO;
 using Cuemon.Text;
+using Cuemon.Threading;
 
 namespace Cuemon.Security;
 /// <summary>
@@ -258,13 +261,64 @@ public abstract class Hash : IHash
     /// </summary>
     /// <param name="input">The <see cref="Stream"/> to compute the hash code for.</param>
     /// <returns>A <see cref="HashResult"/> containing the computed hash code of the specified <paramref name="input"/>.</returns>
+    /// <remarks>
+    /// When <paramref name="input"/> supports seeking, the hash code covers the entire stream regardless of its position, which is restored afterwards; otherwise the hash code covers what remains to be read. The <paramref name="input"/> is left open.<br/>
+    /// Unless overridden by a derived class, the content of <paramref name="input"/> is loaded into memory and passed to <see cref="ComputeHash(byte[])"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="input"/> cannot be null.
+    /// </exception>
     public virtual HashResult ComputeHash(Stream input)
     {
-        return ComputeHash(Patterns.SafeInvoke(() => new MemoryStream(), destination =>
+        Validator.ThrowIfNull(input);
+        using (var destination = CreateDestination(input))
         {
             Decorator.Enclose(input).CopyStream(destination);
-            return destination;
-        }).ToArray());
+            return ComputeHash(ToByteArray(destination));
+        }
+    }
+
+    /// <summary>
+    /// Asynchronously computes the hash value for the specified <see cref="Stream"/>.
+    /// </summary>
+    /// <param name="input">The <see cref="Stream"/> to compute the hash code for.</param>
+    /// <param name="setup">The <see cref="AsyncOptions"/> which may be configured.</param>
+    /// <returns>A task that represents the asynchronous operation. The task result contains a <see cref="HashResult"/> with the computed hash code of the specified <paramref name="input"/>.</returns>
+    /// <remarks>
+    /// When <paramref name="input"/> supports seeking, the hash code covers the entire stream regardless of its position, which is restored afterwards; otherwise the hash code covers what remains to be read. The <paramref name="input"/> is left open.<br/>
+    /// Unless overridden by a derived class, the content of <paramref name="input"/> is loaded into memory and passed to <see cref="ComputeHash(byte[])"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="input"/> cannot be null.
+    /// </exception>
+    public virtual Task<HashResult> ComputeHashAsync(Stream input, Action<AsyncOptions> setup = null)
+    {
+        Validator.ThrowIfNull(input);
+        return ComputeHashAsyncCore(input, Patterns.Configure(setup).CancellationToken);
+    }
+
+    private async Task<HashResult> ComputeHashAsyncCore(Stream input, CancellationToken cancellationToken)
+    {
+        using (var destination = CreateDestination(input))
+        {
+            var canSeek = input.CanSeek;
+            var position = canSeek ? input.Position : 0;
+            if (canSeek) { input.Position = 0; }
+            await input.CopyToAsync(destination, 81920, cancellationToken).ConfigureAwait(false);
+            if (canSeek) { input.Position = position; }
+            return ComputeHash(ToByteArray(destination));
+        }
+    }
+
+    private static MemoryStream CreateDestination(Stream input)
+    {
+        var length = input.CanSeek ? input.Length : 0;
+        return new MemoryStream(length <= int.MaxValue ? (int)length : 0);
+    }
+
+    private static byte[] ToByteArray(MemoryStream source)
+    {
+        return source.Length == source.Capacity ? source.GetBuffer() : source.ToArray(); // a buffer that is filled to the last byte needs no copy
     }
 
     /// <summary>

@@ -19,7 +19,7 @@ public sealed class SecureHashAlgorithm512 : UnkeyedCryptoHash<SHA512>
     /// Initializes a new instance of the <see cref="SecureHashAlgorithm512"/> class.
     /// </summary>
     /// <param name="setup">The <see cref="ConvertibleOptions" /> which may be configured.</param>
-    public SecureHashAlgorithm512(Action<ConvertibleOptions> setup = null) : base(SHA512.Create, setup)
+    public SecureHashAlgorithm512(Action<ConvertibleOptions> setup = null) : base(HashAlgorithmName.SHA512, SHA512.Create, setup)
     {
     }
 }

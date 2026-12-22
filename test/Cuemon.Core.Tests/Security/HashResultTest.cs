@@ -141,4 +141,68 @@ public class HashResultTest : Test
 
         Assert.Equal(convertedViaMethod, convertedViaTo);
     }
+
+    [Theory]
+    [InlineData(CasingMethod.Default, "0fa001ff")]
+    [InlineData(CasingMethod.LowerCase, "0fa001ff")]
+    [InlineData(CasingMethod.UpperCase, "0FA001FF")]
+    public void ToHexadecimalString_ShouldUseSpecifiedCasing(CasingMethod casing, string expected)
+    {
+        Assert.Equal(expected, new HashResult(new byte[] { 0x0F, 0xA0, 0x01, 0xFF }).ToHexadecimalString(casing));
+        Assert.Equal("", new HashResult(null).ToHexadecimalString(casing));
+    }
+
+    [Theory]
+    [InlineData(CasingMethod.TitleCase)]
+    [InlineData((CasingMethod)42)]
+    public void ToHexadecimalString_ShouldThrowArgumentOutOfRangeException_WhenCasingDoesNotApply(CasingMethod casing)
+    {
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => new HashResult(new byte[] { 0x0F }).ToHexadecimalString(casing));
+
+        Assert.Equal("casing", ex.ParamName);
+    }
+
+    [Fact]
+    public void ToHexadecimalString_ShouldRepresentEveryByteValue()
+    {
+        var bytes = new byte[256];
+        var expected = "";
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            bytes[i] = (byte)i;
+            expected += i.ToString("x2");
+        }
+        var sut = new HashResult(bytes);
+
+        Assert.Equal(expected, sut.ToHexadecimalString());
+        Assert.Equal(expected.ToUpperInvariant(), sut.ToHexadecimalString(CasingMethod.UpperCase));
+    }
+
+    [Fact]
+    public void FixedTimeEquals_ShouldCompareContent()
+    {
+        var sut = new HashResult(new byte[] { 1, 2, 3, 4 });
+
+        Assert.True(sut.FixedTimeEquals(sut));
+        Assert.True(sut.FixedTimeEquals(new HashResult(new byte[] { 1, 2, 3, 4 })));
+        Assert.True(new HashResult(null).FixedTimeEquals(new HashResult(Array.Empty<byte>())));
+        Assert.False(sut.FixedTimeEquals(null));
+        Assert.False(sut.FixedTimeEquals(new HashResult(null)));
+        Assert.False(sut.FixedTimeEquals(new HashResult(new byte[] { 0, 2, 3, 4 })));
+        Assert.False(sut.FixedTimeEquals(new HashResult(new byte[] { 1, 2, 3, 0 })));
+        Assert.False(sut.FixedTimeEquals(new HashResult(new byte[] { 1, 2, 3 })));
+        Assert.False(sut.FixedTimeEquals(new HashResult(new byte[] { 1, 2, 3, 4, 0 })));
+    }
+
+    [Fact]
+    public void FixedTimeEquals_ShouldDetectDifferenceInEveryBit()
+    {
+        var sut = new HashResult(new byte[32]);
+        for (var bit = 0; bit < 256; bit++)
+        {
+            var bytes = new byte[32];
+            bytes[bit / 8] = (byte)(1 << (bit % 8));
+            Assert.False(sut.FixedTimeEquals(new HashResult(bytes)));
+        }
+    }
 }

@@ -24,7 +24,7 @@ public static class StringFactory
     {
         Validator.ThrowIfNull(value);
 #if NET10_0_OR_GREATER
-        return Convert.ToHexString(value).Replace("-", "").ToLowerInvariant();
+        return Convert.ToHexStringLower(value);
 #else
         return BitConverter.ToString(value).Replace("-", "").ToLowerInvariant();
 #endif

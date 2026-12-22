@@ -90,14 +90,16 @@ public class MailDistributor
 
     private static List<MutableTuple<Func<SmtpClient>, List<MailMessage>>> PrepareShipment(MailDistributor distributor, IEnumerable<MailMessage> mails, Func<MailMessage, bool> filter)
     {
-        var partitionedMails = new PartitionerEnumerable<MailMessage>(mails, distributor.DeliverySize);
         var carriers = new List<MutableTuple<Func<SmtpClient>, List<MailMessage>>>();
-        while (partitionedMails.HasPartitions)
+        using (var partitionedMails = new PartitionerEnumerable<MailMessage>(mails, distributor.DeliverySize))
         {
-            carriers.Add(new MutableTuple<Func<SmtpClient>, List<MailMessage>>(distributor.Carrier, new List<MailMessage>(filter == null
-                ? partitionedMails
-                : partitionedMails.Where(filter)
-            )));
+            while (partitionedMails.HasPartitions)
+            {
+                carriers.Add(new MutableTuple<Func<SmtpClient>, List<MailMessage>>(distributor.Carrier, new List<MailMessage>(filter == null
+                    ? partitionedMails
+                    : partitionedMails.Where(filter)
+                )));
+            }
         }
         return carriers;
     }

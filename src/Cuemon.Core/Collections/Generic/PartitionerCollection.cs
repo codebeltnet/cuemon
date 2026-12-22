@@ -18,10 +18,13 @@ public class PartitionerCollection<T> : PartitionerEnumerable<T>, IReadOnlyColle
     /// </summary>
     /// <param name="source">The sequence to iterate in partitions.</param>
     /// <param name="partitionSize">The size of the partitions.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="partitionSize" /> is lower than or equal to 0.
+    /// </exception>
     public PartitionerCollection(ICollection<T> source, int partitionSize = 128) : base(source, partitionSize)
     {
         Count = source.Count;
-        PartitionsCount = Decorator.Enclose<object>(Math.Ceiling(Count / Decorator.Enclose<object>(PartitionSize).ChangeTypeOrDefault<double>(PartitionSize))).ChangeTypeOrDefault<int>();
+        PartitionsCount = Count / PartitionSize + (Count % PartitionSize == 0 ? 0 : 1);
     }
 
     /// <summary>

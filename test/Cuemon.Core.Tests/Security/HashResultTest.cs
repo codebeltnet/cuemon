@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Codebelt.Extensions.Xunit;
 using Xunit;
 
@@ -125,9 +127,81 @@ public class HashResultTest : Test
     {
         var a = new HashResult(new byte[] { 2, 3, 4 });
         var b = new HashResult(new byte[] { 2, 3, 4 }); // different instance
-        // HashResult.Equals compares GetHashCode which is reference-based on the array,
+        // HashResult.Equals compares the reference of the array,
         // so different array instances with equal content will not be considered equal.
         Assert.False(a.Equals(b));
+        Assert.False(a.Equals((object)b));
+        Assert.True(a.FixedTimeEquals(b));
+    }
+
+    [Fact]
+    public void Equals_ShouldReturnFalse_WhenDifferentArraysHaveTheSameHashCode()
+    {
+        // the hash code of an array has 26 bits, hence a collision is inevitable; it is expected after roughly 10,000 arrays
+        var previous = new Dictionary<int, HashResult>();
+        HashResult first = null;
+        HashResult second = null;
+        for (var i = 0; i < 1000000 && second == null; i++)
+        {
+            var current = new HashResult(BitConverter.GetBytes(i));
+            if (previous.TryGetValue(current.GetHashCode(), out first)) { second = current; }
+            else { previous.Add(current.GetHashCode(), current); }
+        }
+
+        Assert.NotNull(second);
+        TestOutput.WriteLine($"{first} and {second} share hash code {first.GetHashCode()}.");
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+        Assert.NotEqual(first.GetBytes(), second.GetBytes());
+        Assert.False(first.Equals(second));
+        Assert.False(second.Equals(first));
+        Assert.False(first.Equals((object)second));
+        Assert.Equal(2, new HashSet<HashResult> { first, second }.Count);
+    }
+
+    [Fact]
+    public void Equals_ShouldNotDependOnHashCode_WhenOverriddenByDerivedType()
+    {
+        var bytes = new byte[] { 1, 2, 3 };
+        var sut = new ConstantHashCodeResult(bytes);
+
+        Assert.False(sut.Equals(new ConstantHashCodeResult(new byte[] { 4, 5, 6 })));
+        Assert.True(sut.Equals(new ConstantHashCodeResult(bytes)));
+        Assert.True(sut.Equals(new HashResult(bytes)));
+        Assert.True(new HashResult(bytes).Equals(sut));
+    }
+
+    [Fact]
+    public void Equals_ShouldReturnFalse_WhenComparedToNull()
+    {
+        var sut = new HashResult(null);
+
+        Assert.False(sut.Equals((HashResult)null));
+        Assert.False(sut.Equals((object)null));
+    }
+
+    [Fact]
+    public void Equals_ShouldReturnTrue_WhenBothInstancesAreWithoutValue()
+    {
+        var sut1 = new HashResult(null);
+        var sut2 = new HashResult(null);
+
+        Assert.True(sut1.Equals(sut2));
+        Assert.Equal(sut1.GetHashCode(), sut2.GetHashCode());
+    }
+
+    [Fact]
+    public void Equals_ShouldKeepEveryDistinctArray_WhenUsedByCollections()
+    {
+        var shared = new byte[] { 1, 2, 3 };
+        var sut = Enumerable.Range(0, 100).Select(i => (HashResult)new ConstantHashCodeResult(BitConverter.GetBytes(i))).ToList();
+        sut.Add(new ConstantHashCodeResult(shared));
+        sut.Add(new ConstantHashCodeResult(shared));
+
+        Assert.Equal(101, new HashSet<HashResult>(sut).Count);
+        Assert.Equal(101, sut.Distinct().Count());
+        Assert.Equal(42, sut.IndexOf(sut[42]));
+        Assert.Equal(100, sut.IndexOf(new ConstantHashCodeResult(shared)));
+        Assert.DoesNotContain(new ConstantHashCodeResult(BitConverter.GetBytes(42)), sut);
     }
 
     [Fact]
@@ -203,6 +277,18 @@ public class HashResultTest : Test
             var bytes = new byte[32];
             bytes[bit / 8] = (byte)(1 << (bit % 8));
             Assert.False(sut.FixedTimeEquals(new HashResult(bytes)));
+        }
+    }
+
+    private sealed class ConstantHashCodeResult : HashResult
+    {
+        public ConstantHashCodeResult(byte[] input) : base(input)
+        {
+        }
+
+        public override int GetHashCode()
+        {
+            return 42;
         }
     }
 }

@@ -128,13 +128,13 @@ public class HashResult : IEquatable<HashResult>
     /// <param name="other">An object to compare with this object.</param>
     /// <returns><c>true</c> if the current object is equal to the other parameter; otherwise, <c>false</c>. </returns>
     /// <remarks>
-    /// The comparison relies on the identity of the underlying arrays and does not consider their content, hence it is not suitable for comparing checksums that are computed independently of each other.<br/>
+    /// Two instances are equal when they share the same underlying array. The content is not considered, hence this method is not suitable for comparing checksums that are computed independently of each other.<br/>
     /// Use <see cref="FixedTimeEquals(HashResult)"/> to determine whether the content is identical.
     /// </remarks>
     public virtual bool Equals(HashResult other)
     {
         if (other == null) { return false; }
-        return GetHashCode() == other.GetHashCode();
+        return ReferenceEquals(_input, other._input);
     }
 
     /// <summary>

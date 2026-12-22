@@ -17,9 +17,7 @@ public class Program
             o.ConfigureBenchmarkDotNet(c =>
             {
                 var slimJob = BenchmarkWorkspaceOptions.Slim;
-                return c
-                    .AddJob(slimJob.WithRuntime(CoreRuntime.Core90))
-                    .AddJob(slimJob.WithRuntime(CoreRuntime.Core10_0));
+                return c.AddJob(slimJob.WithRuntime(CoreRuntime.Core10_0));
             });
         });
     }

@@ -22,6 +22,10 @@ public class AsyncTaskFactoryOptions : AsyncWorkloadOptions
     ///         <description>2 x <see cref="Environment.ProcessorCount"/></description>
     ///     </item>
     ///     <item>
+    ///         <term><see cref="AsyncWorkloadOptions.MaximumConcurrency"/></term>
+    ///         <description>0 (work is executed one partition at a time)</description>
+    ///     </item>
+    ///     <item>
     ///         <term><see cref="Scheduler"/></term>
     ///         <description><see cref="TaskScheduler.Current"/></description>
     ///     </item>

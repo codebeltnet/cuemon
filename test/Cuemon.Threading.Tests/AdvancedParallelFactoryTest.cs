@@ -361,6 +361,73 @@ public class AdvancedParallelFactoryTest : Test
         await Assert.ThrowsAsync<ArgumentNullException>(() => AdvancedParallelFactory.WhileAsync(queue, condition, q => q.Dequeue(), (i, ct) => Task.CompletedTask));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(100)]
+    public async Task For_ShouldHonorCustomIteratorAcrossPartitions(int partitionSize)
+    {
+        var expected = new[] { 1, 2, 4, 8, 16, 32, 64 };
+        var actual = new ConcurrentBag<int>();
+        var actualAsync = new ConcurrentBag<int>();
+
+        AdvancedParallelFactory.For(CreateDoublingRules(), i => actual.Add(i), CreateSyncSetup(CancellationToken.None, partitionSize));
+        await AdvancedParallelFactory.ForAsync(CreateDoublingRules(), (i, ct) =>
+        {
+            actualAsync.Add(i);
+            return Task.CompletedTask;
+        }, CreateAsyncSetup(CancellationToken.None, partitionSize));
+
+        Assert.Equal(expected, actual.OrderBy(i => i));
+        Assert.Equal(expected, actualAsync.OrderBy(i => i));
+        Assert.Equal(expected, AdvancedParallelFactory.ForResult(CreateDoublingRules(), i => i, CreateSyncSetup(CancellationToken.None, partitionSize)));
+        Assert.Equal(expected, await AdvancedParallelFactory.ForResultAsync(CreateDoublingRules(), (i, ct) => Task.FromResult(i), CreateAsyncSetup(CancellationToken.None, partitionSize)));
+    }
+
+    [Fact]
+    public async Task ForResult_ShouldReturnResultsInSameSequentialOrderAsLoop()
+    {
+        await AssertSequentialOrder(new ForLoopRuleset<int>(-5, 5, 1), new[] { -5, -4, -3, -2, -1, 0, 1, 2, 3, 4 });
+        await AssertSequentialOrder(new ForLoopRuleset<int>(0, 1000, 100), new[] { 0, 100, 200, 300, 400, 500, 600, 700, 800, 900 });
+        await AssertSequentialOrder(new ForLoopRuleset<int>(5, 0, 1, RelationalOperator.GreaterThan, AssignmentOperator.Subtraction), new[] { 5, 4, 3, 2, 1 });
+        await AssertSequentialOrder(new ForLoopRuleset<long>(long.MaxValue - 5, long.MaxValue - 1, 1), new[] { long.MaxValue - 5, long.MaxValue - 4, long.MaxValue - 3, long.MaxValue - 2 });
+        await AssertSequentialOrder(new ForLoopRuleset<double>(0, 2.5, 0.5), new[] { 0, 0.5, 1, 1.5, 2 });
+        await AssertSequentialOrder(new ForLoopRuleset<decimal>(-1, 1, 0.5m), new[] { -1, -0.5m, 0, 0.5m });
+    }
+
+    [Fact]
+    public void For_ShouldUseDefaultConditionAndIterator_WhenRulesAreInitializedByProperties()
+    {
+        var actual = new ConcurrentBag<int>();
+        var rules = new ForLoopRuleset<int>
+        {
+            From = 1,
+            To = 4,
+            Step = 1,
+            Relation = RelationalOperator.LessThan,
+            Assignment = AssignmentOperator.Addition
+        };
+
+        AdvancedParallelFactory.For(rules, i => actual.Add(i), CreateSyncSetup(CancellationToken.None));
+
+        Assert.Equal(new[] { 1, 2, 3 }, actual.OrderBy(i => i));
+    }
+
+    private async Task AssertSequentialOrder<T>(ForLoopRuleset<T> rules, T[] expected) where T : struct, IComparable<T>, IEquatable<T>, IConvertible
+    {
+        foreach (var partitionSize in new[] { 1, 3, 100 })
+        {
+            Assert.Equal(expected, AdvancedParallelFactory.ForResult(rules, i => i, CreateSyncSetup(CancellationToken.None, partitionSize)));
+            Assert.Equal(expected, await AdvancedParallelFactory.ForResultAsync(rules, (i, ct) => Task.FromResult(i), CreateAsyncSetup(CancellationToken.None, partitionSize)));
+        }
+    }
+
+    private static ForLoopRuleset<int> CreateDoublingRules()
+    {
+        return new ForLoopRuleset<int>(1, 100, 1, iterator: (current, assignment, step) => current * 2);
+    }
+
     private IEnumerable<int> ExecuteFor(int count, Action<ForLoopRuleset<int>, ConcurrentBag<int>, Action<AsyncTaskFactoryOptions>> execute)
     {
         var bag = new ConcurrentBag<int>();

@@ -178,6 +178,7 @@ public static partial class AdvancedParallelFactory
         where TWorker : MutableTuple<TOperand>
         where TOperand : struct, IComparable<TOperand>, IEquatable<TOperand>, IConvertible
     {
-        return new FuncForSynchronousLoop<TOperand, TResult>(rules, setup).GetResult(workerFactory);
+        Validator.ThrowIfInvalidConfigurator(setup, out var options);
+        return new SynchronousLoop<TOperand>(new ForLoopIterator<TOperand>(rules), options).Run(workerFactory);
     }
 }

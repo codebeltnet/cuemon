@@ -2,7 +2,14 @@ using System;
 using System.Threading.Tasks;
 
 namespace Cuemon.Threading;
-internal sealed class AsyncForwardIterator<TReader, TElement>
+internal abstract class AsyncForwardIterator<TElement>
+{
+    public TElement Current { get; protected set; }
+
+    public abstract Task<bool> ReadAsync();
+}
+
+internal sealed class AsyncForwardIterator<TReader, TElement> : AsyncForwardIterator<TElement>
 {
     internal AsyncForwardIterator(TReader reader, Func<Task<bool>> condition, Func<TReader, TElement> provider)
     {
@@ -17,9 +24,7 @@ internal sealed class AsyncForwardIterator<TReader, TElement>
 
     private Func<TReader, TElement> Provider { get; }
 
-    public TElement Current { get; private set; }
-
-    public async Task<bool> ReadAsync()
+    public override async Task<bool> ReadAsync()
     {
         if (await ConditionAsync().ConfigureAwait(false))
         {

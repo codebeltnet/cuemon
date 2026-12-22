@@ -150,6 +150,7 @@ public static partial class AdvancedParallelFactory
     private static void WhileCore<TReader, TElement, TWorker>(ForwardIterator<TReader, TElement> iterator, ActionFactory<TWorker> workerFactory, Action<AsyncTaskFactoryOptions> setup)
         where TWorker : MutableTuple<TElement>
     {
-        new ActionWhileSynchronousLoop<TReader, TElement>(iterator, setup).PrepareExecution(workerFactory);
+        Validator.ThrowIfInvalidConfigurator(setup, out var options);
+        new SynchronousLoop<TElement>(iterator, options).Run(workerFactory);
     }
 }

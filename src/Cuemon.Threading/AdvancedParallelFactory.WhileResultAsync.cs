@@ -1,8 +1,5 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -165,31 +162,10 @@ public static partial class AdvancedParallelFactory
         return WhileResultCoreAsync(new AsyncForwardIterator<TReader, TElement>(reader, condition, provider), AsyncFuncFactory.Create(worker, default, arg1, arg2, arg3, arg4, arg5), setup);
     }
 
-    private static async Task<IReadOnlyCollection<TResult>> WhileResultCoreAsync<TReader, TElement, TWorker, TResult>(AsyncForwardIterator<TReader, TElement> iterator, AsyncFuncFactory<TWorker, TResult> workerFactory, Action<AsyncWorkloadOptions> setup)
+    private static Task<IReadOnlyCollection<TResult>> WhileResultCoreAsync<TReader, TElement, TWorker, TResult>(AsyncForwardIterator<TReader, TElement> iterator, AsyncFuncFactory<TWorker, TResult> workerFactory, Action<AsyncWorkloadOptions> setup)
         where TWorker : MutableTuple<TElement>
     {
-        var options = Patterns.Configure(setup);
-        var result = new ConcurrentDictionary<long, TResult>();
-        var readForward = true;
-        long sorter = 0;
-
-        while (true)
-        {
-            var workChunks = options.PartitionSize;
-            var queue = new Dictionary<long, Task<TResult>>();
-            while (workChunks > 0 && readForward)
-            {
-                readForward = await iterator.ReadAsync().ConfigureAwait(false);
-                if (!readForward) { break; }
-                workerFactory.GenericArguments.Arg1 = iterator.Current;
-                queue.Add(sorter, workerFactory.ExecuteMethodAsync(options.CancellationToken));
-                workChunks--;
-                sorter++;
-            }
-            if (queue.Count == 0) { break; }
-            await Task.WhenAll(queue.Values).ConfigureAwait(false);
-            foreach (var item in queue) { result.TryAdd(item.Key, item.Value.Result); }
-        }
-        return new ReadOnlyCollection<TResult>(result.Values.ToList());
+        Validator.ThrowIfInvalidConfigurator(setup, out var options);
+        return new AsynchronousLoop<TElement>(iterator, options).RunAsync(workerFactory);
     }
 }

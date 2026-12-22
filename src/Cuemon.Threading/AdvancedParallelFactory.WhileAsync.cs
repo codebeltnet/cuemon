@@ -150,26 +150,10 @@ public static partial class AdvancedParallelFactory
         return WhileCoreAsync(new AsyncForwardIterator<TReader, TElement>(reader, condition, provider), AsyncActionFactory.Create(worker, default, arg1, arg2, arg3, arg4, arg5), setup);
     }
 
-    private static async Task WhileCoreAsync<TReader, TElement, TWorker>(AsyncForwardIterator<TReader, TElement> iterator, AsyncActionFactory<TWorker> workerFactory, Action<AsyncWorkloadOptions> setup)
+    private static Task WhileCoreAsync<TReader, TElement, TWorker>(AsyncForwardIterator<TReader, TElement> iterator, AsyncActionFactory<TWorker> workerFactory, Action<AsyncWorkloadOptions> setup)
         where TWorker : MutableTuple<TElement>
     {
-        var options = Patterns.Configure(setup);
-        var readForward = true;
-
-        while (true)
-        {
-            var workChunks = options.PartitionSize;
-            var queue = new List<Task>();
-            while (workChunks > 0 && readForward)
-            {
-                readForward = await iterator.ReadAsync().ConfigureAwait(false);
-                if (!readForward) { break; }
-                workerFactory.GenericArguments.Arg1 = iterator.Current;
-                queue.Add(workerFactory.ExecuteMethodAsync(options.CancellationToken));
-                workChunks--;
-            }
-            if (queue.Count == 0) { break; }
-            await Task.WhenAll(queue).ConfigureAwait(false);
-        }
+        Validator.ThrowIfInvalidConfigurator(setup, out var options);
+        return new AsynchronousLoop<TElement>(iterator, options).RunAsync(workerFactory);
     }
 }

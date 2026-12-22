@@ -35,6 +35,8 @@
     <PackageVersion Include="System.Threading.Tasks.Extensions" Version="4.6.3" />
     <PackageVersion Include="System.Text.Json" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <!-- Pin Microsoft.Bcl.Cryptography to fixed version due to vulnerability (CVE-2026-128145), as the newest Microsoft.Data.SqlClient still references 10.0.15 -->
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework.StartsWith('net10'))">
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
@@ -43,6 +45,8 @@
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <!-- Pin Microsoft.Bcl.Cryptography to fixed version due to vulnerability (CVE-2026-128145), as the newest Microsoft.Data.SqlClient still references 10.0.15 -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <!-- Pin System.Security.Cryptography.Pkcs to fixed version due to vulnerability -->
   </ItemGroup>
@@ -56,6 +60,8 @@
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework.StartsWith('net10')) OR $(TargetFramework.StartsWith('net11'))">
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" Condition="$(TargetFramework.StartsWith('net11'))" />
+    <!-- Pin Microsoft.Bcl.Cryptography to fixed version due to vulnerability (CVE-2026-128145), as the newest Microsoft.Data.SqlClient still references 10.0.15 -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.1" Condition="$(TargetFramework.StartsWith('net11'))" />
     <!-- Pin System.Security.Cryptography.Pkcs to fixed version due to vulnerability -->
   </ItemGroup>

@@ -4,13 +4,14 @@ example:
 - *content
 ---
 
-The following example demonstrates how to register `CorrelationIdentifierMiddleware` in the ASP.NET Core pipeline with a custom header name and correlation token. It then reads the correlation ID from an endpoint to confirm the middleware is working.
+The following example demonstrates how to register `CorrelationIdentifierMiddleware` in the ASP.NET Core pipeline with an explicit header name. It then reads the correlation ID from an endpoint to confirm the middleware is working.
+
+Leave `CorrelationIdentifierOptions.Token` unassigned to have a new correlation ID generated for every request that does not supply one. The options are configured once for the lifetime of the application, so a `CorrelationToken` assigned to `Token` is shared by all such requests.
 
 ```csharp
 // Program.cs
 using System;
 using Cuemon.AspNetCore.Http.Headers;
-using Cuemon.Messaging;
 using Cuemon.Net.Http;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -21,7 +22,6 @@ services.AddLogging();
 services.Configure<CorrelationIdentifierOptions>(options =>
 {
     options.HeaderName = HttpHeaderNames.XCorrelationId;
-    options.Token = new CorrelationToken();
 });
 
 using var provider = services.BuildServiceProvider();

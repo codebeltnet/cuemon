@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -51,25 +53,39 @@ internal sealed class FlagsEnumConverter : JsonConverter<Enum>
 
     public override Enum Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        var result = 0;
-        while (reader.Read())
+        if (reader.TokenType == JsonTokenType.None) { reader.Read(); }
+        var result = 0UL;
+        if (reader.TokenType == JsonTokenType.StartArray)
         {
-            switch (reader.TokenType)
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
             {
-                case JsonTokenType.String:
-#if NET10_0_OR_GREATER
-                    result |= (int)Enum.Parse(TypeToConvert, reader.GetString(), true);
-#else
-                    result |= (int)Enum.Parse(typeToConvert, reader.GetString(), true);
-#endif
-                    break;
+                if (reader.TokenType != JsonTokenType.Null) { result |= ReadFlag(ref reader, options); } // a null value is written as [null]
             }
         }
-#if NET10_0_OR_GREATER
+        else
+        {
+            result = ReadFlag(ref reader, options);
+        }
         return Enum.ToObject(TypeToConvert, result) as Enum;
-#else
-        return Enum.ToObject(typeToConvert, result) as Enum;
-#endif
+    }
+
+    private ulong ReadFlag(ref Utf8JsonReader reader, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String) { throw new JsonException(); } // the serializer adds type and path to an exception without a message
+        var value = reader.GetString();
+        var candidates = Enum.GetNames(TypeToConvert)
+            .Where(name => options.SetPropertyName(name) == value)
+            .Select(name => ToUInt64(Enum.Parse(TypeToConvert, name)))
+            .Distinct()
+            .ToList();
+        return candidates.Count == 1 ? candidates[0] : ToUInt64(Enum.Parse(TypeToConvert, value, true)); // when the naming policy gives no unique answer, match the name of the member itself
+    }
+
+    private ulong ToUInt64(object flag)
+    {
+        return Enum.GetUnderlyingType(TypeToConvert) == typeof(ulong)
+            ? Convert.ToUInt64(flag, CultureInfo.InvariantCulture)
+            : unchecked((ulong)Convert.ToInt64(flag, CultureInfo.InvariantCulture)); // keeps the sign of negative values
     }
 
     public override void Write(Utf8JsonWriter writer, Enum value, JsonSerializerOptions options)

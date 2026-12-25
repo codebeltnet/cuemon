@@ -69,7 +69,7 @@ public class AwaiterOverheadBenchmark
     [Benchmark(Description = "Awaiter - immediate success, typed")]
     public Task<ConditionalValue<int>> Success_AwaiterTyped()
     {
-        return Awaiter.RunUntilSuccessfulOrTimeoutAsync(_immediateTypedSuccess, Configure);
+        return Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(_immediateTypedSuccess, Configure);
     }
 
     [BenchmarkCategory("10 retries")]

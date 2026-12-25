@@ -747,7 +747,74 @@ public class AwaiterTest : Test
     }
 
     [Fact]
-    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldProvideTypedResult()
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldPreserveSuccessfulValueOfTResult_WhenMatchedByPattern()
+    {
+        var expected = new SuccessfulValue<int>(42);
+        var callCount = 0;
+
+        Task<ConditionalValue> Method()
+        {
+            callCount++;
+            return Task.FromResult<ConditionalValue>(callCount == 1 ? new UnsuccessfulValue<int>() : expected);
+        }
+
+        var outcome = await Run(Method, TimeSpan.FromMinutes(1), TimeSpan.Zero, 5);
+
+        Assert.Same(expected, outcome);
+        Assert.True(outcome is SuccessfulValue<int> success && success.Result == 42);
+        Assert.Equal(2, callCount);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldReturnConditionalValue_WhenAsynchronousLambdaExpressionProvidesResult()
+    {
+        static Task<ConditionalValue<int>> Method() => Task.FromResult<ConditionalValue<int>>(new SuccessfulValue<int>(42));
+
+        Task<ConditionalValue> fromBaseType = Awaiter.RunUntilSuccessfulOrTimeoutAsync(async () => await Method());
+        Task<ConditionalValue> fromDerivedType = Awaiter.RunUntilSuccessfulOrTimeoutAsync(async () =>
+        {
+            await Task.Yield();
+            return new SuccessfulValue<int>(42);
+        });
+
+        Assert.Equal(42, Assert.IsType<SuccessfulValue<int>>(await fromBaseType).Result);
+        Assert.Equal(42, Assert.IsType<SuccessfulValue<int>>(await fromDerivedType).Result);
+    }
+
+    [Fact]
+    public void RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldThrowArgumentNullException_WhenMethodIsNullBeforeSetupIsEvaluated()
+    {
+        var setupCalls = 0;
+
+        Assert.Throws<ArgumentNullException>("method", (Action)(() => Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync<int>(null, _ => { setupCalls++; })));
+
+        Assert.Equal(0, setupCalls);
+    }
+
+    [Fact]
+    public void RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldThrowArgumentException_WhenSetupConfiguresInvalidOptions()
+    {
+        var callCount = 0;
+
+        Task<ConditionalValue<int>> Method()
+        {
+            callCount++;
+            return Task.FromResult<ConditionalValue<int>>(new SuccessfulValue<int>(42));
+        }
+
+        Assert.Throws<ArgumentException>("setup", (Action)(() => Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(Method, o => o.Timeout = TimeSpan.FromMilliseconds(-1))));
+
+        Assert.Equal(0, callCount);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldThrowInvalidOperationException_WhenDelegateReturnsNullConditionalValue()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(() => Task.FromResult<ConditionalValue<int>>(null)));
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldReturnOriginalConditionalValue_WhenRetrySucceeds()
     {
         var expected = new SuccessfulValue<int>(42);
         var callCount = 0;
@@ -759,11 +826,7 @@ public class AwaiterTest : Test
             return Task.FromResult<ConditionalValue<int>>(callCount == 2 ? new UnsuccessfulValue<int>() : expected);
         }
 
-        ConditionalValue<int> result = await Awaiter.RunUntilSuccessfulOrTimeoutAsync(Method, o =>
-        {
-            o.Delay = TimeSpan.Zero;
-            o.MaximumAttempts = 5;
-        });
+        var result = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(Method, Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 5));
 
         Assert.Same(expected, result);
         Assert.Equal(42, result.Result);
@@ -771,13 +834,13 @@ public class AwaiterTest : Test
     }
 
     [Fact]
-    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldProvideTypedFailure()
+    public async Task RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldReturnUnsuccessfulValueOfTResult_WhenNoAttemptSucceeds()
     {
         var expected = new TimeoutException("transient");
 
-        var single = await Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Task.FromException<ConditionalValue<string>>(expected), Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 1));
-        var multiple = await Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Task.FromException<ConditionalValue<string>>(expected), Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 2));
-        var none = await Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Task.FromResult<ConditionalValue<string>>(new UnsuccessfulValue<string>("ignored")), Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 2));
+        var single = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(() => Task.FromException<ConditionalValue<string>>(expected), Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 1));
+        var multiple = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(() => Task.FromException<ConditionalValue<string>>(expected), Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 2));
+        var none = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(() => Task.FromResult<ConditionalValue<string>>(new UnsuccessfulValue<string>("ignored")), Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 2));
 
         Assert.All(new[] { single, multiple, none }, value =>
         {
@@ -790,56 +853,35 @@ public class AwaiterTest : Test
     }
 
     [Fact]
-    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldGuardTypedOverload()
-    {
-        var setupCalls = 0;
-
-        Assert.Throws<ArgumentNullException>("method", (Action)(() => Awaiter.RunUntilSuccessfulOrTimeoutAsync((Func<Task<ConditionalValue<int>>>)null, _ => { setupCalls++; })));
-        Assert.Equal(0, setupCalls);
-        Assert.Throws<ArgumentException>("setup", (Action)(() => Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Task.FromResult<ConditionalValue<int>>(null), o => o.Timeout = TimeSpan.FromMilliseconds(-1))));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Task.FromResult<ConditionalValue<int>>(null)));
-    }
-
-    [Fact]
-    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldResolveOverload_FromLambdaExpression()
-    {
-        ConditionalValue untyped = await Awaiter.RunUntilSuccessfulOrTimeoutAsync(async () =>
-        {
-            await Task.Yield();
-            if (Environment.TickCount == int.MinValue) { return new UnsuccessfulValue(); }
-            return new SuccessfulValue();
-        });
-        ConditionalValue notInferred = await Awaiter.RunUntilSuccessfulOrTimeoutAsync(async () => // binds to the same overload as before the introduction of a strongly typed result
-        {
-            await Task.Yield();
-            return new SuccessfulValue<int>(42);
-        });
-        var explicitlyTyped = await Awaiter.RunUntilSuccessfulOrTimeoutAsync<int>(async () =>
-        {
-            await Task.Yield();
-            if (Environment.TickCount == int.MinValue) { return new UnsuccessfulValue<int>(); }
-            return new SuccessfulValue<int>(42);
-        });
-
-        Assert.True(untyped.Succeeded);
-        Assert.Equal(42, Assert.IsType<SuccessfulValue<int>>(notInferred).Result);
-        Assert.Equal(42, explicitlyTyped.Result);
-    }
-
-    [Fact]
-    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldPreserveOverload_WhenAsynchronousLambdaExpressionReturnsConditionalValueOfT()
+    public async Task RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldInferTypeOfResult_WhenDelegateReturnsConditionalValueOfTResult()
     {
         static Task<ConditionalValue<int>> Method() => Task.FromResult<ConditionalValue<int>>(new SuccessfulValue<int>(42));
+        Func<Task<ConditionalValue<int>>> reusable = Method;
 
-        Task<ConditionalValue> preserved = Awaiter.RunUntilSuccessfulOrTimeoutAsync(async () => await Method()); // does not compile when bound to the overload with a strongly typed result
-        Task<ConditionalValue<int>> specified = Awaiter.RunUntilSuccessfulOrTimeoutAsync<int>(async () => await Method());
-        Task<ConditionalValue<int>> inferredFromLambdaExpression = Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Method());
-        Task<ConditionalValue<int>> inferredFromMethodGroup = Awaiter.RunUntilSuccessfulOrTimeoutAsync(Method);
+        ConditionalValue<int> fromMethodGroup = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(Method);
+        ConditionalValue<int> fromDelegate = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(reusable);
+        ConditionalValue<int> fromLambdaExpression = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(() => Method());
+        ConditionalValue<int> fromAsynchronousLambdaExpression = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(async () => await Method());
 
-        Assert.Equal(42, Assert.IsType<SuccessfulValue<int>>(await preserved).Result);
-        Assert.Equal(42, (await specified).Result);
-        Assert.Equal(42, (await inferredFromLambdaExpression).Result);
-        Assert.Equal(42, (await inferredFromMethodGroup).Result);
+        Assert.All(new[] { fromMethodGroup, fromDelegate, fromLambdaExpression, fromAsynchronousLambdaExpression }, value => Assert.Equal(42, value.Result));
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldProvideResult_WhenTypeArgumentIsSpecifiedForAsynchronousLambdaExpression()
+    {
+        var callCount = 0;
+
+        var result = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync<int>(async () =>
+        {
+            await Task.Yield();
+            callCount++;
+            if (callCount == 1) { return new UnsuccessfulValue<int>(); }
+            return new SuccessfulValue<int>(42);
+        }, Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 5));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(42, result.Result);
+        Assert.Equal(2, callCount);
     }
 
     private static Task<ConditionalValue> Run(Func<Task<ConditionalValue>> method, TimeSpan timeout, TimeSpan delay, int maximumAttempts = 0, CancellationToken? cancellationToken = null, Func<CancellationToken> cancellationTokenProvider = null)

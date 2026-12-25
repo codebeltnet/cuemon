@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace Cuemon.Threading;
@@ -79,13 +78,10 @@ public static class Awaiter
     /// Cancellation was requested before an attempt began, while a retry delay was pending, or <paramref name="method"/> threw an <see cref="OperationCanceledException"/>.
     /// </exception>
     /// <remarks>
-    /// Apart from providing a strongly typed <see cref="ConditionalValue{TResult}.Result"/>, this overload behaves exactly as <see cref="RunUntilSuccessfulOrTimeoutAsync(Func{Task{ConditionalValue}},Action{AsyncRunOptions})"/>.
-    /// <para>
-    /// Specify <typeparamref name="TResult"/> explicitly when <paramref name="method"/> is an asynchronous lambda expression, or a lambda expression that returns <see cref="SuccessfulValue{TResult}"/> or <see cref="UnsuccessfulValue{TResult}"/>; the compiler otherwise chooses the overload without a strongly typed result.
-    /// </para>
+    /// Apart from providing a strongly typed <see cref="ConditionalValue{TResult}.Result"/>, this method behaves exactly as <see cref="RunUntilSuccessfulOrTimeoutAsync(Func{Task{ConditionalValue}},Action{AsyncRunOptions})"/>.
+    /// Choose this method when the result of a successful invocation is needed afterwards; choose the other when it only matters whether the operation succeeded, or when the type of a successful value is determined by pattern matching.
     /// </remarks>
-    [OverloadResolutionPriority(-1)] // an asynchronous lambda expression can satisfy both overloads; source code that predates this overload must remain bound to the other one
-    public static Task<ConditionalValue<TResult>> RunUntilSuccessfulOrTimeoutAsync<TResult>(Func<Task<ConditionalValue<TResult>>> method, Action<AsyncRunOptions> setup = null)
+    public static Task<ConditionalValue<TResult>> RunUntilSuccessfulOrTimeoutWithResultAsync<TResult>(Func<Task<ConditionalValue<TResult>>> method, Action<AsyncRunOptions> setup = null)
     {
         Validator.ThrowIfNull(method);
         Validator.ThrowIfInvalidConfigurator(setup, out var options);

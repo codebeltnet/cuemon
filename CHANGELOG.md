@@ -17,7 +17,7 @@ This is a minor release focused on correctness and performance. It fixes the sil
 
 - `AsyncWorkloadOptions.MaximumConcurrency` processes the next element as soon as another has completed, whereas `PartitionSize` waits for all elements of a partition; supported by every method of `ParallelFactory` and `AdvancedParallelFactory`,
 - `AsyncRunOptions.ExceptionFilter` determines which exceptions justify another attempt by `Awaiter`, and `AsyncRunOptions.RetryCallback` receives an `AsyncRunAttempt` (attempt number, elapsed time, delay, and failure) before waiting for the next attempt; every recoverable exception is retried by default,
-- `Awaiter.RunUntilSuccessfulOrTimeoutAsync<TResult>` returns a `ConditionalValue<TResult>`, so that a successful result keeps its type,
+- `Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync<TResult>` returns a `ConditionalValue<TResult>`, so that a successful result keeps its type,
 - `Hash.ComputeHashAsync` computes the hash value of a `Stream` asynchronously,
 - `HashResult.FixedTimeEquals` compares the content of two hash results without disclosing where they differ,
 - `HashResult.ToHexadecimalString(CasingMethod)` provides a lowercase or uppercase hexadecimal representation,

@@ -13,6 +13,7 @@
     <PackageVersion Include="Codebelt.Extensions.Xunit.Hosting.AspNetCore" Version="13.0.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="Codebelt.Coverlet.MTP" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageVersion Include="Microsoft.Testing.Extensions.HangDump" Version="2.5.3" />
     <PackageVersion Include="MinVer" Version="8.0.0" />
     <PackageVersion Include="NativeLibraryLoader" Version="1.0.13" />
@@ -27,14 +28,21 @@
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework.StartsWith('netstandard2'))">
-    <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.FileExtensions" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.FileExtensions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.FileProviders.Physical" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
     <PackageVersion Include="System.Threading.Tasks.Extensions" Version="4.6.3" />
-    <PackageVersion Include="System.Text.Json" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" /><!-- Pin Microsoft.Bcl.Cryptography to fixed version due to vulnerability (CVE-2026-128145), as the newest Microsoft.Data.SqlClient still references 10.0.15 -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" /><!-- Pin System.Security.Cryptography.Pkcs to fixed version due to vulnerability -->
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework.StartsWith('net10'))">
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
@@ -43,20 +51,17 @@
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
-    <!-- Pin System.Security.Cryptography.Pkcs to fixed version due to vulnerability -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" /><!-- Pin Microsoft.Bcl.Cryptography to fixed version due to vulnerability (CVE-2026-128145), as the newest Microsoft.Data.SqlClient still references 10.0.15 -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" /><!-- Pin System.Security.Cryptography.Pkcs to fixed version due to vulnerability -->
   </ItemGroup>
-  <ItemGroup Condition="$(TargetFramework.StartsWith('net11')) OR $(TargetFramework.StartsWith('netstandard2'))">
+  <ItemGroup Condition="$(TargetFramework.StartsWith('net11'))">
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.FileProviders.Physical" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="11.0.1" />
-  </ItemGroup>
-  <ItemGroup Condition="$(TargetFramework.StartsWith('net10')) OR $(TargetFramework.StartsWith('net11'))">
-    <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.1" Condition="$(TargetFramework.StartsWith('net11'))" />
-    <!-- Pin System.Security.Cryptography.Pkcs to fixed version due to vulnerability -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" /><!-- Pin Microsoft.Bcl.Cryptography to fixed version due to vulnerability (CVE-2026-128145), as the newest Microsoft.Data.SqlClient still references 10.0.15 -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.1" /><!-- Pin System.Security.Cryptography.Pkcs to fixed version due to vulnerability -->
   </ItemGroup>
 </Project>

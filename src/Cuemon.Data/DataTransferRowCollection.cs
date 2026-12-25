@@ -33,8 +33,7 @@ public sealed class DataTransferRowCollection : IEnumerable<DataTransferRow>
             reader.GetValues(values);
             for (var i = 0; i < fieldCount; i++)
             {
-                var columnType = reader[i].GetType();
-                Data.Add(values[i] == null ? Decorator.Enclose(columnType).GetDefaultValue() : ChangeDbNullToNullWhenApplicable(values[i]));
+                Data.Add(ChangeDbNullToNullWhenApplicable(values[i]));
             }
             rowNumber++;
         }

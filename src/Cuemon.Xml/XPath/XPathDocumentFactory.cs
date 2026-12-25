@@ -54,6 +54,9 @@ public static class XPathDocumentFactory
     /// <param name="stream">The <see cref="Stream"/> to convert.</param>
     /// <param name="leaveOpen">if <c>true</c>, the source <see cref="Stream"/> is being left open; otherwise it is being closed and disposed.</param>
     /// <returns>An <see cref="XPathDocument"/> initialized with the XML provided by <paramref name="stream"/>.</returns>
+    /// <remarks>
+    /// The <paramref name="stream"/> is read from its current position. When <paramref name="leaveOpen"/> is <c>true</c>, a <paramref name="stream"/> that supports seeking is set to the beginning of the stream after it was read successfully; a <paramref name="stream"/> that does not support seeking is consumed.
+    /// </remarks>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="stream"/> cannot be null.
     /// </exception>
@@ -64,7 +67,7 @@ public static class XPathDocumentFactory
         {
             var reader = XmlReader.Create(stream);
             var document = new XPathDocument(reader);
-            stream.Position = 0;
+            if (stream.CanSeek) { stream.Position = 0; }
             return document;
         }
         using (stream)

@@ -24,22 +24,23 @@ public class TransientFaultExceptionConverter : JsonConverter<TransientFaultExce
     public override TransientFaultException Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         var jo = JsonNode.Parse(ref reader)!.AsObject();
-        var message = jo["message"]?.GetValue<string>();
-        var evidenceJson = jo["evidence"];
-        var innerExceptionJson = jo["inner"];
+        var message = GetNode(jo, "Message", options)?.GetValue<string>();
+        var evidenceJson = GetNode(jo, "Evidence", options);
+        var innerExceptionJson = GetNode(jo, "Inner", options);
         Exception innerException = null;
         TransientFaultEvidence evidence = null;
 
         if (evidenceJson != null)
         {
-            var attempts = evidenceJson["attempts"].GetValue<int>();
-            var recoveryWaitTime = Decorator.Enclose(evidenceJson["recoveryWaitTime"].GetValue<string>()).ChangeType<TimeSpan>();
-            var totalRecoveryWaitTime = Decorator.Enclose(evidenceJson["totalRecoveryWaitTime"].GetValue<string>()).ChangeType<TimeSpan>();
-            var latency = Decorator.Enclose(evidenceJson["latency"].GetValue<string>()).ChangeType<TimeSpan>();
-            var caller = evidenceJson["descriptor"]["caller"].GetValue<string>();
-            var methodName = evidenceJson["descriptor"]["methodName"].GetValue<string>();
-            var parameters = evidenceJson["descriptor"]["parameters"].AsArray().Select(node => node.GetValue<string>()).ToArray();
-            var arguments = evidenceJson["descriptor"]["arguments"].AsArray().Select(node => node.GetValue<string>()).ToArray();
+            var attempts = GetNode(evidenceJson, "Attempts", options).GetValue<int>();
+            var recoveryWaitTime = Decorator.Enclose(GetNode(evidenceJson, "RecoveryWaitTime", options).GetValue<string>()).ChangeType<TimeSpan>();
+            var totalRecoveryWaitTime = Decorator.Enclose(GetNode(evidenceJson, "TotalRecoveryWaitTime", options).GetValue<string>()).ChangeType<TimeSpan>();
+            var latency = Decorator.Enclose(GetNode(evidenceJson, "Latency", options).GetValue<string>()).ChangeType<TimeSpan>();
+            var descriptorJson = GetNode(evidenceJson, "Descriptor", options);
+            var caller = GetNode(descriptorJson, "Caller", options).GetValue<string>();
+            var methodName = GetNode(descriptorJson, "MethodName", options).GetValue<string>();
+            var parameters = GetNode(descriptorJson, "Parameters", options).AsArray().Select(node => node.GetValue<string>()).ToArray();
+            var arguments = GetNode(descriptorJson, "Arguments", options).AsArray().Select(node => node?.ToString()).ToArray(); // arguments are written according to their type
             evidence = new TransientFaultEvidence(attempts, recoveryWaitTime, totalRecoveryWaitTime, latency, new MethodSignature(caller, methodName, parameters, arguments));
         }
 
@@ -47,10 +48,15 @@ public class TransientFaultExceptionConverter : JsonConverter<TransientFaultExce
         {
             var converter = options.Converters.FirstOrDefault(converter => converter.CanConvert(typeof(Exception))) as JsonConverter<Exception>; ;
             var innerExceptionReader = new Utf8JsonReader(new ReadOnlySpan<byte>(Decorator.Enclose(innerExceptionJson.ToJsonString()).ToByteArray()));
-            innerException = converter?.Read(ref innerExceptionReader, Formatter.GetType(innerExceptionJson["type"].GetValue<string>()), options);
+            innerException = converter?.Read(ref innerExceptionReader, Formatter.GetType(GetNode(innerExceptionJson, "Type", options).GetValue<string>()), options);
         }
 
         return new TransientFaultException(message, innerException, evidence);
+    }
+
+    private static JsonNode GetNode(JsonNode node, string name, JsonSerializerOptions options)
+    {
+        return node[options.SetPropertyName(name)] ?? node[JsonNamingPolicy.CamelCase.ConvertName(name)];
     }
 
     /// <summary>

@@ -66,6 +66,7 @@ public class ExceptionConverter : JsonConverter<Exception>
         var stack = new Stack<IList<MemberArgument>>();
         var properties = new List<PropertyInfo>();
         var lastDepth = 1;
+        var exceptionDepth = reader.CurrentDepth;
         var blueprints = new List<MemberArgument>();
         while (reader.Read())
         {
@@ -78,17 +79,17 @@ public class ExceptionConverter : JsonConverter<Exception>
             switch (reader.TokenType)
             {
                 case JsonTokenType.PropertyName:
-                    string memberName = MapOrDefault(reader.GetString());
+                    string memberName = MapOrDefault(reader.GetString(), options);
                     if (!reader.Read())
                     {
                         // throw
                     }
-                    var property = properties.SingleOrDefault(pi => pi.Name.Equals(memberName, StringComparison.OrdinalIgnoreCase));
+                    var property = FindProperty(properties, memberName, options);
                     if (property != null)
                     {
                         if (property.Name == nameof(Exception.InnerException))
                         {
-                            blueprints.Add(new MemberArgument(memberName, null));
+                            blueprints.Add(new MemberArgument(property.Name, null));
                         }
                         else
                         {
@@ -97,22 +98,27 @@ public class ExceptionConverter : JsonConverter<Exception>
                             {
                                 propertyValue = element.GetRawText();
                             }
-                            blueprints.Add(new MemberArgument(memberName, propertyValue));
+                            blueprints.Add(new MemberArgument(property.Name, propertyValue));
                         }
                     }
                     else
                     {
-                        if (memberName.Equals("type", StringComparison.OrdinalIgnoreCase))
+                        if (IsMember(memberName, "Type", options))
                         {
                             typeToConvert = Formatter.GetType(reader.GetString());
                             properties = typeToConvert.GetProperties(MemberReflection.CreateFlags(o => o.ExcludeStatic = true)).ToList();
-                            blueprints.Add(new MemberArgument(memberName, typeToConvert));
+                            blueprints.Add(new MemberArgument("Type", typeToConvert));
+                        }
+                        else
+                        {
+                            reader.TrySkip(); // the content of an unknown member does not describe the exception
                         }
                     }
                     break;
                 case JsonTokenType.Comment:
                     break;
                 case JsonTokenType.EndObject:
+                    if (reader.CurrentDepth == exceptionDepth) { return stack; } // what follows does not belong to the exception
                     break;
                 default:
                     break;
@@ -124,17 +130,22 @@ public class ExceptionConverter : JsonConverter<Exception>
         return stack;
     }
 
-    private static string MapOrDefault(string memberName)
+    private static PropertyInfo FindProperty(List<PropertyInfo> properties, string memberName, JsonSerializerOptions options)
     {
-        switch (memberName.ToLowerInvariant())
-        {
-            case "inner":
-                return nameof(Exception.InnerException);
-            case "stack":
-                return nameof(Exception.StackTrace);
-            default:
-                return memberName;
-        }
+        var candidates = properties.Where(pi => options.SetPropertyName(pi.Name) == memberName).ToList();
+        return candidates.Count == 1 ? candidates[0] : properties.SingleOrDefault(pi => pi.Name.Equals(memberName, StringComparison.OrdinalIgnoreCase)); // when the naming policy gives no unique answer, match the name of the property itself
+    }
+
+    private static string MapOrDefault(string memberName, JsonSerializerOptions options)
+    {
+        if (IsMember(memberName, "Inner", options)) { return nameof(Exception.InnerException); }
+        if (IsMember(memberName, "Stack", options)) { return nameof(Exception.StackTrace); }
+        return memberName;
+    }
+
+    private static bool IsMember(string memberName, string name, JsonSerializerOptions options)
+    {
+        return memberName.Equals(name, StringComparison.OrdinalIgnoreCase) || options.SetPropertyName(name) == memberName;
     }
 
     /// <summary>

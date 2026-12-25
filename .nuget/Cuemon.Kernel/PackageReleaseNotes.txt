@@ -8,7 +8,7 @@ Availability: .NET 11, .NET 10 and .NET Standard 2.0
 - ADDED AsyncRunAttempt class in the Cuemon.Threading namespace that provides information about an unsuccessful attempt; attempt number, elapsed time, delay before the next attempt and failure
 - ADDED ExceptionFilter property to the AsyncRunOptions class in the Cuemon.Threading namespace that determines the exceptions that justify another attempt; every recoverable exception does by default, as before
 - ADDED RetryCallback property to the AsyncRunOptions class in the Cuemon.Threading namespace that is invoked with an AsyncRunAttempt before waiting for the next attempt
-- ADDED overload of the RunUntilSuccessfulOrTimeoutAsync method to the Awaiter class in the Cuemon.Threading namespace that returns a ConditionalValue{TResult}
+- ADDED RunUntilSuccessfulOrTimeoutWithResultAsync method to the Awaiter class in the Cuemon.Threading namespace that returns a ConditionalValue{TResult}
 
 # Improvements
 - OPTIMIZED ByteOrderMark class in the Cuemon.Text namespace to detect the absence of a byte order mark without throwing and catching an exception

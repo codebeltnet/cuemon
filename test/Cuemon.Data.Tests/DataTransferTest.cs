@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Data;
+using System.IO;
 using System.Linq;
 using Codebelt.Extensions.Xunit;
 using Xunit;
@@ -79,6 +80,55 @@ public class DataTransferTest : Test
         Assert.Equal(4, columns.Count);
         Assert.Equal("Created", columns[2].Name);
         Assert.Equal(typeof(DateTime), columns[2].DataType);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetRows_ShouldPreserveMissingValue_WhenOtherRowsHaveValue(bool useDbNull)
+    {
+        using var reader = CreateQuantityReader(useDbNull ? DBNull.Value : null);
+
+        var rows = DataTransfer.GetRows(reader);
+
+        Assert.Equal(new object[] { null, 2, null }, rows.Select(row => row["Quantity"]));
+        Assert.Equal(new object[] { "alpha", "beta", "gamma" }, rows.Select(row => row["Name"]));
+    }
+
+    [Fact]
+    public void GetRows_ShouldPreserveMissingValue_WhenColumnIsValueType()
+    {
+        var table = new DataTable();
+        table.Columns.Add("Quantity", typeof(int));
+        table.Rows.Add(DBNull.Value);
+        table.Rows.Add(2);
+        using var reader = table.CreateDataReader();
+
+        var rows = DataTransfer.GetRows(reader);
+
+        Assert.Equal(new object[] { null, 2 }, rows.Select(row => row["Quantity"]));
+        Assert.Equal(typeof(int), rows[0].Columns["Quantity"].DataType);
+    }
+
+    [Fact]
+    public void GetColumns_ShouldDescribeMissingValueAsObject()
+    {
+        using var reader = CreateQuantityReader(null);
+
+        Assert.True(reader.Read());
+        Assert.Equal(new[] { typeof(object), typeof(string) }, DataTransfer.GetColumns(reader).Select(column => column.DataType));
+        Assert.True(reader.Read());
+        Assert.Equal(new[] { typeof(int), typeof(string) }, DataTransfer.GetColumns(reader).Select(column => column.DataType));
+    }
+
+    private static DsvDataReader CreateQuantityReader(object missingValue)
+    {
+        var stream = new MemoryStream(Convertible.GetBytes("Quantity;Name\n;alpha\n2;beta\n;gamma"));
+        return new DsvDataReader(new StreamReader(stream), parser: value =>
+        {
+            if (value.Length == 0) { return missingValue; }
+            return int.TryParse(value, out var quantity) ? quantity : value;
+        }, setup: o => o.Delimiter = ";");
     }
 
     private static DataTable CreateDataTable()

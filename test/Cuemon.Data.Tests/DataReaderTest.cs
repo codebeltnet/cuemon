@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Specialized;
 using System.Data;
+using System.IO;
+using System.Linq;
 using Codebelt.Extensions.Xunit;
 using Xunit;
 
@@ -60,6 +62,65 @@ public class DataReaderTest : Test
         Assert.False(reader.NextResult());
         reader.Close();
         Assert.True(reader.IsClosed);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(12, 12)]
+    [InlineData(13, 12)]
+    public void GetValues_ShouldCopyWhatFits_WhenArrayHasDifferentLength(int length, int expected)
+    {
+        using var sut = new TestDataReader();
+        Assert.True(sut.Read());
+        var untouched = new object();
+        var values = Enumerable.Repeat(untouched, length).ToArray();
+
+        Assert.Equal(expected, sut.GetValues(values));
+        Assert.Equal(Enumerable.Range(0, expected).Select(sut.GetValue), values.Take(expected));
+        Assert.All(values.Skip(expected), value => Assert.Same(untouched, value));
+    }
+
+    [Fact]
+    public void ShouldExposeMissingValue_WhenParserReturnsNull()
+    {
+        using var sut = new DsvDataReader(CreateStreamReader("Quantity;Name\n;alpha\n2;beta"), parser: ParseQuantity, setup: o => o.Delimiter = ";");
+
+        Assert.True(sut.Read());
+        var values = new object[2];
+        Assert.Equal(2, sut.GetValues(values));
+        Assert.Equal(new object[] { null, "alpha" }, values);
+        Assert.Null(sut.GetValue(0));
+        Assert.Null(sut.GetString(0));
+        Assert.True(sut.IsDBNull(0));
+        Assert.Equal(typeof(object), sut.GetFieldType(0));
+        Assert.Equal(typeof(string), sut.GetFieldType(1));
+
+        Assert.True(sut.Read());
+        Assert.False(sut.IsDBNull(0));
+        Assert.Equal(typeof(int), sut.GetFieldType(0));
+    }
+
+    [Fact]
+    public void ShouldExposeMissingValue_WhenParserReturnsDBNull()
+    {
+        using var sut = new DsvDataReader(CreateStreamReader("Quantity;Name\n;alpha"), parser: s => s.Length == 0 ? DBNull.Value : s, setup: o => o.Delimiter = ";");
+
+        Assert.True(sut.Read());
+        Assert.Same(DBNull.Value, sut.GetValue(0));
+        Assert.True(sut.IsDBNull(0));
+        Assert.Equal(typeof(DBNull), sut.GetFieldType(0));
+    }
+
+    private static StreamReader CreateStreamReader(string value)
+    {
+        return new StreamReader(new MemoryStream(Convertible.GetBytes(value)));
+    }
+
+    private static object ParseQuantity(string value)
+    {
+        if (value.Length == 0) { return null; }
+        return int.TryParse(value, out var quantity) ? quantity : value;
     }
 
     private sealed class TestDataReader : DataReader<IOrderedDictionary>

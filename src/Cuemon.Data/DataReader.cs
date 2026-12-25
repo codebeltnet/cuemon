@@ -173,10 +173,10 @@ public abstract class DataReader<TRead> : Disposable, IDataReader
     /// Gets the <see cref="Type" /> information corresponding to the type of <see cref="System.Object" /> that would be returned from <see cref="IDataRecord.GetValue(System.Int32)" />.
     /// </summary>
     /// <param name="i">The index of the field to find.</param>
-    /// <returns>The <see cref="Type" /> information corresponding to the type of <see cref="System.Object" /> that would be returned from <see cref="IDataRecord.GetValue(System.Int32)" />.</returns>
+    /// <returns>The <see cref="Type" /> information corresponding to the type of <see cref="System.Object" /> that would be returned from <see cref="IDataRecord.GetValue(System.Int32)" />; <see cref="object"/> when the value is <c>null</c>.</returns>
     public Type GetFieldType(int i)
     {
-        return GetValue(i).GetType();
+        return GetValue(i)?.GetType() ?? typeof(object);
     }
 
     /// <summary>
@@ -314,11 +314,12 @@ public abstract class DataReader<TRead> : Disposable, IDataReader
     /// Populates an array of objects with the column values of the current record.
     /// </summary>
     /// <param name="values">An array of <see cref="System.Object" /> to copy the attribute fields into.</param>
-    /// <returns>The number of instances of <see cref="System.Object" /> in the array.</returns>
+    /// <returns>The number of instances of <see cref="System.Object" /> copied to the array.</returns>
+    /// <remarks>The array can be shorter or longer than <see cref="FieldCount"/>; only the values that fit are copied, and surplus elements are left unchanged.</remarks>
     public int GetValues(object[] values)
     {
         Validator.ThrowIfNull(values);
-        var length = FieldCount;
+        var length = Math.Min(values.Length, FieldCount);
         for (var i = 0; i < length; i++)
         {
             values[i] = GetValue(i);

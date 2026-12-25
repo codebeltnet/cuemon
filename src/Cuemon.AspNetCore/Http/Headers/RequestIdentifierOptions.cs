@@ -9,6 +9,8 @@ namespace Cuemon.AspNetCore.Http.Headers;
 /// </summary>
 public class RequestIdentifierOptions : IValidatableParameterObject
 {
+    private readonly IRequestToken _defaultToken = new RequestToken();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="RequestIdentifierOptions"/> class.
     /// </summary>
@@ -25,26 +27,31 @@ public class RequestIdentifierOptions : IValidatableParameterObject
     ///     </item>
     ///     <item>
     ///         <term><see cref="Token"/></term>
-    ///         <description><c>DynamicRequest.Create(Guid.NewGuid().ToString("N")</c></description>
+    ///         <description><c>new RequestToken();</c></description>
     ///     </item>
     /// </list>
     /// </remarks>
     public RequestIdentifierOptions()
     {
         HeaderName = HttpHeaderNames.XRequestId;
-        Token = new RequestToken();
+        Token = _defaultToken;
     }
 
     /// <summary>
-    /// Gets or sets the name of the correlation identifier HTTP header.
+    /// Gets or sets the name of the request identifier HTTP header.
     /// </summary>
-    /// <value>The name of the correlation identifier HTTP header.</value>
+    /// <value>The name of the request identifier HTTP header.</value>
     public string HeaderName { get; set; }
 
     /// <summary>
     /// Gets or sets the <see cref="IRequestToken"/> that provides a Request ID implementation.
     /// </summary>
     /// <value>The <see cref="IRequestToken"/> that provides a Request ID implementation.</value>
+    /// <remarks>
+    /// The initial value denotes that <see cref="RequestIdentifierMiddleware"/> generates a new identifier for every request; the identifier of the initial value itself is never used.
+    /// A specified value is used as is, hence a <see cref="RequestToken"/> assigned here is shared by all requests.
+    /// Read the identifier of the current request from <see cref="Microsoft.AspNetCore.Http.HttpContext.Items"/> using <see cref="RequestIdentifierMiddleware.HttpContextItemsKey"/>.
+    /// </remarks>
     public IRequestToken Token { get; set; }
 
     /// <summary>
@@ -59,5 +66,10 @@ public class RequestIdentifierOptions : IValidatableParameterObject
     {
         Validator.ThrowIfInvalidState(Condition.IsNull(HeaderName) || Condition.IsEmpty(HeaderName) || Condition.IsWhiteSpace(HeaderName));
         Validator.ThrowIfInvalidState(Token == null);
+    }
+
+    internal string GetRequestId()
+    {
+        return ReferenceEquals(Token, _defaultToken) ? new RequestToken().RequestId : Token.RequestId; // the default token lives as long as the options; hence it cannot identify more than one request
     }
 }

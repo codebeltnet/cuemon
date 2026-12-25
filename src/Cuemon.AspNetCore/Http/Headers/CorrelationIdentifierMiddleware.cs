@@ -40,7 +40,7 @@ public class CorrelationIdentifierMiddleware : ConfigurableMiddleware<Correlatio
     /// <returns>A task that represents the execution of this middleware.</returns>
     public override Task InvokeAsync(HttpContext context)
     {
-        if (!context.Request.Headers.TryGetValue(Options.HeaderName, out var correlationId)) { correlationId = Options.Token.CorrelationId; }
+        if (!context.Request.Headers.TryGetValue(Options.HeaderName, out var correlationId)) { correlationId = Options.GetCorrelationId(); }
         Decorator.Enclose(context.Items).TryAdd(HttpContextItemsKey, correlationId);
         context.Response.OnStarting(() =>
         {

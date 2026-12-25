@@ -9,6 +9,8 @@ namespace Cuemon.AspNetCore.Http.Headers;
 /// </summary>
 public class CorrelationIdentifierOptions : IValidatableParameterObject
 {
+    private readonly ICorrelationToken _defaultToken = new CorrelationToken();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="CorrelationIdentifierOptions"/> class.
     /// </summary>
@@ -32,7 +34,7 @@ public class CorrelationIdentifierOptions : IValidatableParameterObject
     public CorrelationIdentifierOptions()
     {
         HeaderName = HttpHeaderNames.XCorrelationId;
-        Token = new CorrelationToken();
+        Token = _defaultToken;
     }
 
     /// <summary>
@@ -45,6 +47,11 @@ public class CorrelationIdentifierOptions : IValidatableParameterObject
     /// Gets or sets the <see cref="ICorrelationToken"/> that provides a Correlation ID implementation.
     /// </summary>
     /// <value>The <see cref="ICorrelationToken"/> that provides a Correlation ID implementation.</value>
+    /// <remarks>
+    /// The initial value denotes that <see cref="CorrelationIdentifierMiddleware"/> generates a new identifier for every request without a correlation identifier; the identifier of the initial value itself is never used.
+    /// A specified value is used as is, hence a <see cref="CorrelationToken"/> assigned here is shared by all requests without a correlation identifier.
+    /// Read the identifier of the current request from <see cref="Microsoft.AspNetCore.Http.HttpContext.Items"/> using <see cref="CorrelationIdentifierMiddleware.HttpContextItemsKey"/>.
+    /// </remarks>
     public ICorrelationToken Token { get; set; }
 
     /// <summary>
@@ -59,5 +66,10 @@ public class CorrelationIdentifierOptions : IValidatableParameterObject
     {
         Validator.ThrowIfInvalidState(Condition.IsNull(HeaderName) || Condition.IsEmpty(HeaderName) || Condition.IsWhiteSpace(HeaderName));
         Validator.ThrowIfInvalidState(Token == null);
+    }
+
+    internal string GetCorrelationId()
+    {
+        return ReferenceEquals(Token, _defaultToken) ? new CorrelationToken().CorrelationId : Token.CorrelationId; // the default token lives as long as the options; hence it cannot identify more than one correlation
     }
 }

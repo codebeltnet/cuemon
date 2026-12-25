@@ -40,7 +40,7 @@ public class RequestIdentifierMiddleware : ConfigurableMiddleware<RequestIdentif
     /// <returns>A task that represents the execution of this middleware.</returns>
     public override Task InvokeAsync(HttpContext context)
     {
-        var requestId = Options.Token.RequestId;
+        var requestId = Options.GetRequestId();
         Decorator.Enclose(context.Items).TryAdd(HttpContextItemsKey, requestId);
         context.Response.OnStarting(() =>
         {

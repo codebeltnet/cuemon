@@ -97,7 +97,8 @@ public class HttpWatcher : Watcher
     {
         using (var response = await manager.HttpGetAsync(Location).ConfigureAwait(false))
         {
-            var currentChecksum = HashFactory().ComputeHash(await response.Content.ReadAsStreamAsync().ConfigureAwait(false)).ToHexadecimalString();
+            var body = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var currentChecksum = (await HashFactory().ComputeHashAsync(body).ConfigureAwait(false)).ToHexadecimalString();
 
             Checksum ??= currentChecksum;
             if (!Checksum.Equals(currentChecksum, StringComparison.OrdinalIgnoreCase))

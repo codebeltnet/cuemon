@@ -163,6 +163,7 @@ public static partial class AdvancedParallelFactory
     private static IReadOnlyCollection<TResult> WhileResultCore<TReader, TElement, TWorker, TResult>(ForwardIterator<TReader, TElement> iterator, FuncFactory<TWorker, TResult> workerFactory, Action<AsyncTaskFactoryOptions> setup)
         where TWorker : MutableTuple<TElement>
     {
-        return new FuncWhileSynchronousLoop<TReader, TElement, TResult>(iterator, setup).GetResult(workerFactory);
+        Validator.ThrowIfInvalidConfigurator(setup, out var options);
+        return new SynchronousLoop<TElement>(iterator, options).Run(workerFactory);
     }
 }

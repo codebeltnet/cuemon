@@ -67,6 +67,35 @@ public class EnumerableExtensionsTest : Test
     }
 
     [Fact]
+    public void Chunk_ShouldYieldEveryElementExactlyOnce_WhenSourceIsDestructive()
+    {
+        var source = new Queue<int>(Enumerable.Range(0, 100));
+        var sut = Drain(source).Chunk(10);
+        var actual = new List<int>();
+        var partitions = 0;
+
+        while (sut.HasPartitions)
+        {
+            actual.AddRange(sut);
+            partitions++;
+        }
+
+        Assert.Equal(Enumerable.Range(0, 100), actual);
+        Assert.Equal(10, partitions);
+        Assert.Equal(100, sut.IteratedCount);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Chunk_ShouldThrowArgumentOutOfRangeException_WhenSizeIsLowerThanOrEqualToZero(int size)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Enumerable.Range(0, 5).Chunk(size));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Enumerable.Range(0, 5).ToPartitioner(size));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new HashSet<int> { 1, 2, 3 }.ToPartitioner(size));
+    }
+
+    [Fact]
     public void Shuffle_ShouldShuffleCollection()
     {
         var sut1 = Enumerable.Range(0, 1024).ToList();
@@ -387,5 +416,10 @@ public class EnumerableExtensionsTest : Test
         };
 
         Assert.Throws<ArgumentNullException>(() => sut.ToDictionary(null));
+    }
+
+    private static IEnumerable<int> Drain(Queue<int> source)
+    {
+        while (source.Count > 0) { yield return source.Dequeue(); }
     }
 }

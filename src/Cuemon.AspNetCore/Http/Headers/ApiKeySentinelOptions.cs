@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Cuemon.Configuration;
 using Cuemon.Net.Http;
 
@@ -64,7 +65,7 @@ public class ApiKeySentinelOptions : IValidatableParameterObject
             var apiKeyIsNullOrWhiteSpace = string.IsNullOrWhiteSpace(apiKey);
             var forbidden = !apiKeyIsNullOrWhiteSpace &&
                             AllowedKeys.Count > 0 &&
-                            !AllowedKeys.Any(allowedApiKey => apiKey.Equals(allowedApiKey, StringComparison.OrdinalIgnoreCase));
+                            !IsAllowed(apiKey);
 
             if (apiKeyIsNullOrWhiteSpace || (forbidden && UseGenericResponse))
             {
@@ -146,5 +147,17 @@ public class ApiKeySentinelOptions : IValidatableParameterObject
         Validator.ThrowIfInvalidState(ResponseHandler == null);
         Validator.ThrowIfInvalidState(AllowedKeys == null);
         Validator.ThrowIfInvalidState((int)GenericClientStatusCode < 400 || (int)GenericClientStatusCode > 499);
+    }
+
+    private bool IsAllowed(string apiKey)
+    {
+        var allowed = false;
+        var candidate = MemoryMarshal.AsBytes(apiKey.ToUpperInvariant().AsSpan());
+        foreach (var allowedKey in AllowedKeys) // compares every key, so that the time spent does not disclose which one is a match
+        {
+            allowed |= CryptographicOperations.FixedTimeEquals(candidate, MemoryMarshal.AsBytes((allowedKey?.ToUpperInvariant()).AsSpan()))
+                       && apiKey.Equals(allowedKey, StringComparison.OrdinalIgnoreCase); // only evaluated for a match; rejects letters that merely have the same uppercase letter, e.g., U+017F
+        }
+        return allowed;
     }
 }

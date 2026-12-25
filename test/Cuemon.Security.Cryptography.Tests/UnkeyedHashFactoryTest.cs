@@ -1,5 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
 using Codebelt.Extensions.Xunit;
+using Cuemon.Assets;
 using Xunit;
 
 namespace Cuemon.Security.Cryptography;
@@ -81,5 +88,172 @@ public class UnkeyedHashFactoryTest : Test
         Assert.Equal("d174ab98d277d9f5a5611c2c9f419d9f", h.ComputeHash(Decorator.Enclose(Alphanumeric.LettersAndNumbers).ToStream()).ToHexadecimalString());
         Assert.Equal("781e5e245d69b566979b86e28d23f2c7", h.ComputeHash(Alphanumeric.Numbers).ToHexadecimalString());
         Assert.Equal("fb7b8d4f62e2be708ceca1114b439d5d", h.ComputeHash(212).ToHexadecimalString());
+    }
+
+    public static IEnumerable<object[]> GetAlgorithms()
+    {
+        return Enum.GetValues(typeof(UnkeyedCryptoAlgorithm)).Cast<UnkeyedCryptoAlgorithm>().Select(algorithm => new object[] { algorithm });
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldMatchPlatformImplementation(UnkeyedCryptoAlgorithm algorithm)
+    {
+        var sut = UnkeyedHashFactory.CreateCrypto(algorithm);
+        foreach (var length in new[] { 0, 1, 55, 56, 63, 64, 65, 111, 112, 127, 128, 129, 4095, 4096, 4097, 81919, 81920, 81921, 300000 }) // around the block size of the algorithms and the size of buffers
+        {
+            var content = GeneratedStream.GetContent(length);
+            var expected = ComputePlatformHash(algorithm, content);
+
+            Assert.Equal(expected, sut.ComputeHash(content).GetBytes());
+            Assert.Equal(expected, sut.ComputeHash(new MemoryStream(content)).GetBytes());
+            Assert.Equal(expected, sut.ComputeHash(new GeneratedStream(length)).GetBytes());
+            Assert.Equal(expected, sut.ComputeHash(new GeneratedStream(length, false, 1000)).GetBytes());
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldHashEntireStream_AndRestorePosition_WhenStreamCanSeek(UnkeyedCryptoAlgorithm algorithm)
+    {
+        using (var stream = new GeneratedStream(200000).Skip(5))
+        {
+            Assert.Equal(ComputePlatformHash(algorithm, GeneratedStream.GetContent(200000)), UnkeyedHashFactory.CreateCrypto(algorithm).ComputeHash(stream).GetBytes());
+            Assert.Equal(5, stream.Position);
+            Assert.False(stream.IsDisposed);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldHashRemainder_WhenStreamCannotSeek(UnkeyedCryptoAlgorithm algorithm)
+    {
+        using (var stream = new GeneratedStream(200000, false).Skip(5))
+        {
+            Assert.Equal(ComputePlatformHash(algorithm, GeneratedStream.GetContent(200000).Skip(5).ToArray()), UnkeyedHashFactory.CreateCrypto(algorithm).ComputeHash(stream).GetBytes());
+            Assert.False(stream.IsDisposed);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldThrow_WhenInputIsInvalid(UnkeyedCryptoAlgorithm algorithm)
+    {
+        var sut = UnkeyedHashFactory.CreateCrypto(algorithm);
+        var disposed = new GeneratedStream(10, false);
+        disposed.Dispose();
+
+        Assert.Throws<ArgumentNullException>(() => sut.ComputeHash((byte[])null));
+        Assert.Throws<ArgumentNullException>(() => sut.ComputeHash((Stream)null));
+        Assert.Throws<ObjectDisposedException>(() => sut.ComputeHash(disposed));
+        Assert.Equal(ComputePlatformHash(algorithm, new byte[] { 1 }), sut.ComputeHash(new byte[] { 1 }).GetBytes()); // remains usable
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldBeThreadSafe_WhenInstanceIsShared(UnkeyedCryptoAlgorithm algorithm)
+    {
+        var sut = UnkeyedHashFactory.CreateCrypto(algorithm);
+        var expected = Enumerable.Range(0, 64).Select(i => ComputePlatformHash(algorithm, GeneratedStream.GetContent(i * 100))).ToList();
+
+        Parallel.For(0, 640, i =>
+        {
+            Assert.Equal(expected[i % 64], sut.ComputeHash(GeneratedStream.GetContent(i % 64 * 100)).GetBytes());
+            Assert.Equal(expected[i % 64], sut.ComputeHash(new GeneratedStream(i % 64 * 100)).GetBytes());
+        });
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public async Task ComputeHashAsync_ShouldMatchPlatformImplementation(UnkeyedCryptoAlgorithm algorithm)
+    {
+        var sut = UnkeyedHashFactory.CreateCrypto(algorithm);
+        foreach (var length in new[] { 0, 1, 64, 128, 4096, 81920, 81921, 300000 })
+        {
+            var expected = ComputePlatformHash(algorithm, GeneratedStream.GetContent(length));
+            using (var stream = new GeneratedStream(length) { AllowSynchronousRead = false }.Skip(Math.Min(length, 5)))
+            {
+                Assert.Equal(expected, (await sut.ComputeHashAsync(stream)).GetBytes());
+                Assert.Equal(Math.Min(length, 5), stream.Position);
+                Assert.False(stream.IsDisposed);
+            }
+            using (var stream = new GeneratedStream(length, false, 1000) { AllowSynchronousRead = false })
+            {
+                Assert.Equal(expected, (await sut.ComputeHashAsync(stream)).GetBytes());
+                Assert.False(stream.IsDisposed);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ComputeHashAsync_ShouldStopReading_WhenCancellationIsRequested(bool canSeek)
+    {
+        using (var cts = new CancellationTokenSource())
+        using (var stream = new GeneratedStream(1000000, canSeek, 1000))
+        {
+            stream.OnRead = reads =>
+            {
+                if (reads == 3) { cts.Cancel(); }
+            };
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => UnkeyedHashFactory.CreateCryptoSha256().ComputeHashAsync(stream, o => o.CancellationToken = cts.Token));
+
+            Assert.Equal(3, stream.Reads);
+            Assert.False(stream.IsDisposed);
+        }
+    }
+
+    [Fact]
+    public void ComputeHashAsync_ShouldThrowArgumentNullException_BeforeReturningTask()
+    {
+        Assert.Throws<ArgumentNullException>("input", () => { _ = UnkeyedHashFactory.CreateCryptoSha256().ComputeHashAsync(null); });
+    }
+
+#if NET10_0_OR_GREATER
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ComputeHash_ShouldNotBufferEntireStream(bool canSeek)
+    {
+        const int size = 8 * 1024 * 1024;
+        var sut = UnkeyedHashFactory.CreateCryptoSha256();
+        sut.ComputeHash(new GeneratedStream(1, canSeek));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        sut.ComputeHash(new GeneratedStream(size, canSeek));
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, size / 16);
+    }
+#endif
+
+    private static byte[] ComputePlatformHash(UnkeyedCryptoAlgorithm algorithm, byte[] content)
+    {
+        using (var platform = CreatePlatformAlgorithm(algorithm))
+        {
+            return platform.ComputeHash(content);
+        }
+    }
+
+    private static HashAlgorithm CreatePlatformAlgorithm(UnkeyedCryptoAlgorithm algorithm)
+    {
+        switch (algorithm)
+        {
+            case UnkeyedCryptoAlgorithm.Md5:
+                return MD5.Create();
+            case UnkeyedCryptoAlgorithm.Sha1:
+                return SHA1.Create();
+            case UnkeyedCryptoAlgorithm.Sha256:
+                return SHA256.Create();
+            case UnkeyedCryptoAlgorithm.Sha384:
+                return SHA384.Create();
+            case UnkeyedCryptoAlgorithm.Sha512:
+                return SHA512.Create();
+            case UnkeyedCryptoAlgorithm.Sha512Slash256:
+                return new SHA512256(); // not provided by the platform; verified by the test vectors of SHA512256Test
+            default:
+                throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, null);
+        }
     }
 }

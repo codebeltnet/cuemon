@@ -141,6 +141,10 @@ public static partial class ParallelFactory
     private static IReadOnlyCollection<TResult> ForEachResultCore<TSource, TWorker, TResult>(IEnumerable<TSource> source, FuncFactory<TWorker, TResult> workerFactory, Action<AsyncTaskFactoryOptions> setup)
         where TWorker : MutableTuple<TSource>
     {
-        return new FuncForEachSynchronousLoop<TSource, TResult>(source, setup).GetResult(workerFactory);
+        Validator.ThrowIfInvalidConfigurator(setup, out var options);
+        using (var enumerator = source.GetEnumerator())
+        {
+            return new SynchronousLoop<TSource>(new ForwardIterator<IEnumerator<TSource>, TSource>(enumerator, enumerator.MoveNext, e => e.Current), options).Run(workerFactory);
+        }
     }
 }

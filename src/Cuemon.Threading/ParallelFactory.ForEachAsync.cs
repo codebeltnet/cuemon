@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Cuemon.Collections.Generic;
 
 namespace Cuemon.Threading;
 public static partial class ParallelFactory
@@ -127,21 +126,17 @@ public static partial class ParallelFactory
         return ForEachCoreAsync(source, AsyncActionFactory.Create(worker, default, arg1, arg2, arg3, arg4, arg5), setup);
     }
 
-    private static async Task ForEachCoreAsync<TSource, TWorker>(IEnumerable<TSource> source, AsyncActionFactory<TWorker> workerFactory, Action<AsyncWorkloadOptions> setup) where TWorker : MutableTuple<TSource>
+    private static Task ForEachCoreAsync<TSource, TWorker>(IEnumerable<TSource> source, AsyncActionFactory<TWorker> workerFactory, Action<AsyncWorkloadOptions> setup) where TWorker : MutableTuple<TSource>
     {
-        var options = Patterns.Configure(setup);
-        var partitioner = new PartitionerEnumerable<TSource>(source, options.PartitionSize);
+        Validator.ThrowIfInvalidConfigurator(setup, out var options);
+        return ForEachCoreAsync(source, workerFactory, options);
+    }
 
-        while (partitioner.HasPartitions)
+    private static async Task ForEachCoreAsync<TSource, TWorker>(IEnumerable<TSource> source, AsyncActionFactory<TWorker> workerFactory, AsyncWorkloadOptions options) where TWorker : MutableTuple<TSource>
+    {
+        using (var enumerator = source.GetEnumerator())
         {
-            var queue = new List<Task>();
-            foreach (var item in partitioner)
-            {
-                workerFactory.GenericArguments.Arg1 = item;
-                queue.Add(workerFactory.ExecuteMethodAsync(options.CancellationToken));
-            }
-            if (queue.Count == 0) { break; }
-            await Task.WhenAll(queue).ConfigureAwait(false);
+            await new AsynchronousLoop<TSource>(new ForwardIterator<IEnumerator<TSource>, TSource>(enumerator, enumerator.MoveNext, e => e.Current), options).RunAsync(workerFactory).ConfigureAwait(false);
         }
     }
 }

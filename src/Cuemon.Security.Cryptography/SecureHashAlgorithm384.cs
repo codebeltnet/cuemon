@@ -19,7 +19,7 @@ public sealed class SecureHashAlgorithm384 : UnkeyedCryptoHash<SHA384>
     /// Initializes a new instance of the <see cref="SecureHashAlgorithm384"/> class.
     /// </summary>
     /// <param name="setup">The <see cref="ConvertibleOptions" /> which may be configured.</param>
-    public SecureHashAlgorithm384(Action<ConvertibleOptions> setup = null) : base(SHA384.Create, setup)
+    public SecureHashAlgorithm384(Action<ConvertibleOptions> setup = null) : base(HashAlgorithmName.SHA384, SHA384.Create, setup)
     {
     }
 }

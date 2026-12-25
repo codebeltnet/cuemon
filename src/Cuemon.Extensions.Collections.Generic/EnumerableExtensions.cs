@@ -15,14 +15,18 @@ public static class EnumerableExtensions
     /// <typeparam name="T">The type of the elements of <paramref name="source" />.</typeparam>
     /// <param name="source">An <see cref="IEnumerable{T}" /> to extend.</param>
     /// <param name="size">The amount of elements to process at a time.</param>
-    /// <returns>An <see cref="IEnumerable{T}" /> that contains no more than the specified <paramref name="size" /> of elements from the <paramref name="source" /> sequence.</returns>
+    /// <returns>A <see cref="PartitionerEnumerable{T}" /> that, each time it is iterated, provides the next elements from the <paramref name="source" /> sequence; never more than the specified <paramref name="size" />.</returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="source"/> is null.
     /// </exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="size"/> is less or equal to 0.
     /// </exception>
-    /// <remarks>The original <paramref name="source"/> is reduced equivalent to the number of elements in the returned sequence.</remarks>
+    /// <remarks>
+    /// Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first chunk only.<br/>
+    /// This is not equivalent to the method of the same name from <c>System.Linq</c> (.NET 6 and later), which returns a sequence of arrays. In contrast, this method provides the elements of a chunk one at a time without buffering them.<br/>
+    /// When both namespaces are imported, a call that specifies <paramref name="size"/> is ambiguous to the compiler; <see cref="ToPartitioner{T}"/> is equivalent to this method and does not have this limitation.
+    /// </remarks>
     public static PartitionerEnumerable<T> Chunk<T>(this IEnumerable<T> source, int size = 128)
     {
         Validator.ThrowIfNull(source);
@@ -190,6 +194,10 @@ public static class EnumerableExtensions
     /// <param name="source">An <see cref="IEnumerable{T}" /> to extend.</param>
     /// <param name="partitionSize">The size of the partitions.</param>
     /// <returns>An instance of <see cref="PartitionerEnumerable{T}"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="partitionSize" /> is lower than or equal to 0.
+    /// </exception>
+    /// <remarks>Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first partition only.</remarks>
     public static PartitionerEnumerable<T> ToPartitioner<T>(this IEnumerable<T> source, int partitionSize = 128)
     {
         return new PartitionerEnumerable<T>(source, partitionSize);

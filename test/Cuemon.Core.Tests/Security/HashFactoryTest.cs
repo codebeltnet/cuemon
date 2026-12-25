@@ -1,5 +1,12 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Codebelt.Extensions.Xunit;
+using Cuemon.Assets;
 using Xunit;
 
 namespace Cuemon.Security;
@@ -299,5 +306,116 @@ public class HashFactoryTest : Test
         });
         var hPreset = HashFactory.CreateCrc64GoIso();
         Assert.Equal(hPreset.ComputeHash(input).ToHexadecimalString().ToUpper(), hParam.ComputeHash(input).ToHexadecimalString().ToUpper());
+    }
+
+    public static IEnumerable<object[]> GetAlgorithms()
+    {
+        foreach (var byteOrder in new[] { Endianness.LittleEndian, Endianness.BigEndian })
+        {
+            foreach (var algorithm in new[] { FowlerNollVoAlgorithm.Fnv1, FowlerNollVoAlgorithm.Fnv1a })
+            {
+                Action<FowlerNollVoOptions> setup = o =>
+                {
+                    o.Algorithm = algorithm;
+                    o.ByteOrder = byteOrder;
+                };
+                yield return new object[] { HashFactory.CreateFnv32(setup) };
+                yield return new object[] { HashFactory.CreateFnv64(setup) };
+                yield return new object[] { HashFactory.CreateFnv128(setup) };
+                yield return new object[] { HashFactory.CreateFnv1024(setup) };
+            }
+        }
+        foreach (var algorithm in Enum.GetValues(typeof(CyclicRedundancyCheckAlgorithm)).Cast<CyclicRedundancyCheckAlgorithm>())
+        {
+            yield return new object[] { HashFactory.CreateCrc(algorithm) };
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldBeIdenticalForBytesAndStreams(Hash sut)
+    {
+        foreach (var length in new[] { 0, 1, 1000, 5000 })
+        {
+            var content = GeneratedStream.GetContent(length);
+            var expected = sut.ComputeHash(content).GetBytes();
+
+            Assert.Equal(expected, sut.ComputeHash(new MemoryStream(content)).GetBytes());
+            using (var stream = new GeneratedStream(length).Skip(Math.Min(length, 5)))
+            {
+                Assert.Equal(expected, sut.ComputeHash(stream).GetBytes());
+                Assert.Equal(Math.Min(length, 5), stream.Position);
+                Assert.False(stream.IsDisposed);
+            }
+            using (var stream = new GeneratedStream(length, false, 1000))
+            {
+                Assert.Equal(expected, sut.ComputeHash(stream).GetBytes());
+                Assert.False(stream.IsDisposed);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ComputeHash_ShouldBeIdenticalForBytesAndStreams_WhenContentExceedsSizeOfBuffer()
+    {
+        const int length = 200000;
+        var sut = HashFactory.CreateCrc64();
+        var expected = sut.ComputeHash(GeneratedStream.GetContent(length)).GetBytes();
+
+        Assert.Equal(expected, sut.ComputeHash(new GeneratedStream(length)).GetBytes());
+        Assert.Equal(expected, sut.ComputeHash(new GeneratedStream(length, false)).GetBytes());
+        Assert.Equal(expected, (await sut.ComputeHashAsync(new GeneratedStream(length))).GetBytes());
+        Assert.Equal(expected, (await sut.ComputeHashAsync(new GeneratedStream(length, false))).GetBytes());
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldThrow_WhenInputIsInvalid(Hash sut)
+    {
+        var disposed = new GeneratedStream(10, false);
+        disposed.Dispose();
+
+        Assert.Throws<ArgumentNullException>(() => sut.ComputeHash((byte[])null));
+        Assert.Throws<ArgumentNullException>(() => sut.ComputeHash((Stream)null));
+        Assert.Throws<ObjectDisposedException>(() => sut.ComputeHash(disposed));
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public async Task ComputeHashAsync_ShouldBeIdenticalToComputeHash(Hash sut)
+    {
+        foreach (var length in new[] { 0, 1, 5000 })
+        {
+            var expected = sut.ComputeHash(GeneratedStream.GetContent(length)).GetBytes();
+            using (var stream = new GeneratedStream(length) { AllowSynchronousRead = false }.Skip(Math.Min(length, 5)))
+            {
+                Assert.Equal(expected, (await sut.ComputeHashAsync(stream)).GetBytes());
+                Assert.Equal(Math.Min(length, 5), stream.Position);
+                Assert.False(stream.IsDisposed);
+            }
+            using (var stream = new GeneratedStream(length, false, 1000) { AllowSynchronousRead = false })
+            {
+                Assert.Equal(expected, (await sut.ComputeHashAsync(stream)).GetBytes());
+                Assert.False(stream.IsDisposed);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ComputeHashAsync_ShouldHonorCancellation()
+    {
+        var sut = HashFactory.CreateCrc64();
+        using (var cts = new CancellationTokenSource())
+        {
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sut.ComputeHashAsync(new GeneratedStream(10, false), o => o.CancellationToken = cts.Token));
+        }
+    }
+
+    [Fact]
+    public void ComputeHashAsync_ShouldThrowArgumentNullException_BeforeReturningTask()
+    {
+        Assert.Throws<ArgumentNullException>("input", () => { _ = HashFactory.CreateCrc64().ComputeHashAsync(null); });
     }
 }

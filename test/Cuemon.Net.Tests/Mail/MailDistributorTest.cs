@@ -77,6 +77,42 @@ public class MailDistributorTest : Test
         }
     }
 
+    [Fact]
+    public async Task SendAsync_ShouldSendEveryMessage_WhenMailsCanOnlyBeEnumeratedOnce()
+    {
+        var pickupDirectory = Path.Combine(Environment.CurrentDirectory, "MailPickup", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(pickupDirectory);
+        try
+        {
+            var carrierInvocations = 0;
+            var sut = new MailDistributor(() =>
+            {
+                carrierInvocations++;
+                return new SmtpClient()
+                {
+                    DeliveryMethod = SmtpDeliveryMethod.SpecifiedPickupDirectory,
+                    PickupDirectoryLocation = pickupDirectory
+                };
+            }, 3);
+            var outbox = new Queue<MailMessage>(Enumerable.Range(1, 10).Select(CreateMailMessage));
+
+            await sut.SendAsync(Drain(outbox));
+
+            Assert.Equal(10, Directory.GetFiles(pickupDirectory).Length);
+            Assert.Equal(4, carrierInvocations);
+            Assert.Empty(outbox);
+        }
+        finally
+        {
+            Directory.Delete(pickupDirectory, true);
+        }
+    }
+
+    private static IEnumerable<MailMessage> Drain(Queue<MailMessage> outbox)
+    {
+        while (outbox.Count > 0) { yield return outbox.Dequeue(); }
+    }
+
     private static MailMessage CreateMailMessage(int id)
     {
         return new MailMessage("sender@example.com", $"receiver{id}@example.com", id.ToString(), $"body-{id}");

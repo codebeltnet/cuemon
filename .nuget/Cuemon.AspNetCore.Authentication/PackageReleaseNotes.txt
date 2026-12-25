@@ -1,3 +1,13 @@
+Version: 11.1.0
+Availability: .NET 11 and .NET 10
+
+# ALM
+- CHANGED Dependencies have been upgraded to the latest compatible versions for all supported target frameworks (TFMs)
+
+# Bug Fixes
+- FIXED HmacAuthenticationMiddleware and HmacAuthenticationHandler classes in the Cuemon.AspNetCore.Authentication.Hmac namespace so that signatures are compared in fixed time; the time spent could disclose how much of a signature is correct
+- FIXED DigestAuthenticationMiddleware and DigestAuthenticationHandler classes in the Cuemon.AspNetCore.Authentication.Digest namespace so that responses are compared in fixed time; the time spent could disclose how much of a response is correct
+
 Version: 11.0.1
 Availability: .NET 11 and .NET 10
 

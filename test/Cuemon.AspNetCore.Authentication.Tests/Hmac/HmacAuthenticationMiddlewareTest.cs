@@ -1,5 +1,7 @@
+using System;
 using System.Security.Claims;
 using System.Threading.Tasks;
+using Cuemon.AspNetCore.Authentication.Assets;
 using Cuemon.AspNetCore.Http;
 using Cuemon.Collections.Generic;
 using Cuemon.Extensions.AspNetCore.Authentication;
@@ -85,6 +87,67 @@ public class HmacAuthenticationMiddlewareTest : Test
             await pipeline(context);
 
             Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        }
+    }
+
+    [Theory]
+    [InlineData(Tampering.None, true)]
+    [InlineData(Tampering.FirstCharacter, false)]
+    [InlineData(Tampering.LastCharacter, false)]
+    [InlineData(Tampering.Truncated, false)]
+    [InlineData(Tampering.Extended, false)]
+    [InlineData(Tampering.UpperCase, false)] // a signature is case-sensitive
+    [InlineData(Tampering.NonAscii, false)]
+    public async Task InvokeAsync_ShouldOnlyAuthenticate_WhenSignatureIsIdentical(Tampering tampering, bool expected)
+    {
+        using (var middleware = WebHostTestFactory.Create(services =>
+        {
+            services.Configure<HmacAuthenticationOptions>(o =>
+            {
+                o.Authenticator = (string clientId, out string clientSecret) =>
+                {
+                    clientSecret = "Test";
+                    return new ClaimsPrincipal(new ClaimsIdentity(Arguments.Yield(new Claim("Name", "Test Agent"))));
+                };
+                o.RequireSecureConnection = false;
+            });
+        }, app =>
+               {
+                   app.UseHmacAuthentication();
+                   app.Run(context =>
+                   {
+                       context.Response.StatusCode = StatusCodes.Status202Accepted;
+                       return Task.CompletedTask;
+                   });
+               }))
+        {
+            var context = middleware.Host.Services.GetRequiredService<IHttpContextAccessor>().HttpContext;
+            var pipeline = middleware.Application.Build();
+
+            context.Request.Host = new HostString("www.cuemon.net");
+            context.Request.Headers.Append(HeaderNames.Date, DateTime.UtcNow.ToString("R"));
+
+            var header = (HmacAuthorizationHeader)new HmacAuthorizationHeaderBuilder()
+                .AddFromRequest(context.Request)
+                .AddClientId("Agent-Api")
+                .AddClientSecret("Test")
+                .AddCredentialScope("20150830/us-east-1/iam/aws4_request")
+                .Build();
+
+            context.Request.Headers.Append(HeaderNames.Authorization, header.ToString().Replace(header.Signature, TamperingFactory.Create(header.Signature, tampering)));
+
+            if (expected)
+            {
+                await pipeline(context);
+                Assert.Equal(StatusCodes.Status202Accepted, context.Response.StatusCode);
+                Assert.Equal("Test Agent", context.User.FindFirst("Name")!.Value);
+            }
+            else
+            {
+                var ue = await Assert.ThrowsAsync<UnauthorizedException>(async () => await pipeline(context));
+                Assert.Equal(StatusCodes.Status401Unauthorized, ue.StatusCode);
+                Assert.Contains("Unable to authenticate Agent-Api.", ue.ToString());
+            }
         }
     }
 }

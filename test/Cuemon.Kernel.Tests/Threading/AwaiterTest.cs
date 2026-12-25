@@ -20,6 +20,8 @@ public class AsyncRunOptionsTest : Test
         Assert.Equal(TimeSpan.FromSeconds(5), sut.Timeout);
         Assert.Equal(TimeSpan.FromMilliseconds(100), sut.Delay);
         Assert.Equal(0, sut.MaximumAttempts);
+        Assert.Null(sut.ExceptionFilter);
+        Assert.Null(sut.RetryCallback);
         Assert.False(sut.CancellationToken.CanBeCanceled);
     }
 
@@ -509,6 +511,377 @@ public class AwaiterTest : Test
         Assert.False(result.Succeeded);
         Assert.Null(result.Failure);
         Assert.Equal(1, callCount);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldPropagateException_WhenRejectedByExceptionFilter()
+    {
+        var expected = new ArgumentException("programming error");
+        var callCount = 0;
+
+        Task<ConditionalValue> Method()
+        {
+            callCount++;
+            throw expected;
+        }
+
+        var actual = await Assert.ThrowsAsync<ArgumentException>(() => Awaiter.RunUntilSuccessfulOrTimeoutAsync(Method, o =>
+        {
+            o.Delay = TimeSpan.Zero;
+            o.MaximumAttempts = 5;
+            o.ExceptionFilter = ex => ex is not ArgumentException;
+        }));
+
+        Assert.Same(expected, actual);
+        Assert.Equal(1, callCount);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldRetryOnlyExceptionsAcceptedByExceptionFilter()
+    {
+        var first = new TimeoutException("transient");
+        var second = new ArgumentException("programming error");
+        var filtered = new List<Exception>();
+        var callCount = 0;
+
+        Task<ConditionalValue> Method()
+        {
+            callCount++;
+            return Task.FromException<ConditionalValue>(callCount == 1 ? first : second);
+        }
+
+        var actual = await Assert.ThrowsAsync<ArgumentException>(() => Awaiter.RunUntilSuccessfulOrTimeoutAsync(Method, o =>
+        {
+            o.Delay = TimeSpan.Zero;
+            o.MaximumAttempts = 5;
+            o.ExceptionFilter = ex =>
+            {
+                filtered.Add(ex);
+                return ex is TimeoutException;
+            };
+        }));
+
+        Assert.Same(second, actual);
+        Assert.Equal(2, callCount);
+        Assert.Equal(new Exception[] { first, second }, filtered);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldCollectExceptionsAcceptedByExceptionFilter()
+    {
+        var expected = new TimeoutException("transient");
+
+        var result = await Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Task.FromException<ConditionalValue>(expected), o =>
+        {
+            o.Delay = TimeSpan.Zero;
+            o.MaximumAttempts = 2;
+            o.ExceptionFilter = ex => ex is TimeoutException;
+        });
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(new Exception[] { expected, expected }, Assert.IsType<AggregateException>(result.Failure).InnerExceptions);
+    }
+
+    [Theory]
+    [InlineData(typeof(OperationCanceledException))]
+    [InlineData(typeof(TaskCanceledException))]
+    [InlineData(typeof(OutOfMemoryException))]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldNotConsultExceptionFilter_WhenExceptionIsCancellationOrFatal(Type exceptionType)
+    {
+        var expected = (Exception)Activator.CreateInstance(exceptionType);
+        var filterCalls = 0;
+        var callCount = 0;
+
+        Task<ConditionalValue> Method()
+        {
+            callCount++;
+            throw expected;
+        }
+
+        var actual = await Assert.ThrowsAsync(exceptionType, () => Awaiter.RunUntilSuccessfulOrTimeoutAsync(Method, o =>
+        {
+            o.Delay = TimeSpan.Zero;
+            o.MaximumAttempts = 5;
+            o.ExceptionFilter = _ =>
+            {
+                filterCalls++;
+                return true;
+            };
+        }));
+
+        Assert.Same(expected, actual);
+        Assert.Equal(1, callCount);
+        Assert.Equal(0, filterCalls);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldPropagateOriginalException_WhenExceptionFilterThrows()
+    {
+        var expected = new TimeoutException("original");
+
+        var actual = await Assert.ThrowsAsync<TimeoutException>(() => Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Task.FromException<ConditionalValue>(expected), o =>
+        {
+            o.Delay = TimeSpan.Zero;
+            o.MaximumAttempts = 5;
+            o.ExceptionFilter = _ => throw new InvalidOperationException("filter");
+        }));
+
+        Assert.Same(expected, actual);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldInvokeRetryCallback_BeforeEveryRetry()
+    {
+        var thrown = new TimeoutException("thrown");
+        var returned = new InvalidOperationException("returned");
+        var delay = TimeSpan.FromMilliseconds(1);
+        var events = new List<string>();
+        var attempts = new List<AsyncRunAttempt>();
+        var callCount = 0;
+
+        Task<ConditionalValue> Method()
+        {
+            callCount++;
+            events.Add("attempt " + callCount);
+            switch (callCount)
+            {
+                case 1:
+                    throw thrown;
+                case 2:
+                    return Task.FromResult<ConditionalValue>(new UnsuccessfulValue(returned));
+                case 3:
+                    return Task.FromResult<ConditionalValue>(new UnsuccessfulValue());
+                default:
+                    return Task.FromResult<ConditionalValue>(new SuccessfulValue());
+            }
+        }
+
+        var result = await Awaiter.RunUntilSuccessfulOrTimeoutAsync(Method, o =>
+        {
+            o.Timeout = TimeSpan.FromMinutes(1);
+            o.Delay = delay;
+            o.RetryCallback = attempt =>
+            {
+                events.Add("retry " + attempt.Number);
+                attempts.Add(attempt);
+            };
+        });
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(new[] { "attempt 1", "retry 1", "attempt 2", "retry 2", "attempt 3", "retry 3", "attempt 4" }, events);
+        Assert.Equal(new Exception[] { thrown, returned, null }, attempts.ConvertAll(a => a.Failure));
+        Assert.All(attempts, a => Assert.Equal(delay, a.Delay));
+        Assert.True(attempts[0].Elapsed >= TimeSpan.Zero);
+        Assert.True(attempts[1].Elapsed > attempts[0].Elapsed);
+        Assert.True(attempts[2].Elapsed > attempts[1].Elapsed);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldNotInvokeRetryCallback_WhenNoAttemptFollows()
+    {
+        var callbacks = new List<int>();
+        Action<AsyncRunAttempt> callback = attempt => callbacks.Add(attempt.Number);
+
+        await Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Task.FromResult<ConditionalValue>(new SuccessfulValue()), o => o.RetryCallback = callback);
+        Assert.Empty(callbacks);
+
+        await Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Task.FromResult<ConditionalValue>(new UnsuccessfulValue()), o =>
+        {
+            o.Timeout = TimeSpan.FromMilliseconds(10);
+            o.Delay = TimeSpan.FromMinutes(1); // the window closes before the delay has passed
+            o.RetryCallback = callback;
+        });
+        Assert.Empty(callbacks);
+
+        await Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Task.FromResult<ConditionalValue>(new UnsuccessfulValue()), o =>
+        {
+            o.Timeout = TimeSpan.FromMinutes(1);
+            o.Delay = TimeSpan.Zero;
+            o.MaximumAttempts = 3;
+            o.RetryCallback = callback;
+        });
+        Assert.Equal(new[] { 1, 2 }, callbacks);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldPropagateException_WhenRetryCallbackThrows()
+    {
+        var expected = new InvalidOperationException("callback");
+        var callCount = 0;
+
+        Task<ConditionalValue> Method()
+        {
+            callCount++;
+            return Task.FromResult<ConditionalValue>(new UnsuccessfulValue());
+        }
+
+        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => Awaiter.RunUntilSuccessfulOrTimeoutAsync(Method, o => o.RetryCallback = _ => throw expected));
+
+        Assert.Same(expected, actual);
+        Assert.Equal(1, callCount);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldNotBeginNextAttempt_WhenRetryCallbackRequestsCancellation()
+    {
+        var callCount = 0;
+
+        Task<ConditionalValue> Method()
+        {
+            callCount++;
+            return Task.FromResult<ConditionalValue>(new UnsuccessfulValue());
+        }
+
+        using (var cts = new CancellationTokenSource())
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Awaiter.RunUntilSuccessfulOrTimeoutAsync(Method, o =>
+            {
+                o.Delay = TimeSpan.FromMinutes(1);
+                o.Timeout = TimeSpan.FromMinutes(5);
+                o.CancellationToken = cts.Token;
+                o.RetryCallback = _ => cts.Cancel();
+            }));
+        }
+
+        Assert.Equal(1, callCount);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldPreserveSuccessfulValueOfTResult_WhenMatchedByPattern()
+    {
+        var expected = new SuccessfulValue<int>(42);
+        var callCount = 0;
+
+        Task<ConditionalValue> Method()
+        {
+            callCount++;
+            return Task.FromResult<ConditionalValue>(callCount == 1 ? new UnsuccessfulValue<int>() : expected);
+        }
+
+        var outcome = await Run(Method, TimeSpan.FromMinutes(1), TimeSpan.Zero, 5);
+
+        Assert.Same(expected, outcome);
+        Assert.True(outcome is SuccessfulValue<int> success && success.Result == 42);
+        Assert.Equal(2, callCount);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldReturnConditionalValue_WhenAsynchronousLambdaExpressionProvidesResult()
+    {
+        static Task<ConditionalValue<int>> Method() => Task.FromResult<ConditionalValue<int>>(new SuccessfulValue<int>(42));
+
+        Task<ConditionalValue> fromBaseType = Awaiter.RunUntilSuccessfulOrTimeoutAsync(async () => await Method());
+        Task<ConditionalValue> fromDerivedType = Awaiter.RunUntilSuccessfulOrTimeoutAsync(async () =>
+        {
+            await Task.Yield();
+            return new SuccessfulValue<int>(42);
+        });
+
+        Assert.Equal(42, Assert.IsType<SuccessfulValue<int>>(await fromBaseType).Result);
+        Assert.Equal(42, Assert.IsType<SuccessfulValue<int>>(await fromDerivedType).Result);
+    }
+
+    [Fact]
+    public void RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldThrowArgumentNullException_WhenMethodIsNullBeforeSetupIsEvaluated()
+    {
+        var setupCalls = 0;
+
+        Assert.Throws<ArgumentNullException>("method", (Action)(() => Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync<int>(null, _ => { setupCalls++; })));
+
+        Assert.Equal(0, setupCalls);
+    }
+
+    [Fact]
+    public void RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldThrowArgumentException_WhenSetupConfiguresInvalidOptions()
+    {
+        var callCount = 0;
+
+        Task<ConditionalValue<int>> Method()
+        {
+            callCount++;
+            return Task.FromResult<ConditionalValue<int>>(new SuccessfulValue<int>(42));
+        }
+
+        Assert.Throws<ArgumentException>("setup", (Action)(() => Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(Method, o => o.Timeout = TimeSpan.FromMilliseconds(-1))));
+
+        Assert.Equal(0, callCount);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldThrowInvalidOperationException_WhenDelegateReturnsNullConditionalValue()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(() => Task.FromResult<ConditionalValue<int>>(null)));
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldReturnOriginalConditionalValue_WhenRetrySucceeds()
+    {
+        var expected = new SuccessfulValue<int>(42);
+        var callCount = 0;
+
+        Task<ConditionalValue<int>> Method()
+        {
+            callCount++;
+            if (callCount == 1) { throw new TimeoutException(); }
+            return Task.FromResult<ConditionalValue<int>>(callCount == 2 ? new UnsuccessfulValue<int>() : expected);
+        }
+
+        var result = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(Method, Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 5));
+
+        Assert.Same(expected, result);
+        Assert.Equal(42, result.Result);
+        Assert.Equal(3, callCount);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldReturnUnsuccessfulValueOfTResult_WhenNoAttemptSucceeds()
+    {
+        var expected = new TimeoutException("transient");
+
+        var single = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(() => Task.FromException<ConditionalValue<string>>(expected), Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 1));
+        var multiple = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(() => Task.FromException<ConditionalValue<string>>(expected), Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 2));
+        var none = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(() => Task.FromResult<ConditionalValue<string>>(new UnsuccessfulValue<string>("ignored")), Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 2));
+
+        Assert.All(new[] { single, multiple, none }, value =>
+        {
+            Assert.IsType<UnsuccessfulValue<string>>(value);
+            Assert.Null(value.Result);
+        });
+        Assert.Same(expected, single.Failure);
+        Assert.Equal(new Exception[] { expected, expected }, Assert.IsType<AggregateException>(multiple.Failure).InnerExceptions);
+        Assert.Null(none.Failure);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldInferTypeOfResult_WhenDelegateReturnsConditionalValueOfTResult()
+    {
+        static Task<ConditionalValue<int>> Method() => Task.FromResult<ConditionalValue<int>>(new SuccessfulValue<int>(42));
+        Func<Task<ConditionalValue<int>>> reusable = Method;
+
+        ConditionalValue<int> fromMethodGroup = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(Method);
+        ConditionalValue<int> fromDelegate = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(reusable);
+        ConditionalValue<int> fromLambdaExpression = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(() => Method());
+        ConditionalValue<int> fromAsynchronousLambdaExpression = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync(async () => await Method());
+
+        Assert.All(new[] { fromMethodGroup, fromDelegate, fromLambdaExpression, fromAsynchronousLambdaExpression }, value => Assert.Equal(42, value.Result));
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutWithResultAsync_ShouldProvideResult_WhenTypeArgumentIsSpecifiedForAsynchronousLambdaExpression()
+    {
+        var callCount = 0;
+
+        var result = await Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync<int>(async () =>
+        {
+            await Task.Yield();
+            callCount++;
+            if (callCount == 1) { return new UnsuccessfulValue<int>(); }
+            return new SuccessfulValue<int>(42);
+        }, Configure(TimeSpan.FromMinutes(1), TimeSpan.Zero, 5));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(42, result.Result);
+        Assert.Equal(2, callCount);
     }
 
     private static Task<ConditionalValue> Run(Func<Task<ConditionalValue>> method, TimeSpan timeout, TimeSpan delay, int maximumAttempts = 0, CancellationToken? cancellationToken = null, Func<CancellationToken> cancellationTokenProvider = null)

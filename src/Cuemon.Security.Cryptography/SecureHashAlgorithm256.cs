@@ -19,7 +19,7 @@ public sealed class SecureHashAlgorithm256 : UnkeyedCryptoHash<SHA256>
     /// Initializes a new instance of the <see cref="SecureHashAlgorithm256"/> class.
     /// </summary>
     /// <param name="setup">The <see cref="ConvertibleOptions" /> which may be configured.</param>
-    public SecureHashAlgorithm256(Action<ConvertibleOptions> setup = null) : base(SHA256.Create, setup)
+    public SecureHashAlgorithm256(Action<ConvertibleOptions> setup = null) : base(HashAlgorithmName.SHA256, SHA256.Create, setup)
     {
     }
 }

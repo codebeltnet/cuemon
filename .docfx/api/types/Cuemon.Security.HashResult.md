@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-The following example demonstrates how to create a `HashResult` from a computed hash value and convert it to different string representations.
+The following example demonstrates how to create a `HashResult` from a computed hash value and convert it to different string representations. The bytes stand in for the output of any hash algorithm, such as SHA-256, hence no further setup is required. The outcome is the same value in the formats that are most common for storing or transmitting a checksum: hexadecimal, Base64, and URL-safe Base64.
 
 ```csharp
 using System;
@@ -47,3 +47,26 @@ public class HashResultExample
 <!-- docfx-run-actions:start -->
 <div class="docfx-run-actions" data-example-id="bafa13dc7f0bff3268cab954"><a href="~/run-actions/bafa13dc7f0bff3268cab954/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/bafa13dc7f0bff3268cab954/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->
+
+`Equals` does not consider the content of a hash result, hence it is not suitable for comparing a computed value with one that is received. The following example uses `FixedTimeEquals` to verify a signature that is received as text. It compares the content, and as the time spent does not disclose where two signatures differ, it is safe to use for a value that is provided by an untrusted party. The last line shows the uppercase representation that some protocols require.
+
+```csharp
+// Program.cs
+using System;
+using System.Text;
+using Cuemon;
+using Cuemon.Security;
+using Cuemon.Security.Cryptography;
+
+var signer = KeyedHashFactory.CreateHmacCryptoSha256(Encoding.UTF8.GetBytes("a shared secret"));
+var signature = new HashResult(Convert.FromHexString("c809eda7824916dbc9a0d1d329b900084a4d66bacf977245c971d7060c653137"));
+
+Console.WriteLine($"amount=100 is authentic: {signer.ComputeHash("amount=100").FixedTimeEquals(signature)}");
+Console.WriteLine($"amount=999 is authentic: {signer.ComputeHash("amount=999").FixedTimeEquals(signature)}");
+Console.WriteLine(signature.ToHexadecimalString(CasingMethod.UpperCase));
+
+// Output:
+// amount=100 is authentic: True
+// amount=999 is authentic: False
+// C809EDA7824916DBC9A0D1D329B900084A4D66BACF977245C971D7060C653137
+```

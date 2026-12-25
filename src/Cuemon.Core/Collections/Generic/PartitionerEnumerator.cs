@@ -3,62 +3,44 @@ using System.Collections;
 using System.Collections.Generic;
 
 namespace Cuemon.Collections.Generic;
-internal sealed class PartitionerEnumerator<T> : Disposable, IEnumerator<T>
+internal sealed class PartitionerEnumerator<T> : IEnumerator<T>
 {
-    public PartitionerEnumerator(IEnumerator<T> enumerator, int take, Action moveNextIncrementer, Action endOfSequenceNotifier)
+    private readonly PartitionerEnumerable<T> _partitioner;
+    private int _remaining;
+    private bool _completed;
+    private T _current;
+
+    public PartitionerEnumerator(PartitionerEnumerable<T> partitioner)
     {
-        Enumerator = enumerator;
-        Take = take;
-        MoveNextIncrementer = moveNextIncrementer;
-        EndOfSequenceNotifier = endOfSequenceNotifier;
+        _partitioner = partitioner;
+        _remaining = partitioner.PartitionSize;
     }
 
-    private IEnumerator<T> Enumerator { get; }
+    public T Current => _current;
 
-    public int IteratedCount { get; private set; }
-
-    public bool EndOfSequence { get; private set; }
-
-    public int Take { get; }
-
-    private Action EndOfSequenceNotifier { get; }
-
-    private Action MoveNextIncrementer { get; }
+    object IEnumerator.Current => _current;
 
     public bool MoveNext()
     {
-        var mn = Enumerator.MoveNext();
-        if (mn)
+        if (_remaining > 0 && _partitioner.TryRead(out _current))
         {
-            if (IteratedCount < Take)
-            {
-                MoveNextIncrementer();
-                IteratedCount += 1;
-            }
-            else
-            {
-                return false;
-            }
+            _remaining--;
+            return true;
         }
-        else
-        {
-            EndOfSequenceNotifier();
-            EndOfSequence = true;
-        }
-        return mn;
+        if (!_completed) { _partitioner.LookAhead(); }
+        Dispose();
+        return false;
     }
 
     public void Reset()
     {
-        Enumerator.Reset();
+        throw new NotSupportedException();
     }
 
-    public T Current => Enumerator.Current;
-
-    object IEnumerator.Current => Current;
-
-    protected override void OnDisposeManagedResources()
+    public void Dispose() // the enumerator of the source is owned by the partitioner, as it is shared by all partitions
     {
-        Enumerator?.Dispose();
+        _completed = true;
+        _remaining = 0;
+        _current = default;
     }
 }

@@ -19,7 +19,7 @@ public sealed class SecureHashAlgorithm1 : UnkeyedCryptoHash<SHA1>
     /// Initializes a new instance of the <see cref="SecureHashAlgorithm1"/> class.
     /// </summary>
     /// <param name="setup">The <see cref="ConvertibleOptions" /> which may be configured.</param>
-    public SecureHashAlgorithm1(Action<ConvertibleOptions> setup = null) : base(SHA1.Create, setup)
+    public SecureHashAlgorithm1(Action<ConvertibleOptions> setup = null) : base(HashAlgorithmName.SHA1, SHA1.Create, setup)
     {
     }
 }

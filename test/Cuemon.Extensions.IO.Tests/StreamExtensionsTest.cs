@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -46,6 +47,44 @@ public class StreamExtensionsTest : Test
 
         Assert.Equal(sut1, sut4);
         Assert.Throws<ObjectDisposedException>(() => sut2.Position);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ToCharArray_ShouldDetectEncodingFromPreamble(bool canSeek)
+    {
+        const string expected = "Cuemon æøå";
+        foreach (var encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF32 })
+        {
+            var bytes = encoding.GetPreamble().Concat(encoding.GetBytes(expected)).ToArray();
+
+            Assert.Equal(expected, new string(new ForwardOnlyStream(bytes, canSeek).ToCharArray()));
+        }
+    }
+
+    [Fact]
+    public void ToCharArray_ShouldRemovePreamble_WhenEncodingIsConfiguredToNotEmitPreamble()
+    {
+        var strict = new UTF8Encoding(false, true);
+        var bytes = strict.GetBytes("\uFEFFCuemon");
+
+        Assert.Equal("Cuemon", new string(new MemoryStream(bytes).ToCharArray(o => o.Encoding = strict)));
+        Assert.Equal("\uFEFFCuemon", new string(new MemoryStream(bytes).ToCharArray(o =>
+        {
+            o.Encoding = strict;
+            o.Preamble = PreambleSequence.Keep;
+        })));
+    }
+
+    private sealed class ForwardOnlyStream : MemoryStream
+    {
+        public ForwardOnlyStream(byte[] buffer, bool canSeek) : base(buffer)
+        {
+            CanSeek = canSeek;
+        }
+
+        public override bool CanSeek { get; }
     }
 
     [Fact]

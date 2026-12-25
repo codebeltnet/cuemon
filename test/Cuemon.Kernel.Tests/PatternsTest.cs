@@ -143,6 +143,22 @@ public class PatternsTest : Test
         Assert.Equal("options", ex.ParamName);
     }
 
+    [Theory]
+    [InlineData(nameof(Patterns.ConfigureExchange), 2)]
+    [InlineData(nameof(Patterns.ConfigureRevert), 1)]
+    [InlineData(nameof(Patterns.ConfigureRevertExchange), 2)]
+    public void DelegatesThatCopyOptions_ShouldPreservePublicProperties_WhenApplicationIsTrimmed(string methodName, int expected)
+    {
+        var sut = typeof(Patterns).GetMethod(methodName).GetGenericArguments();
+
+        Assert.Equal(expected, sut.Length);
+        Assert.All(sut, options =>
+        {
+            var attribute = Assert.Single(options.GetCustomAttributes(false), a => a.GetType().FullName == "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute");
+            Assert.Equal("PublicProperties", attribute.GetType().GetProperty("MemberTypes").GetValue(attribute).ToString());
+        });
+    }
+
     [Fact]
     public void CreateInstance_ShouldInitializeWithFactory()
     {

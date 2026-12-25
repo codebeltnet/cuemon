@@ -1,11 +1,7 @@
 ﻿using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Cuemon.Collections.Generic;
 
 namespace Cuemon.Threading;
 public static partial class ParallelFactory
@@ -142,27 +138,19 @@ public static partial class ParallelFactory
         return ForEachResultCoreAsync(source, AsyncFuncFactory.Create(worker, default, arg1, arg2, arg3, arg4, arg5), setup);
     }
 
-    private static async Task<IReadOnlyCollection<TResult>> ForEachResultCoreAsync<TSource, TWorker, TResult>(IEnumerable<TSource> source, AsyncFuncFactory<TWorker, TResult> workerFactory, Action<AsyncWorkloadOptions> setup)
+    private static Task<IReadOnlyCollection<TResult>> ForEachResultCoreAsync<TSource, TWorker, TResult>(IEnumerable<TSource> source, AsyncFuncFactory<TWorker, TResult> workerFactory, Action<AsyncWorkloadOptions> setup)
         where TWorker : MutableTuple<TSource>
     {
-        var options = Patterns.Configure(setup);
-        var result = new ConcurrentDictionary<long, TResult>();
-        long sorter = 0;
+        Validator.ThrowIfInvalidConfigurator(setup, out var options);
+        return ForEachResultCoreAsync(source, workerFactory, options);
+    }
 
-        var partitioner = new PartitionerEnumerable<TSource>(source, options.PartitionSize);
-        while (partitioner.HasPartitions)
+    private static async Task<IReadOnlyCollection<TResult>> ForEachResultCoreAsync<TSource, TWorker, TResult>(IEnumerable<TSource> source, AsyncFuncFactory<TWorker, TResult> workerFactory, AsyncWorkloadOptions options)
+        where TWorker : MutableTuple<TSource>
+    {
+        using (var enumerator = source.GetEnumerator())
         {
-            var queue = new Dictionary<long, Task<TResult>>();
-            foreach (var item in partitioner)
-            {
-                workerFactory.GenericArguments.Arg1 = item;
-                queue.Add(sorter, workerFactory.ExecuteMethodAsync(options.CancellationToken));
-                sorter++;
-            }
-            if (queue.Count == 0) { break; }
-            await Task.WhenAll(queue.Values).ConfigureAwait(false);
-            foreach (var item in queue) { result.TryAdd(item.Key, item.Value.Result); }
+            return await new AsynchronousLoop<TSource>(new ForwardIterator<IEnumerator<TSource>, TSource>(enumerator, enumerator.MoveNext, e => e.Current), options).RunAsync(workerFactory).ConfigureAwait(false);
         }
-        return new ReadOnlyCollection<TResult>(result.Values.ToList());
     }
 }

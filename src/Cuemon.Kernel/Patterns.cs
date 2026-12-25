@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -143,7 +144,7 @@ public sealed class Patterns
     /// <param name="setup">The delegate that will configure the public read-write properties of <typeparamref name="TSource"/>.</param>
     /// <param name="initializer">The delegate that will exchange the parameter of <paramref name="setup"/> from <typeparamref name="TSource"/> to <typeparamref name="TResult"/>.</param>
     /// <returns>An <see cref="Action{TExchangeOptions}"/> otherwise equivalent to <paramref name="setup"/>.</returns>
-    public static Action<TResult> ConfigureExchange<TSource, TResult>(Action<TSource> setup, Action<TSource, TResult> initializer = null)
+    public static Action<TResult> ConfigureExchange<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(Action<TSource> setup, Action<TSource, TResult> initializer = null)
         where TSource : class, IParameterObject, new()
         where TResult : class, new()
     {
@@ -185,7 +186,7 @@ public sealed class Patterns
     /// <paramref name="options"/> cannot be null -or-
     /// <paramref name="initializer"/> cannot be null.
     /// </exception>
-    public static Action<TResult> ConfigureRevertExchange<TSource, TResult>(TSource options, Action<TSource, TResult> initializer = null)
+    public static Action<TResult> ConfigureRevertExchange<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(TSource options, Action<TSource, TResult> initializer = null)
         where TSource : class, IParameterObject, new()
         where TResult : class, new()
     {
@@ -201,7 +202,7 @@ public sealed class Patterns
     /// <exception cref="ArgumentNullException">
     /// <paramref name="options"/> cannot be null.
     /// </exception>
-    public static Action<TOptions> ConfigureRevert<TOptions>(TOptions options) where TOptions : class, new()
+    public static Action<TOptions> ConfigureRevert<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TOptions>(TOptions options) where TOptions : class, new()
     {
         Validator.ThrowIfNull(options);
         return o =>

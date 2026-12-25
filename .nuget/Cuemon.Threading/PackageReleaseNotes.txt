@@ -1,3 +1,26 @@
+Version: 11.1.0
+Availability: .NET 11, .NET 10 and .NET Standard 2.0
+
+# ALM
+- CHANGED Dependencies have been upgraded to the latest compatible versions for all supported target frameworks (TFMs)
+
+# New Features
+- ADDED MaximumConcurrency property to the AsyncWorkloadOptions class in the Cuemon.Threading namespace that processes the next element as soon as another has completed instead of waiting for an entire partition; applies to all methods of ParallelFactory and AdvancedParallelFactory
+
+# Improvements
+- CHANGED AsyncWorkloadOptions class in the Cuemon.Threading namespace to implement the IValidatableParameterObject interface
+- OPTIMIZED ParallelFactory and AdvancedParallelFactory classes in the Cuemon.Threading namespace for fewer allocations
+
+# Bug Fixes
+- FIXED ParallelFactory class in the Cuemon.Threading namespace so that every element is processed exactly once, also when the source can only be iterated a single time; elements used to be silently lost by all variants of ForEach
+- FIXED ParallelFactory and AdvancedParallelFactory classes in the Cuemon.Threading namespace to throw an ArgumentException when PartitionSize is lower than or equal to 0; this used to either discard all work or remove the limit of concurrency
+- FIXED AdvancedParallelFactory class in the Cuemon.Threading namespace so that While and WhileResult honor PartitionSize; the entire source used to be read and started at once
+- FIXED AdvancedParallelFactory class in the Cuemon.Threading namespace so that all variants of For honor a custom iterator when there is more than one partition
+- FIXED ParallelFactory and AdvancedParallelFactory classes in the Cuemon.Threading namespace so that results are always returned in the order of the source; descending, negative and fractional ranges used to be affected
+- FIXED ParallelFactory and AdvancedParallelFactory classes in the Cuemon.Threading namespace so that a synchronous loop, when canceled, stops reading the source and waits for work in progress before throwing an AggregateException with a single OperationCanceledException; it used to read the source to its end and to return while work was in progress
+- FIXED ParallelFactory and AdvancedParallelFactory classes in the Cuemon.Threading namespace so that an asynchronous loop waits for work in progress before an exception is surfaced
+- FIXED ForLoopRuleset{TOperand} class in the Cuemon.Threading namespace so that the parameterless constructor initializes Condition and Iterator
+
 Version: 11.0.1
 Availability: .NET 11, .NET 10 and .NET Standard 2.0
 

@@ -1,7 +1,14 @@
 using System;
 
 namespace Cuemon.Threading;
-internal sealed class ForwardIterator<TReader, TElement>
+internal abstract class ForwardIterator<TElement>
+{
+    public TElement Current { get; protected set; }
+
+    public abstract bool Read();
+}
+
+internal sealed class ForwardIterator<TReader, TElement> : ForwardIterator<TElement>
 {
     internal ForwardIterator(TReader reader, Func<bool> condition, Func<TReader, TElement> provider)
     {
@@ -16,9 +23,7 @@ internal sealed class ForwardIterator<TReader, TElement>
 
     private Func<TReader, TElement> Provider { get; }
 
-    public TElement Current { get; private set; }
-
-    public bool Read()
+    public override bool Read()
     {
         if (Condition())
         {

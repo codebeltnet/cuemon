@@ -1,3 +1,15 @@
+Version: 11.1.0
+Availability: .NET 11, .NET 10 and .NET Standard 2.0
+
+# ALM
+- CHANGED Dependencies have been upgraded to the latest compatible versions for all supported target frameworks (TFMs)
+
+# Improvements
+- CHANGED HttpWatcher class in the Cuemon.Net.Http namespace to compute the checksum of a response asynchronously
+
+# Bug Fixes
+- FIXED MailDistributor class in the Cuemon.Net.Mail namespace so that every mail is sent, also when the sequence of mails can only be iterated a single time
+
 Version: 11.0.1
 Availability: .NET 11, .NET 10 and .NET Standard 2.0
 

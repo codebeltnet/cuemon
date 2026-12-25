@@ -156,31 +156,11 @@ public static partial class AdvancedParallelFactory
         return ForCoreAsync(rules, AsyncActionFactory.Create(worker, default, arg1, arg2, arg3, arg4, arg5), setup);
     }
 
-    private static async Task ForCoreAsync<TWorker, TOperand>(ForLoopRuleset<TOperand> rules, AsyncActionFactory<TWorker> workerFactory, Action<AsyncWorkloadOptions> setup)
+    private static Task ForCoreAsync<TWorker, TOperand>(ForLoopRuleset<TOperand> rules, AsyncActionFactory<TWorker> workerFactory, Action<AsyncWorkloadOptions> setup)
         where TWorker : MutableTuple<TOperand>
         where TOperand : struct, IComparable<TOperand>, IEquatable<TOperand>, IConvertible
     {
-        var from = rules.From;
-        var options = Patterns.Configure(setup);
-        TOperand processed = default;
-
-        while (true)
-        {
-            var workChunks = options.PartitionSize;
-            var queue = new List<Task>();
-            for (var i = from; rules.Condition(i, rules.Relation, rules.To); i = rules.Iterator(i, rules.Assignment, rules.Step))
-            {
-                workerFactory.GenericArguments.Arg1 = i;
-                queue.Add(workerFactory.ExecuteMethodAsync(options.CancellationToken));
-
-                processed = i;
-                workChunks--;
-
-                if (workChunks == 0) { break; }
-            }
-            from = Calculator.Calculate(processed, rules.Assignment, rules.Step);
-            if (queue.Count == 0) { break; }
-            await Task.WhenAll(queue).ConfigureAwait(false);
-        }
+        Validator.ThrowIfInvalidConfigurator(setup, out var options);
+        return new AsynchronousLoop<TOperand>(new ForLoopIterator<TOperand>(rules), options).RunAsync(workerFactory);
     }
 }

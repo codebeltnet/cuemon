@@ -126,6 +126,10 @@ public static partial class ParallelFactory
 
     private static void ForEachCore<TSource, TWorker>(IEnumerable<TSource> source, ActionFactory<TWorker> workerFactory, Action<AsyncTaskFactoryOptions> setup) where TWorker : MutableTuple<TSource>
     {
-        new ActionForEachSynchronousLoop<TSource>(source, setup).PrepareExecution(workerFactory);
+        Validator.ThrowIfInvalidConfigurator(setup, out var options);
+        using (var enumerator = source.GetEnumerator())
+        {
+            new SynchronousLoop<TSource>(new ForwardIterator<IEnumerator<TSource>, TSource>(enumerator, enumerator.MoveNext, e => e.Current), options).Run(workerFactory);
+        }
     }
 }

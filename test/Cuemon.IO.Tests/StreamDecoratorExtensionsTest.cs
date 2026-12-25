@@ -15,6 +15,115 @@ public class StreamDecoratorExtensionsTest : Test
     {
     }
 
+    [Fact]
+    public async Task ToEncodedString_ShouldRemovePreamble_WhenEncodingIsConfiguredToNotEmitPreamble()
+    {
+        const string expected = "Cuemon æøå";
+        foreach (var encoding in new Encoding[] { new UTF8Encoding(false, true), new UnicodeEncoding(false, false, true), new UnicodeEncoding(true, false, true), new UTF32Encoding(false, false, true) })
+        {
+            var bytes = encoding.GetBytes('\uFEFF' + expected);
+
+            Assert.Equal(expected, Decorator.Enclose<Stream>(new MemoryStream(bytes)).ToEncodedString(o => o.Encoding = encoding));
+            Assert.Equal(expected, await Decorator.Enclose<Stream>(new MemoryStream(bytes)).ToEncodedStringAsync(o => o.Encoding = encoding));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ToByteArray_ShouldReadEntireStream(bool canSeek)
+    {
+        var expected = Enumerable.Range(0, 200000).Select(i => (byte)i).ToArray();
+        using (var sut1 = new FileLikeStream(expected, canSeek))
+        using (var sut2 = new FileLikeStream(expected, canSeek))
+        {
+            if (canSeek)
+            {
+                sut1.Position = 5;
+                sut2.Position = 5;
+            }
+
+            Assert.Equal(expected, Decorator.Enclose<Stream>(sut1).ToByteArray(o => o.LeaveOpen = true));
+            Assert.Equal(expected, await Decorator.Enclose<Stream>(sut2).ToByteArrayAsync(o => o.LeaveOpen = true));
+
+            if (canSeek)
+            {
+                Assert.Equal(5, sut1.Position);
+                Assert.Equal(5, sut2.Position);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ToEncodedString_ShouldDetectEncodingFromPreamble(bool canSeek)
+    {
+        const string expected = "Cuemon æøå";
+        foreach (var encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF32 })
+        {
+            var bytes = encoding.GetPreamble().Concat(encoding.GetBytes(expected)).ToArray();
+
+            Assert.Equal(expected, Decorator.Enclose<Stream>(new FileLikeStream(bytes, canSeek)).ToEncodedString());
+            Assert.Equal(expected, await Decorator.Enclose<Stream>(new FileLikeStream(bytes, canSeek)).ToEncodedStringAsync());
+        }
+    }
+
+    private sealed class FileLikeStream : Stream // deliberately not a MemoryStream, as these are handled separately
+    {
+        private readonly MemoryStream _inner;
+
+        public FileLikeStream(byte[] content, bool canSeek)
+        {
+            _inner = new MemoryStream(content);
+            CanSeek = canSeek;
+        }
+
+        public override bool CanRead => _inner.CanRead;
+
+        public override bool CanSeek { get; }
+
+        public override bool CanWrite => false;
+
+        public override long Length => CanSeek ? _inner.Length : throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => CanSeek ? _inner.Position : throw new NotSupportedException();
+            set => Seek(value, SeekOrigin.Begin);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            return _inner.Read(buffer, offset, count);
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            return CanSeek ? _inner.Seek(offset, origin) : throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { _inner.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+
 #if NET10_0_OR_GREATER
 
     [Fact]

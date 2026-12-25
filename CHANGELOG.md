@@ -6,19 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 For more details, please refer to `PackageReleaseNotes.txt` on a per assembly basis in the `.nuget` folder.
 
-## [11.0.2] - TBD
+## [11.1.0] - TBD
 
-This is a patch release with no breaking changes: it aligns the prerelease, release, deployment, and downstream dispatch workflows with NuGet Trusted Publishing and recorded release assurance, and extends DocFX validation to cover search settings and multi-platform OCI archives.
+This is a minor release focused on correctness and performance. It fixes the silent loss of elements when a sequence that can only be iterated once is processed in partitions, adds a rolling limit of concurrency to `ParallelFactory` and `AdvancedParallelFactory`, lets `Awaiter` tell a programming error from a transient failure, hashes streams without loading them into memory, and compares signatures and API keys in fixed time. It also aligns the prerelease, release, deployment, and downstream dispatch workflows with NuGet Trusted Publishing and recorded release assurance, and extends DocFX validation to cover search settings and multi-platform OCI archives.
+
+> [!NOTE]
+> Code that relied on the former behavior of the corrections listed under Fixed may need attention: a partition size of 0 throws, `AdvancedParallelFactory.While` and `AdvancedParallelFactory.WhileResult` start no more than `PartitionSize` workers at a time, a canceled synchronous loop returns when work in progress has completed, `PartitionerEnumerable<T>` fails when a collection other than a list is modified between two partitions, text no longer begins with U+FEFF when `PreambleSequence.Remove` applies and the encoding is configured to not emit a preamble, and `HashResult.Equals` is `false` for different hash results whose hash codes collide.
 
 ### Added
 
+- `AsyncWorkloadOptions.MaximumConcurrency` processes the next element as soon as another has completed, whereas `PartitionSize` waits for all elements of a partition; supported by every method of `ParallelFactory` and `AdvancedParallelFactory`,
+- `AsyncRunOptions.ExceptionFilter` determines which exceptions justify another attempt by `Awaiter`, and `AsyncRunOptions.RetryCallback` receives an `AsyncRunAttempt` (attempt number, elapsed time, delay, and failure) before waiting for the next attempt; every recoverable exception is retried by default,
+- `Awaiter.RunUntilSuccessfulOrTimeoutWithResultAsync<TResult>` returns a `ConditionalValue<TResult>`, so that a successful result keeps its type,
+- `Hash.ComputeHashAsync` computes the hash value of a `Stream` asynchronously,
+- `HashResult.FixedTimeEquals` compares the content of two hash results without disclosing where they differ,
+- `HashResult.ToHexadecimalString(CasingMethod)` provides a lowercase or uppercase hexadecimal representation,
+- Benchmarks that compare `PartitionerEnumerable<T>`, `ParallelFactory`, `Awaiter`, `UnkeyedHashFactory`, `KeyedHashFactory`, and `ByteOrderMark` with equivalents of the platform, including the new `Cuemon.Threading.Benchmarks` project,
 - `.github/workflows/assurance.yml`: Reusable workflow (`Check release assurance`) that verifies a final release tag resolves to the expected commit SHA, the GitHub Release is published, and `.github/workflows/release.yml` recorded a successful `Assured <tag> at <sha>` job before deployment or downstream dispatch runs,
 - `.docfx/TestFrameworkSearch.ps1`: Search-contract test script exercising `TestRunActions.ps1` across default (`net11.0`) and nested (`net10.0`, `netstandard2.0`) framework views with search disabled, enabled, and explicitly requested by `ExtractSearchIndex`, while guarding against missing `xrefmap.yml` and empty `index.json` files.
 
 ### Changed
 
+- The algorithms of `UnkeyedHashFactory` and `KeyedHashFactory` read a `Stream` one buffer at a time, which makes memory consumption independent of its length, and use the one-shot implementations of the platform on .NET 10 and later; any other `Hash` buffers the content of a `Stream` once instead of twice,
+- `PartitionerEnumerable<T>` iterates a sequence once instead of once per partition, and derives from `Disposable` so that the resources of an abandoned sequence can be released,
+- `ByteOrderMark` detects the absence of a byte order mark without throwing and catching an exception,
+- `ConvertibleOptions.Converters` is created on demand, and `StringFactory.CreateHexadecimal` makes no intermediate copies on .NET 10 and later,
+- `HttpWatcher` computes the checksum of a response asynchronously,
+- `AsyncTaskFactoryOptions.CreationOptions` is documented to provide a new thread per element by default, including when to use the thread pool instead,
+- `tooling/bdn-runner` no longer runs benchmarks on .NET 9, which the benchmark projects have not targeted since 11.0.0,
 - `.github/workflows/prerelease.yml`: Triggered by `v*-*` SemVer prerelease tag pushes from any branch while retaining `workflow_dispatch` from the tag (with opt-in `run-mac-tests` and `analysis-branch`), reports shared verification analysis under the branch carrying the tagged commit rather than the tag itself, validates and publishes packages through the protected `nuget-org` environment with `codebeltnet/nuget-push@v2` (NuGet Trusted Publishing), and creates or reuses a draft GitHub prerelease after publication,
-- `.github/workflows/release.yml` and `.github/workflows/verify.yml`: Split Release and Debug packing in `verify.yml` so Release packing exposes MSBuild-evaluated `package-ids`, replaced the separate `release_packages` job in `release.yml` with live-tag verification, digest-checked artifact download, and `codebeltnet/nuget-push@v2` validation and Trusted Publishing inside the protected `nuget-org` job at detailed verbosity, enabled CodeQL `refs/heads/main` service-identity verification, added the `assurance_evidence` job (`Assured <tag> at <sha>`), and made `release_summary` fail when any release, recovery, or assurance step is incomplete,
+- `.github/workflows/release.yml` and `.github/workflows/verify.yml`: Split Release and Debug packing in `verify.yml` so Release packing exposes MSBuild-evaluated `package-ids`, replaced the separate `release_packages` job in `release.yml` with live-tag verification, digest-checked artifact download, and `codebeltnet/nuget-push@v2` validation and Trusted Publishing inside the protected `nuget-org` job at detailed verbosity, enabled CodeQL `refs/heads/main` service-identity verification, enabled framework views for the published documentation, added the `complete-docfx` recovery mode for an interrupted DocFX build, added the `assurance_evidence` job (`Assured <tag> at <sha>`), and made `release_summary` fail when any release, recovery, or assurance step is incomplete,
 - `.github/workflows/deploy.yml`: Skips prereleases, resolves nested annotated tags iteratively, gates promotion on `.github/workflows/assurance.yml`, rechecks the live tag after approval, and deploys through the protected `codebelt-net` environment,
 - `.github/workflows/trigger-downstream.yml`: Gates downstream dispatch on `.github/workflows/assurance.yml`, validates `.github/dispatch-targets.json` and the release tag, and scopes the `actions/create-github-app-token@v2` token to the listed repositories with `permission-contents: write`,
 - `.github/workflows/pr.yml`: Extended the `docfx_validation` job to run `.docfx/TestFrameworkSearch.ps1`, build the multi-platform (`linux/amd64,linux/arm64`) DocFX OCI archive with `codebeltnet/docfx-oci-build@v1`, and validate its framework-view and run-action assets with `.docfx/TestRunActions.ps1`,
@@ -27,7 +44,27 @@ This is a patch release with no breaking changes: it aligns the prerelease, rele
 
 ### Fixed
 
+- `PartitionerEnumerable<T>`, and with it `Chunk`, `ToPartitioner`, all `ParallelFactory.ForEach` variants, and `MailDistributor`, silently lost elements of a sequence that can only be iterated once, e.g., a queue that is emptied along the way,
+- `PartitionerEnumerable<T>` could loop infinitely when the partition size was 0; a partition size lower than or equal to 0 now results in an `ArgumentOutOfRangeException`,
+- `ParallelFactory` and `AdvancedParallelFactory` either discarded all work or removed the limit of concurrency when `PartitionSize` was lower than or equal to 0; this now results in an `ArgumentException`,
+- `AdvancedParallelFactory.While` and `AdvancedParallelFactory.WhileResult` ignored `PartitionSize` and started all work at once,
+- `AdvancedParallelFactory.For`, `ForAsync`, `ForResult`, and `ForResultAsync` ignored a custom iterator from the second partition and onwards,
+- `ForResult` and `ForResultAsync` of `ParallelFactory` and `AdvancedParallelFactory` returned results in the wrong order for descending, negative, and fractional ranges,
+- A synchronous loop of `ParallelFactory` or `AdvancedParallelFactory` kept reading the source after cancellation and returned while work was still in progress; it now stops, waits for work in progress, and throws an `AggregateException` with a single `OperationCanceledException`,
+- An asynchronous loop of `ParallelFactory` or `AdvancedParallelFactory` surfaced an exception while work was still in progress,
+- `ForLoopRuleset<TOperand>` did not initialize `Condition` and `Iterator` when created with the parameterless constructor,
+- `ByteOrderMark.Remove`, and with it everything that relies on `PreambleSequence.Remove`, left an existing preamble in place when the encoding was configured to not emit one, e.g., `new UTF8Encoding(false, true)`,
+- `ByteOrderMark` could fail to detect the encoding of a `Stream` that returns fewer bytes than requested,
+- `ToByteArrayAsync` and `ToEncodedStringAsync` did not support a `Stream` that cannot seek, and `ToCharArray` did not detect the encoding of one,
+- `HashResult.Equals` compared hash codes, so that different hash results were equal when their hash codes collided; it now compares the identity of the underlying byte array, while `FixedTimeEquals` compares the content,
+- `Patterns.ConfigureExchange`, `ConfigureRevert`, and `ConfigureRevertExchange` declare the properties that they copy by means of reflection, so that these are preserved when an application is trimmed; `ConfigureExchange` used to throw an `InvalidOperationException` in a trimmed application,
+- The documentation of `TransientOperationOptions` stated a default of 5 minutes for `MaximumAllowedLatency`; the actual default is, and has been, 2 minutes,
 - `.docfx/TestRunActions.ps1`: Required `index.json` for framework views only when `docfx.json` enables `_enableSearch` or specifies `ExtractSearchIndex` in `postProcessors` (while keeping `xrefmap.yml` and rendered API HTML mandatory for every view, and keeping `index.json` mandatory for OCI layouts), and normalized empty `projects` and `availability.sets` arrays when reading `framework-views.json`.
+
+### Security
+
+- `HmacAuthenticationMiddleware`, `HmacAuthenticationHandler`, `DigestAuthenticationMiddleware`, `DigestAuthenticationHandler`, `ApiKeySentinelOptions`, and `ValidateSignedUri` compare signatures, responses, and API keys in fixed time, so that the time spent does not disclose how much of a guess is correct,
+- `Microsoft.Bcl.Cryptography`, a dependency of `Microsoft.Data.SqlClient`, is pinned to 10.0.16 for .NET 10 and .NET Standard 2.0 and to 11.0.1 for .NET 11, as versions up to and including 10.0.15 are affected by CVE-2026-128145; this applies to `Cuemon.Data.SqlClient` and `Cuemon.Core.App`.
 
 ## [11.0.1] - 2026-12-10
 
@@ -2022,7 +2059,7 @@ This release was primarily focused on adapting a more modern way of performing C
 - XmlWriterUtility class from Cuemon.Xml namespace
 - XmlWriterUtilityExtensions class from the Cuemon.Xml namespace
 
-[11.0.2]: https://github.com/codebeltnet/cuemon/compare/v11.0.1...v11.0.2
+[11.1.0]: https://github.com/codebeltnet/cuemon/compare/v11.0.1...v11.1.0
 [11.0.1]: https://github.com/codebeltnet/cuemon/compare/v11.0.0...v11.0.1
 [11.0.0]: https://github.com/codebeltnet/cuemon/compare/v10.8.2...v11.0.0
 [10.8.2]: https://github.com/codebeltnet/cuemon/compare/v10.8.1...v10.8.2

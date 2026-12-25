@@ -61,3 +61,35 @@ while (words.HasPartitions)
 <!-- docfx-run-actions:start -->
 <div class="docfx-run-actions" data-example-id="0a1aab292a0a94ec81d63baa"><a href="~/run-actions/0a1aab292a0a94ec81d63baa/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/0a1aab292a0a94ec81d63baa/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->
+
+The sequence is iterated a single time, no matter the number of partitions. The following example takes advantage of this to empty a queue in batches of two; every message is part of exactly one batch. Disposing the partitioner releases the resources held by the sequence, which matters when the remaining partitions are abandoned.
+
+```csharp
+// Program.cs
+using System;
+using System.Collections.Generic;
+using Cuemon.Collections.Generic;
+
+var inbox = new Queue<string>(new[] { "a", "b", "c", "d", "e" });
+
+using (var batches = new PartitionerEnumerable<string>(Drain(inbox), partitionSize: 2))
+{
+    while (batches.HasPartitions)
+    {
+        Console.WriteLine($"Batch: {string.Join(", ", batches)}");
+    }
+}
+
+Console.WriteLine($"Left in the inbox: {inbox.Count}");
+
+static IEnumerable<string> Drain(Queue<string> queue)
+{
+    while (queue.TryDequeue(out var message)) { yield return message; }
+}
+
+// Output:
+// Batch: a, b
+// Batch: c, d
+// Batch: e
+// Left in the inbox: 0
+```

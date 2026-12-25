@@ -19,7 +19,7 @@ public sealed class MessageDigest5 : UnkeyedCryptoHash<MD5>
     /// Initializes a new instance of the <see cref="MessageDigest5"/> class.
     /// </summary>
     /// <param name="setup">The <see cref="ConvertibleOptions" /> which may be configured.</param>
-    public MessageDigest5(Action<ConvertibleOptions> setup = null) : base(MD5.Create, setup)
+    public MessageDigest5(Action<ConvertibleOptions> setup = null) : base(HashAlgorithmName.MD5, MD5.Create, setup)
     {
     }
 }

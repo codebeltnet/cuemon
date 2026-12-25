@@ -1,3 +1,13 @@
+Version: 11.1.0
+Availability: .NET 11, .NET 10, .NET Standard 2.1 and .NET Standard 2.0
+
+# ALM
+- CHANGED Dependencies have been upgraded to the latest compatible versions for all supported target frameworks (TFMs)
+
+# Bug Fixes
+- FIXED StreamExtensions class in the Cuemon.Extensions.IO namespace so that ToCharArray detects the encoding of a Stream that does not support seeking
+- FIXED StreamExtensions class in the Cuemon.Extensions.IO namespace so that ToCharArray removes an existing preamble when the encoding is configured to not emit one, e.g., new UTF8Encoding(false, true)
+
 Version: 11.0.1
 Availability: .NET 11, .NET 10, .NET Standard 2.1 and .NET Standard 2.0
 

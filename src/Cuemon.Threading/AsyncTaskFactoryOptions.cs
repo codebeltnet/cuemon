@@ -22,6 +22,10 @@ public class AsyncTaskFactoryOptions : AsyncWorkloadOptions
     ///         <description>2 x <see cref="Environment.ProcessorCount"/></description>
     ///     </item>
     ///     <item>
+    ///         <term><see cref="AsyncWorkloadOptions.MaximumConcurrency"/></term>
+    ///         <description>0 (work is executed one partition at a time)</description>
+    ///     </item>
+    ///     <item>
     ///         <term><see cref="Scheduler"/></term>
     ///         <description><see cref="TaskScheduler.Current"/></description>
     ///     </item>
@@ -41,6 +45,10 @@ public class AsyncTaskFactoryOptions : AsyncWorkloadOptions
     /// Gets or sets the <see cref="TaskCreationOptions"/> used to create the task.
     /// </summary>
     /// <value>The <see cref="TaskCreationOptions"/> used to create the task.</value>
+    /// <remarks>
+    /// The initial value, <see cref="TaskCreationOptions.LongRunning"/>, provides a dedicated thread per task, so that work that blocks does not occupy the thread pool. When elements are processed in partitions, this is a new thread per element.<br/>
+    /// Use <see cref="TaskCreationOptions.None"/> to run on the thread pool instead. This is the preferred choice when the work of an element is short and does not block, as it could otherwise take less time than the creation of its thread.
+    /// </remarks>
     public TaskCreationOptions CreationOptions { get; set; }
 
     /// <summary>

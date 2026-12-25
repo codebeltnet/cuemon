@@ -36,8 +36,7 @@ public class TransientOperationOptions : IValidatableParameterObject
     ///     </item>
     ///     <item>
     ///         <term><see cref="MaximumAllowedLatency"/></term>
-    ///         <description><c>5 minutes</c></description>
-    /// 
+    ///         <description><c>2 minutes</c></description>
     ///     </item>
     /// </list>
     /// </remarks>
@@ -67,7 +66,7 @@ public class TransientOperationOptions : IValidatableParameterObject
     /// Gets or sets the function delegate that determines the amount of time to wait for a transient fault to recover gracefully before trying a new attempt.
     /// </summary>
     /// <returns>A <see cref="Func{TResult}"/> that determines the amount of time to wait for a transient fault to recover gracefully.</returns>
-    /// <remarks>Default implementation is <see cref="int"/> + 2^ to a maximum of 5; eg. 1, 2, 4, 8, 16 to a total of 32 seconds.</remarks>
+    /// <remarks>Default implementation is <see cref="int"/> + 2^ to a maximum of 5; eg. 1, 2, 4, 8, 16 to a total of 31 seconds.</remarks>
     public Func<int, TimeSpan> RetryStrategy { get; set; }
 
     /// <summary>

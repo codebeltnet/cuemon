@@ -18,6 +18,8 @@ public class ForLoopRuleset<TOperand> where TOperand : struct, IComparable<TOper
     public ForLoopRuleset()
     {
         Calculator.ValidAsNumericOperand<TOperand>();
+        Condition = AdvancedParallelFactory.Condition;
+        Iterator = AdvancedParallelFactory.Iterator;
     }
 
     /// <summary>

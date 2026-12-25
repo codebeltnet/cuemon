@@ -1,7 +1,10 @@
 using System;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using Codebelt.Extensions.Xunit;
+using Cuemon.Assets;
 using Xunit;
 
 namespace Cuemon.Security.Cryptography;
@@ -24,6 +27,39 @@ public class UnkeyedCryptoHashTest : Test
         public NullInitializerHash() : base(null, null)
         {
         }
+    }
+
+    // An implementation that prepends a salt; before streaming was introduced, every overload ended up here.
+    private sealed class SaltedHash : UnkeyedCryptoHash<SHA256>
+    {
+        public SaltedHash() : base(() => SHA256.Create(), null)
+        {
+        }
+
+        public override HashResult ComputeHash(byte[] input)
+        {
+            return base.ComputeHash("salt"u8.ToArray().Concat(input).ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    [InlineData(100000)]
+    public async Task ComputeHash_ShouldHonorOverrideOfDerivedClass_WhenInputIsStream(int length)
+    {
+        var sut = new SaltedHash();
+        byte[] expected;
+        using (var sha = SHA256.Create())
+        {
+            expected = sha.ComputeHash("salt"u8.ToArray().Concat(GeneratedStream.GetContent(length)).ToArray());
+        }
+
+        Assert.Equal(expected, sut.ComputeHash(GeneratedStream.GetContent(length)).GetBytes());
+        Assert.Equal(expected, sut.ComputeHash(new GeneratedStream(length)).GetBytes());
+        Assert.Equal(expected, sut.ComputeHash(new GeneratedStream(length, false, 1000)).GetBytes());
+        Assert.Equal(expected, (await sut.ComputeHashAsync(new GeneratedStream(length))).GetBytes());
+        Assert.Equal(expected, (await sut.ComputeHashAsync(new GeneratedStream(length, false, 1000))).GetBytes());
     }
 
     [Fact]

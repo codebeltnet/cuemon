@@ -14,7 +14,7 @@ public sealed class HmacSecureHashAlgorithm256 : KeyedCryptoHash<HMACSHA256>
     /// </summary>
     /// <param name="secret">The secret key for <see cref="HmacSecureHashAlgorithm256"/> encryption. The key can be any length. However, the recommended size is 64 bytes. If the key is more than 64 bytes long, it is hashed (using SHA-256) to derive a 64-byte key. If it is less than 64 bytes long, it is padded to 64 bytes.</param>
     /// <param name="setup">The <see cref="ConvertibleOptions" /> which need to be configured.</param>
-    public HmacSecureHashAlgorithm256(byte[] secret, Action<ConvertibleOptions> setup) : base(secret, setup)
+    public HmacSecureHashAlgorithm256(byte[] secret, Action<ConvertibleOptions> setup) : base(HashAlgorithmName.SHA256, secret, key => new HMACSHA256(key), setup)
     {
     }
 }

@@ -18,7 +18,7 @@ public sealed class SecureHashAlgorithm512256 : UnkeyedCryptoHash<SHA512256>
     /// Initializes a new instance of the <see cref="SecureHashAlgorithm512256"/> class.
     /// </summary>
     /// <param name="setup">The <see cref="ConvertibleOptions" /> which may be configured.</param>
-    public SecureHashAlgorithm512256(Action<ConvertibleOptions> setup) : base(() => new SHA512256(), setup)
+    public SecureHashAlgorithm512256(Action<ConvertibleOptions> setup) : base(default, () => new SHA512256(), setup)
     {
     }
 }

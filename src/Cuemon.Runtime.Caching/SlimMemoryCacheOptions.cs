@@ -65,6 +65,10 @@ public class SlimMemoryCacheOptions : IValidatableParameterObject
     /// Gets or sets the function delegate that is responsible for providing a unique identifier for a cache entry.
     /// </summary>
     /// <value>The function delegate that is responsible for providing a unique identifier for a cache entry.</value>
+    /// <remarks>
+    /// The identifier is all that distinguishes one cache entry from another; hence two keys that are given the same identifier refer to the same cache entry. A custom function delegate must provide a different identifier for every combination of key and namespace that the application uses.
+    /// The default function delegate computes a non-cryptographic 64-bit hash code. It treats keys and namespaces as case-insensitive, and while a collision between different keys is improbable, it is not impossible. Do not rely on it to separate keys that are chosen by an untrusted party.
+    /// </remarks>
     public Func<string, string, long> KeyProvider { get; set; }
 
     /// <summary>

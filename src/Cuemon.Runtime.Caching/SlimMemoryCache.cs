@@ -141,7 +141,22 @@ public class SlimMemoryCache : Disposable, ICacheEnumerable<long>
         Validator.ThrowIfNull(entry);
         Validator.ThrowIfNull(invalidation);
         var nsKey = KeyProvider(entry.Key, entry.Namespace);
-        return _innerCaches.TryAdd(nsKey, entry.SetInvalidation(invalidation).StartDependencies());
+        _ = invalidation.Dependencies; // enumerate a deferred sequence before the entry is visible to others
+        lock (entry.PadLock) // the same entry could be added more than once, also concurrently; only the accepted invalidation may be assigned
+        {
+            if (_innerCaches.ContainsKey(nsKey)) { return false; }
+            if (!_innerCaches.TryAdd(nsKey, entry.SetInvalidation(invalidation))) { return false; } // a rejected entry has nobody to react on the dependencies
+        }
+        try
+        {
+            entry.StartDependencies();
+        }
+        catch (Exception)
+        {
+            ((ICollection<KeyValuePair<long, CacheEntry>>)_innerCaches).Remove(new KeyValuePair<long, CacheEntry>(nsKey, entry)); // an entry that is not monitored would never be invalidated; an entry added by others in the meantime is left as is
+            throw;
+        }
+        return true;
     }
 
     /// <summary>
@@ -295,11 +310,8 @@ public class SlimMemoryCache : Disposable, ICacheEnumerable<long>
                 return false;
             }
 
-            if (ce.CanExpire && !hasCacheExpired)
-            {
-                cacheEntry = ce;
-                ce.Refresh();
-            }
+            cacheEntry = ce;
+            ce.Refresh();
             return true;
         }
         return false;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace Cuemon.Runtime.Caching;
 /// <summary>
@@ -8,6 +9,8 @@ namespace Cuemon.Runtime.Caching;
 /// </summary>
 public class CacheInvalidation
 {
+    private readonly Lazy<IReadOnlyList<IDependency>> _dependencies;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="CacheInvalidation"/> class.
     /// </summary>
@@ -21,9 +24,11 @@ public class CacheInvalidation
     /// Initializes a new instance of the <see cref="CacheInvalidation"/> class.
     /// </summary>
     /// <param name="dependencies">A sequence of <see cref="IDependency"/> implementations that monitors changes in the state of the data which a cache entry depends on. If a state change is registered, the cached value becomes invalid and is removed from the cache.</param>
+    /// <remarks>The sequence is copied on first access to <see cref="Dependencies"/>, which normally happens when a <see cref="CacheEntry"/> is added to the cache. Subsequent changes to <paramref name="dependencies"/> have no effect. Concurrent first access may enumerate the sequence more than once, but only one copy is used.</remarks>
     public CacheInvalidation(IEnumerable<IDependency> dependencies)
     {
-        Dependencies = dependencies ?? Enumerable.Empty<IDependency>();
+        dependencies ??= Enumerable.Empty<IDependency>();
+        _dependencies = new Lazy<IReadOnlyList<IDependency>>(() => dependencies.ToList(), LazyThreadSafetyMode.PublicationOnly); // a deferred sequence could provide other instances than those being started; a failed enumeration is not remembered
     }
 
     /// <summary>
@@ -41,7 +46,7 @@ public class CacheInvalidation
     /// Gets a sequence of objects implementing the <see cref="IDependency"/> interface assigned to a <see cref="CacheEntry"/>.
     /// </summary>
     /// <value>A sequence of objects implementing the <see cref="IDependency"/> interface assigned to a <see cref="CacheEntry"/>.</value>
-    public IEnumerable<IDependency> Dependencies { get; }
+    public IEnumerable<IDependency> Dependencies => _dependencies?.Value;
 
     /// <summary>
     /// Gets the UTC absolute expiration date time value of a <see cref="CacheEntry"/>.

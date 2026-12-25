@@ -42,6 +42,36 @@ public class CacheInvalidationTest : Test
     }
 
     [Fact]
+    public void Constructor_ShouldProvideSameDependencies_WhenSequenceIsDeferred()
+    {
+        var created = 0;
+        var sut = new CacheInvalidation(Enumerable.Range(0, 2).Select(_ =>
+        {
+            created++;
+            return (IDependency)new DependencyStub();
+        }));
+
+        Assert.True(sut.UseDependency);
+        Assert.Equal(sut.Dependencies.ToList(), sut.Dependencies.ToList());
+        Assert.Equal(2, created);
+    }
+
+    [Fact]
+    public void Constructor_ShouldNotEnumerateSequence_WhenDependenciesAreNotNeeded()
+    {
+        var created = 0;
+        var sut = new CacheInvalidation(Enumerable.Range(0, 2).Select(_ =>
+        {
+            created++;
+            return (IDependency)new DependencyStub();
+        }));
+
+        Assert.Equal(0, created);
+        Assert.Equal(2, sut.Dependencies.Count());
+        Assert.Equal(2, created);
+    }
+
+    [Fact]
     public void Constructor_ShouldUseEmptyDependencies_WhenSequenceIsNull()
     {
         var sut = new CacheInvalidation((IEnumerable<IDependency>)null);

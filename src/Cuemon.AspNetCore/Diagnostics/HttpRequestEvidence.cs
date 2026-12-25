@@ -33,8 +33,8 @@ public class HttpRequestEvidence
         var requestBody = new MemoryStream();
         if (request.HttpContext.Items.TryGetValue(HttpContextItemsKeyForCapturedRequestBody, out var capturedRequestBody) && capturedRequestBody is MemoryStream crb)
         {
-            crb.Position = 0;
-            requestBody = crb;
+            var buffer = crb.TryGetBuffer(out var segment) ? segment : new ArraySegment<byte>(crb.ToArray());
+            requestBody = new MemoryStream(buffer.Array, buffer.Offset, buffer.Count, false, true); // a read-only view; the captured body must remain available, as evidence can be collected more than once
         }
         Body = bodyConverter(requestBody);
     }

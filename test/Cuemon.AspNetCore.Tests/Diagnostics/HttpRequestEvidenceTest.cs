@@ -61,4 +61,65 @@ public class HttpRequestEvidenceTest : Test
         Assert.Null(sut.Form);
         Assert.Null(sut.Body);
     }
+
+    [Fact]
+    public void Ctor_ShouldCaptureBody_WhenInvokedMoreThanOnce()
+    {
+        var context = new DefaultHttpContext();
+        context.Items[HttpRequestEvidence.HttpContextItemsKeyForCapturedRequestBody] = new MemoryStream(Encoding.UTF8.GetBytes("payload"));
+
+        Assert.Equal("payload", new HttpRequestEvidence(context.Request).Body);
+        Assert.Equal("payload", new HttpRequestEvidence(context.Request).Body);
+    }
+
+    [Fact]
+    public void Ctor_ShouldLeaveCapturedBodyUntouched_WhenConverterReadsAndClosesBody()
+    {
+        var context = new DefaultHttpContext();
+        var captured = new MemoryStream();
+        captured.Write(Encoding.UTF8.GetBytes("payload")); // expandable, as when captured by an input formatter
+        captured.Position = 3;
+        context.Items[HttpRequestEvidence.HttpContextItemsKeyForCapturedRequestBody] = captured;
+
+        for (var i = 0; i < 2; i++)
+        {
+            var sut = new HttpRequestEvidence(context.Request, body =>
+            {
+                using (var reader = new StreamReader(body)) { return reader.ReadToEnd(); }
+            });
+
+            Assert.Equal("payload", sut.Body);
+            Assert.True(captured.CanRead);
+            Assert.Equal(3, captured.Position);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ctor_ShouldExposeBufferToConverter_RegardlessOfCapturedStream(bool expandable)
+    {
+        var context = new DefaultHttpContext();
+        var payload = Encoding.UTF8.GetBytes("payload");
+        var captured = expandable ? new MemoryStream() : new MemoryStream(payload);
+        if (expandable) { captured.Write(payload); }
+        context.Items[HttpRequestEvidence.HttpContextItemsKeyForCapturedRequestBody] = captured;
+
+        var sut = new HttpRequestEvidence(context.Request, body => Encoding.UTF8.GetString(((MemoryStream)body).GetBuffer(), 0, (int)body.Length));
+
+        Assert.Equal("payload", sut.Body);
+    }
+
+    [Fact]
+    public void Ctor_ShouldNotCopyCapturedBody_WhenBufferIsAccessible()
+    {
+        var context = new DefaultHttpContext();
+        var captured = new MemoryStream();
+        captured.Write(new byte[1048576]);
+        context.Items[HttpRequestEvidence.HttpContextItemsKeyForCapturedRequestBody] = captured;
+
+        var sut = new HttpRequestEvidence(context.Request, body => ReferenceEquals(captured.GetBuffer(), ((MemoryStream)body).GetBuffer()).ToString());
+
+        Assert.Equal(bool.TrueString, sut.Body);
+    }
 }

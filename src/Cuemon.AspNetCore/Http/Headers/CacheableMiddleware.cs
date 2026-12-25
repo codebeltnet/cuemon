@@ -45,22 +45,35 @@ public class CacheableMiddleware : ConfigurableMiddleware<CacheableOptions>
         using (var bodyStream = new MemoryStream())
         {
             var body = context.Response.Body;
-            context.Features.Set<IHttpResponseBodyFeature>(new StreamResponseBodyFeature(bodyStream));
-
-            var serverTiming = context.RequestServices.GetService(typeof(IServerTiming)) as IServerTiming;
-            await Condition.FlipFlopAsync(serverTiming == null, () => Next(context), async () =>
+            var bodyFeature = context.Features.Get<IHttpResponseBodyFeature>();
+            var bodyStreamFeature = new StreamResponseBodyFeature(bodyStream);
+            context.Features.Set<IHttpResponseBodyFeature>(bodyStreamFeature);
+            try
             {
-                var requestTiming = await TimeMeasure.WithActionAsync(async _ => await Next(context).ConfigureAwait(false)).ConfigureAwait(false);
-                serverTiming.AddServerTiming("entity-body", requestTiming.Elapsed);
-            }).ConfigureAwait(false);
+                var serverTiming = context.RequestServices.GetService(typeof(IServerTiming)) as IServerTiming;
+                await Condition.FlipFlopAsync(serverTiming == null, () => Next(context), async () =>
+                {
+                    var requestTiming = await TimeMeasure.WithActionAsync(async _ => await Next(context).ConfigureAwait(false)).ConfigureAwait(false);
+                    serverTiming.AddServerTiming("entity-body", requestTiming.Elapsed);
+                }).ConfigureAwait(false);
+                await bodyStreamFeature.Writer.FlushAsync(context.RequestAborted).ConfigureAwait(false); // only reached when the pipeline succeeds; hence it cannot replace an exception
 
-            foreach (var validator in Options.Validators)
+                foreach (var validator in Options.Validators)
+                {
+                    bodyStream.Seek(0, SeekOrigin.Begin);
+                    await validator.ProcessAsync(context, bodyStream);
+                }
+            }
+            finally
             {
-                bodyStream.Seek(0, SeekOrigin.Begin);
-                await validator.ProcessAsync(context, bodyStream);
+                context.Features.Set(bodyFeature); // others, e.g., an exception handler, must be able to write a response
             }
 
-            if (!Decorator.Enclose(context.Response.StatusCode).IsNotModifiedStatusCode()) { await bodyStream.CopyToAsync(body, context.RequestAborted).ConfigureAwait(false); }
+            if (!Decorator.Enclose(context.Response.StatusCode).IsNotModifiedStatusCode())
+            {
+                bodyStream.Seek(0, SeekOrigin.Begin);
+                await bodyStream.CopyToAsync(body, context.RequestAborted).ConfigureAwait(false);
+            }
         }
     }
 }

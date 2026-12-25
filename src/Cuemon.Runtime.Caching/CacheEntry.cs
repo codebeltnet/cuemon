@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace Cuemon.Runtime.Caching;
 /// <summary>
@@ -10,6 +12,8 @@ public class CacheEntry
     /// Represents a cache with a global scope, eg. no namespace.
     /// </summary>
     public const string NoScope = null;
+
+    private volatile int _startedDependencies;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CacheEntry"/> class.
@@ -89,9 +93,12 @@ public class CacheEntry
     /// </value>
     public bool CanExpire => Invalidation.UseAbsoluteExpiration || Invalidation.UseSlidingExpiration || Invalidation.UseDependency;
 
+    internal object PadLock { get; } = new();
+
     internal CacheEntry SetInvalidation(CacheInvalidation invalidation)
     {
         Validator.ThrowIfNull(invalidation);
+        _startedDependencies = 0;
         Invalidation = invalidation;
         return this;
     }
@@ -117,7 +124,7 @@ public class CacheEntry
         }
         else if (Invalidation.UseDependency)
         {
-            foreach (var dependency in Invalidation.Dependencies)
+            foreach (var dependency in Invalidation.Dependencies.Take(_startedDependencies)) // the state of a dependency is not reliable until it has started
             {
                 if (dependency.HasChanged) { return true; }
             }
@@ -130,14 +137,28 @@ public class CacheEntry
         Accessed = DateTime.UtcNow;
     }
 
-    internal CacheEntry StartDependencies()
+    internal CacheEntry StartDependencies(CacheInvalidation invalidation)
     {
-        if (Invalidation.UseDependency)
+        if (invalidation.UseDependency)
         {
-            foreach (var dependency in Invalidation.Dependencies)
+            var observed = new List<IDependency>();
+            try
             {
-                dependency.DependencyChanged += ProcessDependencyChanged;
-                dependency.Start();
+                foreach (var dependency in invalidation.Dependencies)
+                {
+                    dependency.DependencyChanged += ProcessDependencyChanged;
+                    observed.Add(dependency);
+                    dependency.Start();
+                    lock (PadLock) // this entry could have been removed and added again with another invalidation in the meantime
+                    {
+                        if (ReferenceEquals(Invalidation, invalidation)) { _startedDependencies = Math.Max(_startedDependencies, observed.Count); }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                foreach (var dependency in observed) { dependency.DependencyChanged -= ProcessDependencyChanged; } // IDependency cannot be stopped, but it must not keep an abandoned entry alive
+                throw;
             }
         }
         return this;

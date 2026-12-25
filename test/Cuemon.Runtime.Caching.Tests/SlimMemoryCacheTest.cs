@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -273,6 +274,22 @@ public class SlimMemoryCacheTest : HostTest<ManagedHostFixture>
     }
 
     [Fact]
+    public void TryGet_ShouldReturnEntry_WhenEntryNeverExpires()
+    {
+        var sut = new SlimMemoryCache();
+
+        sut.Add("key", "value", new List<IDependency>());
+
+        Assert.False(sut.Single().Value.CanExpire);
+        Assert.True(sut.TryGetCacheEntry("key", out var entry));
+        Assert.Equal("value", entry.Value);
+        Assert.True(sut.TryGet("key", out var value));
+        Assert.Equal("value", value);
+        Assert.Equal("value", sut.Get("key"));
+        Assert.Equal("value", sut["key"]);
+    }
+
+    [Fact]
     public void RemoveAll_ShouldRemoveEntriesWithinSpecifiedNamespace()
     {
         var sut = new SlimMemoryCache();
@@ -356,5 +373,320 @@ public class SlimMemoryCacheTest : HostTest<ManagedHostFixture>
             o.FirstSweep = TimeSpan.FromSeconds(10);
             o.SucceedingSweep = TimeSpan.FromSeconds(5);
         });
+    }
+
+    [Fact]
+    public void Add_ShouldOnlyStartDependencies_WhenEntryIsAdded()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var first = new StartDependency(null);
+            var second = new StartDependency(null);
+
+            Assert.True(sut.Add("key", 1, first));
+            Assert.False(sut.Add("key", 2, second));
+
+            Assert.Equal(1, first.Started);
+            Assert.Equal(0, second.Started);
+            Assert.Equal(1, sut.Get("key"));
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldNotKeepEntry_WhenDependencyFailsToStart()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            Assert.Throws<InvalidOperationException>(() => sut.Add("key", 1, new StartDependency(new InvalidOperationException())));
+            Assert.False(sut.Contains("key"));
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldStopObservingDependencies_WhenLaterDependencyFailsToStart()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var started = new StartDependency(null);
+            var failed = new StartDependency(new InvalidOperationException());
+            var untouched = new StartDependency(null);
+
+            Assert.Throws<InvalidOperationException>(() => sut.Add("key", 1, new[] { started, failed, untouched }));
+
+            Assert.Empty(sut);
+            Assert.Equal(1, started.Started);
+            Assert.Equal(0, started.Subscribers);
+            Assert.Equal(1, failed.Started);
+            Assert.Equal(0, failed.Subscribers);
+            Assert.Equal(0, untouched.Started);
+            Assert.Equal(0, untouched.Subscribers);
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldKeepEntryAddedByOthers_WhenDependencyFailsToStart()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var failed = new StartDependency(new InvalidOperationException(), () =>
+            {
+                sut.Remove("key");
+                sut.Add("key", "other", DateTime.MaxValue);
+            });
+
+            Assert.Throws<InvalidOperationException>(() => sut.Add("key", "mine", failed));
+            Assert.Equal("other", sut.Get("key"));
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldKeepInvalidation_WhenSameEntryIsRejected()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var entry = new CacheEntry("key", 1);
+            var invalidation = new CacheInvalidation(new[] { new StartDependency(null) });
+            var rejected = new StartDependency(null);
+
+            Assert.True(sut.Add(entry, invalidation));
+            Assert.False(sut.Add(entry, new CacheInvalidation(new[] { rejected })));
+
+            Assert.Same(invalidation, entry.Invalidation);
+            Assert.Equal(0, rejected.Started);
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldEnumerateDependencies_BeforeEntryIsVisible()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var enumerated = 0;
+            var visible = true;
+
+            Assert.True(sut.Add("key", 1, Enumerable.Range(0, 1).Select(_ =>
+            {
+                if (++enumerated == 1) { visible = sut.Contains("key"); }
+                return (IDependency)new StartDependency(null);
+            })));
+
+            Assert.False(visible);
+            Assert.True(sut.Contains("key"));
+            Assert.Equal(1, enumerated);
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldSucceed_WhenPreviousEnumerationOfDependenciesFailed()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var attempts = 0;
+            var invalidation = new CacheInvalidation(Enumerable.Range(0, 1).Select(_ =>
+            {
+                if (++attempts == 1) { throw new InvalidOperationException(); }
+                return (IDependency)new StartDependency(null);
+            }));
+
+            Assert.Throws<InvalidOperationException>(() => sut.Add(new CacheEntry("key", 1), invalidation));
+            Assert.Empty(sut);
+            Assert.True(sut.Add(new CacheEntry("key", 2), invalidation));
+            Assert.Equal(2, sut.Get("key"));
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldMonitorDependenciesAsOfInsertion_WhenListIsChanged()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var dependency = new StartDependency(null);
+            var dependencies = new List<IDependency>();
+            var invalidation = new CacheInvalidation(dependencies);
+
+            dependencies.Add(dependency);
+            sut.Add(new CacheEntry("key", 1), invalidation);
+            dependencies.Clear();
+
+            Assert.Equal(1, dependency.Started);
+            Assert.True(sut.Contains("key"));
+            dependency.HasChanged = true;
+            Assert.False(sut.Contains("key"));
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldKeepEntry_WhenReadBeforeDependencyHasStarted()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            StartDependency dependency = null;
+            object value = null;
+            dependency = new StartDependency(null, () =>
+            {
+                value = sut.Get("key");
+                dependency.HasChanged = false; // the state is not reliable until the dependency has started
+            }) { HasChanged = true };
+
+            Assert.True(sut.Add("key", 1, dependency));
+            Assert.Equal(1, value);
+            Assert.True(sut.Contains("key"));
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldHonorStartedDependency_WhenNextDependencyIsStarting()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var found = true;
+            var started = new StartDependency(null);
+            var starting = new StartDependency(null, () =>
+            {
+                started.HasChanged = true;
+                found = sut.Contains("key");
+            });
+
+            sut.Add("key", 1, new[] { started, starting });
+
+            Assert.False(found);
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldUseAcceptedInvalidation_WhenSameEntryIsAddedWhileEnumeratingDependencies()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var enumerated = 0;
+            var entry = new CacheEntry("key", 1);
+            var accepted = new StartDependency(null);
+            var rejected = new StartDependency(null);
+
+            Assert.False(sut.Add(entry, new CacheInvalidation(Enumerable.Range(0, 1).Select(_ =>
+            {
+                if (++enumerated == 1) { sut.Add(entry, new CacheInvalidation(new[] { accepted })); }
+                return (IDependency)rejected;
+            }))));
+
+            Assert.Same(accepted, entry.Invalidation.Dependencies.Single());
+            Assert.Equal(1, accepted.Started);
+            Assert.Equal(0, rejected.Started);
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldUseAcceptedInvalidation_WhenSameEntryIsAddedConcurrently()
+    {
+        for (var round = 0; round < 500; round++)
+        {
+            using (var sut = new SlimMemoryCache(o => o.EnableCleanup = false))
+            using (var barrier = new Barrier(4))
+            {
+                var entry = new CacheEntry("key", 1);
+                var dependencies = Enumerable.Range(0, 4).Select(_ => new StartDependency(null)).ToArray();
+                var added = new bool[4];
+                var threads = Enumerable.Range(0, 4).Select(i => new Thread(() =>
+                {
+                    barrier.SignalAndWait();
+                    added[i] = sut.Add(entry, new CacheInvalidation(new[] { dependencies[i] }));
+                })).ToList();
+
+                threads.ForEach(thread => thread.Start());
+                threads.ForEach(thread => thread.Join());
+
+                Assert.Single(added, true);
+                Assert.Same(dependencies[Array.IndexOf(added, true)], entry.Invalidation.Dependencies.Single());
+                Assert.Equal(added.Select(b => b ? 1 : 0), dependencies.Select(dependency => dependency.Started));
+            }
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldMonitorAllDependencies_WhenSameEntryIsAddedAgainWhileStarting()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var entry = new CacheEntry("key", 1);
+            var last = new StartDependency(null);
+            var starting = new StartDependency(null, () =>
+            {
+                sut.Remove("key");
+                sut.Add(entry, new CacheInvalidation(new[] { new StartDependency(null), last }));
+            });
+
+            sut.Add(entry, new CacheInvalidation(new[] { starting }));
+
+            Assert.True(sut.Contains("key"));
+            last.HasChanged = true;
+            Assert.False(sut.Contains("key"));
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldKeepSameEntryAddedAgain_WhenDependencyFailsToStart()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var entry = new CacheEntry("key", 1);
+            var failed = new StartDependency(new InvalidOperationException(), () =>
+            {
+                sut.Remove("key");
+                sut.Add(entry, new CacheInvalidation(DateTime.MaxValue));
+            });
+
+            Assert.Throws<InvalidOperationException>(() => sut.Add(entry, new CacheInvalidation(new[] { failed })));
+            Assert.True(sut.Contains("key"));
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldPreserveException_WhenDependencyFailsToStart()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var failure = new InvalidOperationException();
+
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => sut.Add("key", 1, new[] { new StartDependency(null), new StartDependency(failure) })));
+        }
+    }
+
+    private sealed class StartDependency : IDependency
+    {
+        private readonly Exception _failure;
+        private readonly Action _starting;
+
+        public StartDependency(Exception failure, Action starting = null)
+        {
+            _failure = failure;
+            _starting = starting;
+        }
+
+        public event EventHandler<DependencyEventArgs> DependencyChanged
+        {
+            add { Subscribers++; }
+            remove { Subscribers--; }
+        }
+
+        public int Started { get; private set; }
+
+        public int Subscribers { get; private set; }
+
+        public DateTime? UtcLastModified => null;
+
+        public bool HasChanged { get; set; }
+
+        public void Start()
+        {
+            Started++;
+            _starting?.Invoke();
+            if (_failure != null) { throw _failure; }
+        }
+
+        public Task StartAsync()
+        {
+            Start();
+            return Task.CompletedTask;
+        }
     }
 }

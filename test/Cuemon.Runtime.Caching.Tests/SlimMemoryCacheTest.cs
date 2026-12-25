@@ -603,6 +603,44 @@ public class SlimMemoryCacheTest : HostTest<ManagedHostFixture>
     }
 
     [Fact]
+    public void Add_ShouldMonitorAllDependencies_WhenSameEntryIsAddedAgainWhileStarting()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var entry = new CacheEntry("key", 1);
+            var last = new StartDependency(null);
+            var starting = new StartDependency(null, () =>
+            {
+                sut.Remove("key");
+                sut.Add(entry, new CacheInvalidation(new[] { new StartDependency(null), last }));
+            });
+
+            sut.Add(entry, new CacheInvalidation(new[] { starting }));
+
+            Assert.True(sut.Contains("key"));
+            last.HasChanged = true;
+            Assert.False(sut.Contains("key"));
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldKeepSameEntryAddedAgain_WhenDependencyFailsToStart()
+    {
+        using (var sut = new SlimMemoryCache())
+        {
+            var entry = new CacheEntry("key", 1);
+            var failed = new StartDependency(new InvalidOperationException(), () =>
+            {
+                sut.Remove("key");
+                sut.Add(entry, new CacheInvalidation(DateTime.MaxValue));
+            });
+
+            Assert.Throws<InvalidOperationException>(() => sut.Add(entry, new CacheInvalidation(new[] { failed })));
+            Assert.True(sut.Contains("key"));
+        }
+    }
+
+    [Fact]
     public void Add_ShouldPreserveException_WhenDependencyFailsToStart()
     {
         using (var sut = new SlimMemoryCache())

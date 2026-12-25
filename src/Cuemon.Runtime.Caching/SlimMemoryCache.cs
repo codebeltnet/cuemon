@@ -149,11 +149,14 @@ public class SlimMemoryCache : Disposable, ICacheEnumerable<long>
         }
         try
         {
-            entry.StartDependencies();
+            entry.StartDependencies(invalidation);
         }
         catch (Exception)
         {
-            ((ICollection<KeyValuePair<long, CacheEntry>>)_innerCaches).Remove(new KeyValuePair<long, CacheEntry>(nsKey, entry)); // an entry that is not monitored would never be invalidated; an entry added by others in the meantime is left as is
+            lock (entry.PadLock)
+            {
+                if (ReferenceEquals(entry.Invalidation, invalidation)) { ((ICollection<KeyValuePair<long, CacheEntry>>)_innerCaches).Remove(new KeyValuePair<long, CacheEntry>(nsKey, entry)); } // an entry that is not monitored would never be invalidated; an entry added in the meantime is left as is
+            }
             throw;
         }
         return true;

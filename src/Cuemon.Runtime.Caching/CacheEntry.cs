@@ -137,19 +137,22 @@ public class CacheEntry
         Accessed = DateTime.UtcNow;
     }
 
-    internal CacheEntry StartDependencies()
+    internal CacheEntry StartDependencies(CacheInvalidation invalidation)
     {
-        if (Invalidation.UseDependency)
+        if (invalidation.UseDependency)
         {
             var observed = new List<IDependency>();
             try
             {
-                foreach (var dependency in Invalidation.Dependencies)
+                foreach (var dependency in invalidation.Dependencies)
                 {
                     dependency.DependencyChanged += ProcessDependencyChanged;
                     observed.Add(dependency);
                     dependency.Start();
-                    _startedDependencies = observed.Count;
+                    lock (PadLock) // this entry could have been removed and added again with another invalidation in the meantime
+                    {
+                        if (ReferenceEquals(Invalidation, invalidation)) { _startedDependencies = Math.Max(_startedDependencies, observed.Count); }
+                    }
                 }
             }
             catch (Exception)

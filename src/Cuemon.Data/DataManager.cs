@@ -11,6 +11,14 @@ namespace Cuemon.Data;
 /// <summary>
 /// The DataManager is an abstract class in the <see cref="Data"/> namespace that can be used to implement execute commands of different database providers.
 /// </summary>
+/// <remarks>
+/// Unless <see cref="DataManagerOptions.LeaveConnectionOpen"/> is <c>true</c>, the connection of a command is released as follows:
+/// <list type="bullet">
+///     <item><description>Execute and ExecuteScalar methods close the connection after the command has executed, also when the connection was already open.</description></item>
+///     <item><description>ExecuteReader methods leave the connection to the returned reader, which closes it when <see cref="DataManagerOptions.PreferredReaderBehavior"/> includes <see cref="CommandBehavior.CloseConnection"/>.</description></item>
+///     <item><description>ExecuteReader methods that fail close the connection, except when it was already open and <see cref="DataManagerOptions.PreferredReaderBehavior"/> does not include <see cref="CommandBehavior.CloseConnection"/>.</description></item>
+/// </list>
+/// </remarks>
 public abstract class DataManager : Configurable<DataManagerOptions>
 {
     /// <summary>
@@ -305,15 +313,18 @@ public abstract class DataManager : Configurable<DataManagerOptions>
         Validator.ThrowIfNull(executeSelector);
         T result;
         IDbCommand command = null;
+        var alreadyOpen = false;
         try
         {
             command = GetDbCommand(statement);
+            alreadyOpen = command?.Connection?.State == ConnectionState.Open;
             OpenConnection(command);
             result = executeSelector(command);
         }
         catch (Exception)
         {
             command?.Parameters.Clear();
+            CloseConnection(command, alreadyOpen);
             throw;
         }
         finally
@@ -339,15 +350,18 @@ public abstract class DataManager : Configurable<DataManagerOptions>
         Validator.ThrowIfNull(executeSelector);
         T result;
         DbCommand command = null;
+        var alreadyOpen = false;
         try
         {
             command = GetDbCommand(statement) as DbCommand;
+            alreadyOpen = command?.Connection?.State == ConnectionState.Open;
             OpenConnection(command);
             result = await executeSelector(command).ConfigureAwait(false);
         }
         catch (Exception)
         {
             command?.Parameters.Clear();
+            CloseConnection(command, alreadyOpen);
             throw;
         }
         finally
@@ -362,6 +376,20 @@ public abstract class DataManager : Configurable<DataManagerOptions>
             }
         }
         return result;
+    }
+
+    private void CloseConnection(IDbCommand command, bool alreadyOpen)
+    {
+        if (Options.LeaveConnectionOpen) { return; }
+        if (alreadyOpen && !Options.PreferredReaderBehavior.HasFlag(CommandBehavior.CloseConnection)) { return; } // opened by the consumer, and a successful reader would not close it either
+        try
+        {
+            command?.Connection?.Close(); // a failed command has no reader that can do this on behalf of the caller
+        }
+        catch (Exception)
+        {
+            // the caller must see why the command failed; not that the subsequent cleanup failed as well
+        }
     }
 
     private static void OpenConnection(IDbCommand command)

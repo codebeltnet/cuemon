@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Collections.ObjectModel;
 
 namespace Cuemon.Collections.Generic;
 /// <summary>
@@ -10,17 +10,14 @@ namespace Cuemon.Collections.Generic;
 /// <seealso cref="IReadOnlyList{T}" />
 public class PaginationList<T> : PaginationEnumerable<T>, IReadOnlyList<T>
 {
-    private readonly IList<T> _pageSource;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="PaginationList{T}"/> class.
     /// </summary>
     /// <param name="source">The sequence to turn into a page.</param>
     /// <param name="totalElementCounter">The total element counter.</param>
     /// <param name="setup">The <see cref="PaginationOptions"/> which may be configured.</param>
-    public PaginationList(IEnumerable<T> source, Func<int> totalElementCounter, Action<PaginationOptions> setup = null) : base(source, totalElementCounter, setup)
+    public PaginationList(IEnumerable<T> source, Func<int> totalElementCounter, Action<PaginationOptions> setup = null) : base(source, totalElementCounter, setup, true)
     {
-        _pageSource = PageSource.ToList();
     }
 
     /// <summary>
@@ -28,11 +25,11 @@ public class PaginationList<T> : PaginationEnumerable<T>, IReadOnlyList<T>
     /// </summary>
     /// <param name="index">The zero-based index of the element to get.</param>
     /// <returns>The element at the specified index.</returns>
-    public T this[int index] => _pageSource[index];
+    public T this[int index] => ((ReadOnlyCollection<T>)PageSource)[index];
 
     /// <summary>
     /// Gets the number of elements on the current page.
     /// </summary>
     /// <value>The number of elements on the current page.</value>
-    public int Count => _pageSource.Count;
+    public int Count => ((ReadOnlyCollection<T>)PageSource).Count;
 }

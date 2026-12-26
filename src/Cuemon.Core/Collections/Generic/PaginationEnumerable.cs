@@ -24,16 +24,22 @@ public class PaginationEnumerable<T> : IEnumerable<T>
     /// <param name="totalElementCounter">The total element counter.</param>
     /// <param name="setup">The <see cref="PaginationOptions"/> which may be configured.</param>
     public PaginationEnumerable(IEnumerable<T> source, Func<int> totalElementCounter, Action<PaginationOptions> setup = null)
+        : this(source, totalElementCounter, setup, false)
+    {
+    }
+
+    internal PaginationEnumerable(IEnumerable<T> source, Func<int> totalElementCounter, Action<PaginationOptions> setup, bool materialize)
     {
         Validator.ThrowIfNull(totalElementCounter);
         source ??= Enumerable.Empty<T>();
         var options = Patterns.Configure(setup);
-        _source = options.PageNumber == 1
+        var pageSource = options.PageNumber == 1
             ? source.Take(options.PageSize)
             : source.Skip((options.PageNumber - 1) * options.PageSize).Take(options.PageSize);
         _pageSize = options.PageSize;
         _pageNumber = options.PageNumber;
         _totalElementCount = totalElementCounter();
+        _source = materialize ? pageSource.ToList().AsReadOnly() : pageSource;
     }
 
     /// <summary>

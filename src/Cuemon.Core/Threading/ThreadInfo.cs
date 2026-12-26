@@ -18,19 +18,19 @@ internal sealed class ThreadInfo
         try
         {
             builder.Append(FormattableString.Invariant($"Culture: {Thread.CurrentCulture}"));
-            builder.Append(Alphanumeric.CaretChar);
+            builder.Append(Environment.NewLine);
             builder.Append(FormattableString.Invariant($"UICulture: {Thread.CurrentUICulture}"));
-            builder.Append(Alphanumeric.CaretChar);
+            builder.Append(Environment.NewLine);
             builder.Append(FormattableString.Invariant($"ManagedId: {Thread.ManagedThreadId}"));
-            builder.Append(Alphanumeric.CaretChar);
-            builder.Append(FormattableString.Invariant($"Name: {Thread.Name ?? "null"}"));
-            builder.Append(Alphanumeric.CaretChar);
+            builder.Append(Environment.NewLine);
+            builder.Append(FormattableString.Invariant($"Name: {ExceptionInsights.Fold(Thread.Name ?? "null")}"));
+            builder.Append(Environment.NewLine);
             builder.Append(FormattableString.Invariant($"State: {Thread.ThreadState}"));
-            builder.Append(Alphanumeric.CaretChar);
+            builder.Append(Environment.NewLine);
             builder.Append(FormattableString.Invariant($"Priority: {Thread.Priority}"));
-            builder.Append(Alphanumeric.CaretChar);
+            builder.Append(Environment.NewLine);
             builder.Append(FormattableString.Invariant($"IsThreadPoolThread: {Thread.IsThreadPoolThread}"));
-            builder.Append(Alphanumeric.CaretChar);
+            builder.Append(Environment.NewLine);
             builder.Append(FormattableString.Invariant($"IsBackground: {Thread.IsBackground}"));
         }
         catch (Exception)

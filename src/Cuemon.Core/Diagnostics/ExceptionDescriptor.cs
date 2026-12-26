@@ -38,20 +38,31 @@ public class ExceptionDescriptor
             var insights = base64Segments.Split('.');
             if (insights.Length == 5)
             {
-                var memberSignature = Convertible.ToString(Convert.FromBase64String(insights[IndexOfThrower]));
-                var runtimeParameters = Convertible.ToString(Convert.FromBase64String(insights[IndexOfRuntimeParameters]));
-                ed.AddEvidence("Thrower", new MemberEvidence(memberSignature, string.IsNullOrWhiteSpace(runtimeParameters) ? null : runtimeParameters.Split(Environment.NewLine.ToCharArray(), StringSplitOptions.RemoveEmptyEntries).ToDictionary(k => k.Substring(0, k.IndexOf('=')), v =>
-                {
-                    var t = v.Substring(v.IndexOf('=') + 1);
-                    if (t == "null") { return null; }
-                    return t;
-                })), evidence => evidence);
+                TryAddThrowerEvidence(ed, insights[IndexOfThrower], insights[IndexOfRuntimeParameters]);
                 TryAddEvidence(ed, "Thread", insights[IndexOfThreadInfo]);
                 TryAddEvidence(ed, "Process", insights[IndexOfProcessInfo]);
                 TryAddEvidence(ed, "Environment", insights[IndexOfEnvironmentInfo]);
             }
         }
         return ed;
+    }
+
+    private static void TryAddThrowerEvidence(ExceptionDescriptor ed, string throwerBase64, string runtimeParametersBase64)
+    {
+        var memberSignature = Convertible.ToString(Convert.FromBase64String(throwerBase64));
+        if (string.IsNullOrWhiteSpace(memberSignature)) { return; } // an exception that was never thrown has no thrower
+
+        var runtimeParameters = Convertible.ToString(Convert.FromBase64String(runtimeParametersBase64));
+        var parameters = string.IsNullOrWhiteSpace(runtimeParameters)
+            ? null
+            : ExceptionInsights.Unfold(runtimeParameters).ToDictionary(k => k.Substring(0, k.IndexOf('=')), ParseRuntimeParameterValue);
+        ed.AddEvidence("Thrower", new MemberEvidence(memberSignature, parameters), evidence => evidence);
+    }
+
+    private static string ParseRuntimeParameterValue(string entry)
+    {
+        var value = entry.Substring(entry.IndexOf('=') + 1);
+        return value == "null" ? null : value;
     }
 
     private static string RetrieveAndSweepExceptionData(Exception exception)
@@ -77,12 +88,16 @@ public class ExceptionDescriptor
         var info = Convertible.ToString(Convert.FromBase64String(base64));
         if (!string.IsNullOrWhiteSpace(info))
         {
-            ed.AddEvidence(context, info.Split(Environment.NewLine.ToCharArray(), StringSplitOptions.RemoveEmptyEntries), s => s.ToDictionary(k => k.Substring(0, k.IndexOf(':')), v =>
-            {
-                var presult = v.Substring(v.IndexOf(' ') + 1);
-                return ParserFactory.FromValueType().Parse(presult == "null" ? null : presult);
-            }));
+            ed.AddEvidence(context, ExceptionInsights.Unfold(info), s => s.ToDictionary(k => k.Substring(0, k.IndexOf(':')), ParseSnapshotValue));
         }
+    }
+
+    private static object ParseSnapshotValue(string entry)
+    {
+        var value = entry.Substring(entry.IndexOf(' ') + 1);
+        if (value == "null") { return null; }
+        if (ExceptionInsights.HasLineBreak(value)) { return value; }
+        return ParserFactory.FromValueType().Parse(value);
     }
 
     /// <summary>

@@ -36,14 +36,14 @@ internal sealed class StringReplaceEngine
             return RenderSingleCultureReplacement(pairs[0].OldValue, pairs[0].NewValue, compareInfo, compareOptions);
         }
 
-        var nextMatches = new int[pairCount];
-        var nextLengths = new int[pairCount];
         var hasEmptyPattern = false;
         for (var i = 0; i < pairCount; i++)
         {
-            var oldValue = pairs[i].OldValue;
-            if (oldValue.Length == 0) { hasEmptyPattern = true; }
-            nextMatches[i] = FindCultureMatch(compareInfo, compareOptions, oldValue, 0, out nextLengths[i]);
+            if (pairs[i].OldValue.Length == 0)
+            {
+                hasEmptyPattern = true;
+                break;
+            }
         }
 
         StringBuilder builder = null;
@@ -59,17 +59,11 @@ internal sealed class StringReplaceEngine
 
             for (var i = 0; i < pairCount; i++)
             {
-                var matchIndex = nextMatches[i];
-                if (matchIndex >= 0 && matchIndex < pos)
-                {
-                    matchIndex = FindCultureMatch(compareInfo, compareOptions, pairs[i].OldValue, pos, out nextLengths[i]);
-                    nextMatches[i] = matchIndex;
-                }
-
+                var matchIndex = FindCultureMatch(compareInfo, compareOptions, pairs[i].OldValue, pos, out var matchLength);
                 if (matchIndex >= 0 && matchIndex < bestIndex)
                 {
                     bestIndex = matchIndex;
-                    bestLength = nextLengths[i];
+                    bestLength = matchLength;
                     bestPair = i;
                     if (bestIndex == pos) { break; }
                 }
@@ -137,7 +131,12 @@ internal sealed class StringReplaceEngine
 
 #if NET5_0_OR_GREATER
         var relativeIndex = compareInfo.IndexOf(Value.AsSpan(startIndex), oldValue.AsSpan(), compareOptions, out matchLength);
-        return relativeIndex < 0 ? -1 : startIndex + relativeIndex;
+        if (relativeIndex < 0 || matchLength == 0)
+        {
+            matchLength = 0;
+            return -1;
+        }
+        return startIndex + relativeIndex;
 #else
         var index = compareInfo.IndexOf(Value, oldValue, startIndex, Value.Length - startIndex, compareOptions);
         if (index < 0)
@@ -147,6 +146,10 @@ internal sealed class StringReplaceEngine
         }
 
         matchLength = ResolveCultureMatchLength(compareInfo, compareOptions, index, oldValue);
+        if (matchLength == 0)
+        {
+            return -1;
+        }
         return index;
 #endif
     }

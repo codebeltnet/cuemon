@@ -11,6 +11,7 @@ namespace Cuemon.Data;
 /// </summary>
 public sealed class DataTransferRowCollection : IEnumerable<DataTransferRow>
 {
+    private readonly bool _hasVariableColumns;
     private IEnumerable<string> _columnNames;
 
     /// <summary>
@@ -22,21 +23,100 @@ public sealed class DataTransferRowCollection : IEnumerable<DataTransferRow>
         Validator.ThrowIfNull(reader);
         Validator.ThrowIfTrue(reader.IsClosed, nameof(reader), "Reader was closed.");
 
-        Columns = new DataTransferColumnCollection(reader);
+        var columns = new DataTransferColumnCollection(reader);
+        var hasDeclaredSchema = columns.Count > 0;
+        var hasVariableColumns = false;
+        var lastColumns = columns;
 
         var rowNumber = 1;
         while (reader.Read())
         {
-            DataTransferRows.Add(new DataTransferRow(this, rowNumber));
             var fieldCount = reader.FieldCount;
-            var values = new object[fieldCount];
-            reader.GetValues(values);
-            for (var i = 0; i < fieldCount; i++)
+            var rowColumns = ResolveRowColumns(reader, fieldCount, hasDeclaredSchema, ref columns, ref lastColumns, ref hasVariableColumns);
+
+            var values = fieldCount <= 0 ? Array.Empty<object>() : new object[fieldCount];
+            if (fieldCount > 0)
             {
-                Data.Add(ChangeDbNullToNullWhenApplicable(values[i]));
+                reader.GetValues(values);
+                for (var i = 0; i < fieldCount; i++)
+                {
+                    values[i] = ChangeDbNullToNullWhenApplicable(values[i]);
+                }
             }
+
+            DataTransferRows.Add(new DataTransferRow(rowNumber, rowColumns, values));
             rowNumber++;
         }
+
+        Columns = columns;
+        _hasVariableColumns = hasVariableColumns;
+    }
+
+    private static DataTransferColumnCollection ResolveRowColumns(
+        IDataReader reader,
+        int fieldCount,
+        bool hasDeclaredSchema,
+        ref DataTransferColumnCollection columns,
+        ref DataTransferColumnCollection lastColumns,
+        ref bool hasVariableColumns)
+    {
+        if (columns.Count == 0 && fieldCount > 0)
+        {
+            columns = new DataTransferColumnCollection(reader);
+            lastColumns = columns;
+            return columns;
+        }
+
+        if (hasDeclaredSchema)
+        {
+            if (columns.Count == fieldCount) { return columns; }
+            hasVariableColumns = true;
+            if (!ReferenceEquals(lastColumns, columns) && HasMatchingColumns(lastColumns, reader, fieldCount, false, out _))
+            {
+                return lastColumns;
+            }
+
+            lastColumns = new DataTransferColumnCollection(reader);
+            return lastColumns;
+        }
+
+        if (HasMatchingColumns(columns, reader, fieldCount, true, out var namesMatch)) { return columns; }
+        if (!namesMatch) { hasVariableColumns = true; }
+        if (!ReferenceEquals(lastColumns, columns) && HasMatchingColumns(lastColumns, reader, fieldCount, true, out _))
+        {
+            return lastColumns;
+        }
+
+        lastColumns = new DataTransferColumnCollection(reader);
+        return lastColumns;
+    }
+
+    private static bool HasMatchingColumns(DataTransferColumnCollection columns, IDataReader reader, int fieldCount, bool compareDataTypes, out bool namesMatch)
+    {
+        if (columns.Count != fieldCount)
+        {
+            namesMatch = false;
+            return false;
+        }
+
+        for (var i = 0; i < fieldCount; i++)
+        {
+            if (!string.Equals(columns[i].Name, reader.GetName(i), StringComparison.Ordinal))
+            {
+                namesMatch = false;
+                return false;
+            }
+        }
+
+        namesMatch = true;
+        if (!compareDataTypes) { return true; }
+
+        for (var i = 0; i < fieldCount; i++)
+        {
+            if (columns[i].DataType != reader.GetFieldType(i)) { return false; }
+        }
+
+        return true;
     }
 
     private static object ChangeDbNullToNullWhenApplicable(object value)
@@ -44,15 +124,48 @@ public sealed class DataTransferRowCollection : IEnumerable<DataTransferRow>
         return DBNull.Value.Equals(value) ? null : value;
     }
 
-    internal DataTransferColumnCollection Columns { get; }
+    private IEnumerable<string> GetColumnNames()
+    {
+        if (!_hasVariableColumns)
+        {
+            return Columns.Select(column => column.Name);
+        }
 
-    internal List<object> Data { get; } = new();
+        var names = new List<string>(Columns.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var column in Columns)
+        {
+            if (seen.Add(column.Name))
+            {
+                names.Add(column.Name);
+            }
+        }
+
+        var previousColumns = Columns;
+        foreach (var row in DataTransferRows)
+        {
+            if (ReferenceEquals(row.Columns, Columns) || ReferenceEquals(row.Columns, previousColumns)) { continue; }
+            previousColumns = row.Columns;
+            foreach (var column in row.Columns)
+            {
+                if (seen.Add(column.Name))
+                {
+                    names.Add(column.Name);
+                }
+            }
+        }
+
+        return names.AsReadOnly();
+    }
+
+    private DataTransferColumnCollection Columns { get; }
 
     /// <summary>
-    /// Gets the column names that is present in this <see cref="DataTransferRow"/>.
+    /// Gets the column names present in this <see cref="DataTransferRowCollection"/>.
     /// </summary>
-    /// <value>The column names of a table-row in a database.</value>
-    public IEnumerable<string> ColumnNames => _columnNames ??= Columns.Select(column => column.Name);
+    /// <value>The column names across the rows of this collection.</value>
+    /// <remarks>For readers with a uniform column layout, this preserves column names in ordinal order. For readers whose rows vary in column count or names, this returns distinct column names in order of first appearance; inspect <see cref="DataTransferRow.Columns"/> for an individual row's layout.</remarks>
+    public IEnumerable<string> ColumnNames => _columnNames ??= GetColumnNames();
 
     private Collection<DataTransferRow> DataTransferRows { get; } = new();
 

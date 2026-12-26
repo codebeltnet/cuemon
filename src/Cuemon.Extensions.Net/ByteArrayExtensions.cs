@@ -13,7 +13,7 @@ public static class ByteArrayExtensions
     /// </summary>
     /// <param name="bytes">The <see cref="byte"/> array to extend.</param>
     /// <param name="position">The position in the byte array at which to begin encoding.</param>
-    /// <param name="bytesToRead">The number of bytes to encode.</param>
+    /// <param name="bytesToRead">The number of bytes to encode. Default is -1, which encodes the remaining bytes of the array.</param>
     /// <param name="setup">The <see cref="EncodingOptions"/> which may be configured.</param>
     /// <returns>An encoded <see cref="byte"/> array.</returns>
     /// <exception cref="ArgumentNullException">
@@ -21,7 +21,7 @@ public static class ByteArrayExtensions
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="position" /> is lower than 0 - or -
-    /// <paramref name="bytesToRead" /> is lower than 0 - or -
+    /// <paramref name="bytesToRead" /> is lower than -1 - or -
     /// <paramref name="position" /> is greater than or equal to the length of <paramref name="bytes"/> - or -
     /// <paramref name="bytesToRead" /> is greater than (the length of <paramref name="bytes"/> minus <paramref name="position"/>).
     /// </exception>

@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Text;
 using Cuemon.Net.Collections.Specialized;
@@ -75,7 +74,9 @@ public static class StringDecoratorExtensions
 
         var options = Patterns.Configure(setup);
         long len = value.Length;
-        var bytes = new List<byte>();
+        var bytes = new List<byte>(); // includes ASCII, as UrlEncode leaves such bytes as is within multibyte characters
+        var result = new StringBuilder();
+        var hasSurrogates = false;
 
         for (var i = 0; i < len; i++)
         {
@@ -89,43 +90,60 @@ public static class StringDecoratorExtensions
                     xchar = GetChar(value, i + 2, 4);
                     if (xchar != -1)
                     {
-                        WriteCharBytes(bytes, (char)xchar, options.Encoding);
+                        hasSurrogates |= WriteUnicodeChar((char)xchar);
                         i += 5;
                     }
                     else
                     {
-                        WriteCharBytes(bytes, '%', options.Encoding);
+                        bytes.Add((byte)'%');
                     }
                 }
                 else if ((xchar = GetChar(value, i + 1, 2)) != -1)
                 {
-                    WriteCharBytes(bytes, (char)xchar, options.Encoding);
+                    bytes.Add((byte)xchar);
                     i += 2;
                 }
                 else
                 {
-                    WriteCharBytes(bytes, '%', options.Encoding);
+                    bytes.Add((byte)'%');
                 }
                 continue;
             }
 
-            WriteCharBytes(bytes, ch == '+' ? ' ' : ch, options.Encoding);
+            hasSurrogates |= WriteChar(ch == '+' ? ' ' : ch);
+        }
+        FlushBytes();
+
+        return hasSurrogates ? ReplaceLoneSurrogates(result.ToString()) : result.ToString();
+
+        bool WriteChar(char ch)
+        {
+            if (ch > 127)
+            {
+                return WriteUnicodeChar(ch);
+            }
+            bytes.Add((byte)ch);
+            return false;
         }
 
-        var buf = bytes.ToArray();
-        return options.Encoding.GetString(buf, 0, buf.Length);
+        bool WriteUnicodeChar(char ch)
+        {
+            FlushBytes();
+            result.Append(ch); // already decoded; the configured encoding may not be able to represent it
+            return char.IsSurrogate(ch);
+        }
+
+        void FlushBytes()
+        {
+            if (bytes.Count == 0) { return; }
+            result.Append(options.Encoding.GetString(bytes.ToArray()));
+            bytes.Clear();
+        }
     }
 
-    private static void WriteCharBytes(IList buf, char ch, Encoding e)
+    private static string ReplaceLoneSurrogates(string value)
     {
-        if (ch > 255)
-        {
-            foreach (var b in e.GetBytes(new[] { ch })) { buf.Add(b); }
-        }
-        else
-        {
-            buf.Add((byte)ch);
-        }
+        return Encoding.Unicode.GetString(Encoding.Unicode.GetBytes(value)); // surrogate pairs are preserved; lone surrogates become U+FFFD
     }
 
     private static int GetInt(byte b)

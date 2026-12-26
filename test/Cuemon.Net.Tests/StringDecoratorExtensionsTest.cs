@@ -57,6 +57,9 @@ public class StringDecoratorExtensionsTest : Test
     [InlineData("%zz+%u12", "%zz %u12")]
     [InlineData("+%4", " %4")]
     [InlineData("+%u004", " %u004")]
+    [InlineData("%uZZZZ+ok", "%uZZZZ ok")]
+    [InlineData("%u00G1+ok", "%u00G1 ok")]
+    [InlineData("%u00\u00E90+ok", "%u00\u00E90 ok")]
     [InlineData("%%41", "%A")]
     [InlineData("%4\u00E5", "%4\u00E5")]
     [InlineData("%C3\u00A5+", "\uFFFD\u00A5 ")]
@@ -74,6 +77,7 @@ public class StringDecoratorExtensionsTest : Test
     [InlineData("us-ascii", "bl\u00E5b\u00E6r+", "bl\u00E5b\u00E6r ")]
     [InlineData("utf-16", "%u0041%u00e5", "A\u00E5")]
     [InlineData("utf-16", "a%00%u0041\u00E5\u20ACb%00", "aA\u00E5\u20ACb")]
+    [InlineData("utf-16", "a%00%u0041+%00%62%00", "aA b")]
     public void UrlDecode_ShouldKeepCharactersThatAreNotEncoded_RegardlessOfEncoding(string encodingName, string value, string expected)
     {
         Assert.Equal(expected, Decorator.Enclose(value).UrlDecode(o => o.Encoding = Encoding.GetEncoding(encodingName)));
@@ -101,6 +105,9 @@ public class StringDecoratorExtensionsTest : Test
     [Theory]
     [InlineData("utf-8")]
     [InlineData("utf-16")]
+    [InlineData("utf-16BE")]
+    [InlineData("utf-32")]
+    [InlineData("utf-32BE")]
     public void UrlDecode_ShouldRestoreEncodedSupplementaryCharacters(string encodingName)
     {
         var encoding = Encoding.GetEncoding(encodingName);

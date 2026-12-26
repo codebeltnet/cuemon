@@ -90,12 +90,12 @@ public static class StringDecoratorExtensions
                     xchar = GetChar(value, i + 2, 4);
                     if (xchar != -1)
                     {
-                        WriteUnicodeChar((char)xchar);
+                        hasSurrogates |= WriteUnicodeChar((char)xchar);
                         i += 5;
                     }
                     else
                     {
-                        WriteChar('%');
+                        bytes.Add((byte)'%');
                     }
                 }
                 else if ((xchar = GetChar(value, i + 1, 2)) != -1)
@@ -105,34 +105,32 @@ public static class StringDecoratorExtensions
                 }
                 else
                 {
-                    WriteChar('%');
+                    bytes.Add((byte)'%');
                 }
                 continue;
             }
 
-            WriteChar(ch == '+' ? ' ' : ch);
+            hasSurrogates |= WriteChar(ch == '+' ? ' ' : ch);
         }
         FlushBytes();
 
         return hasSurrogates ? ReplaceLoneSurrogates(result.ToString()) : result.ToString();
 
-        void WriteChar(char ch)
+        bool WriteChar(char ch)
         {
             if (ch > 127)
             {
-                WriteUnicodeChar(ch);
+                return WriteUnicodeChar(ch);
             }
-            else
-            {
-                bytes.Add((byte)ch);
-            }
+            bytes.Add((byte)ch);
+            return false;
         }
 
-        void WriteUnicodeChar(char ch)
+        bool WriteUnicodeChar(char ch)
         {
             FlushBytes();
             result.Append(ch); // already decoded; the configured encoding may not be able to represent it
-            hasSurrogates |= char.IsSurrogate(ch);
+            return char.IsSurrogate(ch);
         }
 
         void FlushBytes()

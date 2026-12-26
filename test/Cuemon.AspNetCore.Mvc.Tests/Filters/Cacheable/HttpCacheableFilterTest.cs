@@ -1109,6 +1109,30 @@ public class HttpCacheableFilterTest : Test
         Assert.Same(payload, cacheable.Value);
     }
 
+    [Fact]
+    public async Task OnResultExecutionAsync_ShouldUnwrapCacheableObjectResult_WhenCustomCacheableFilterInvokesNext()
+    {
+        var tracker = new ResultExecutionTracker();
+        var customFilterCalls = 0;
+
+        using (var filter = CreateHost(tracker, configureCacheable: o =>
+        {
+            o.Filters.Add(new DelegateCacheableFilter(async (_, next) =>
+            {
+                customFilterCalls++;
+                await next().ConfigureAwait(false);
+            }));
+        }))
+        {
+            var result = await filter.Host.GetTestClient().GetAsync("/result/etag-provider");
+
+            Assert.Equal(StatusCodes.Status200OK, (int)result.StatusCode);
+            Assert.Equal("Unit Test", await result.Content.ReadAsStringAsync());
+            Assert.Equal(1, customFilterCalls);
+            Assert.Equal(1, tracker.Executions);
+        }
+    }
+
     private static IWebHostTest CreateHost(ResultExecutionTracker tracker = null, Action<HttpCacheableOptions> configureCacheable = null)
     {
         return WebHostTestFactory.Create(services =>

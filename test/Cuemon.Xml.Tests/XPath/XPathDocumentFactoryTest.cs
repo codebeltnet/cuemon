@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Xml;
 using System.Xml.XPath;
@@ -99,5 +100,38 @@ public class XPathDocumentFactoryTest : Test
     public void CreateDocument_FromUri_Null_ShouldThrowArgumentNullException()
     {
         Assert.Throws<ArgumentNullException>(() => XPathDocumentFactory.CreateDocument((Uri)null));
+    }
+
+    [Fact]
+    public void CreateDocument_ShouldSupportStreamThatCannotSeek_WhenLeaveOpenIsTrue()
+    {
+        var compressed = new MemoryStream();
+        using (var gzip = new GZipStream(compressed, CompressionMode.Compress, true))
+        {
+            var bytes = Encoding.UTF8.GetBytes(SampleXml);
+            gzip.Write(bytes, 0, bytes.Length);
+        }
+        compressed.Position = 0;
+
+        using (var stream = new GZipStream(compressed, CompressionMode.Decompress))
+        {
+            Assert.False(stream.CanSeek);
+            Assert.Equal("value", XPathDocumentFactory.CreateDocument(stream, true).CreateNavigator().SelectSingleNode("/root/child")?.Value);
+            Assert.True(stream.CanRead);
+            Assert.Equal(-1, stream.ReadByte());
+        }
+    }
+
+    [Fact]
+    public void CreateDocument_ShouldReadFromCurrentPositionAndResetToBeginning_WhenLeaveOpenIsTrue()
+    {
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("skip" + SampleXml)))
+        {
+            ms.Position = 4;
+
+            Assert.Equal("value", XPathDocumentFactory.CreateDocument(ms, true).CreateNavigator().SelectSingleNode("/root/child")?.Value);
+            Assert.True(ms.CanRead);
+            Assert.Equal(0, ms.Position);
+        }
     }
 }

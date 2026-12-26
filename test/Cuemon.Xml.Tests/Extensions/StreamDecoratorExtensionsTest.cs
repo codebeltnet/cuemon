@@ -85,4 +85,118 @@ public class StreamDecoratorExtensionsTest : Test
     {
         Assert.Throws<ArgumentNullException>(() => StreamDecoratorExtensions.TryDetectXmlEncoding(null, out _));
     }
+
+    [Theory]
+    [InlineData("<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><root/>", true, "iso-8859-1", 0)]
+    [InlineData("<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><root/>", true, "iso-8859-1", 3)]
+    [InlineData("<?xml version=\"1.0\"?><root/>", false, "utf-8", 3)]
+    [InlineData("<root/>", false, "utf-8", 0)]
+    [InlineData("<root/>", false, "utf-8", 3)]
+    public void TryDetectXmlEncoding_ShouldRestorePosition_WhenStreamCanSeek(string xml, bool expectedResult, string expectedEncoding, int startingPosition)
+    {
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml)))
+        {
+            ms.Position = startingPosition;
+
+            for (var i = 0; i < 2; i++) // a second detection must observe the same stream
+            {
+                Assert.Equal(expectedResult, Decorator.Enclose(ms).TryDetectXmlEncoding(out var encoding));
+                Assert.Equal(expectedEncoding, encoding.WebName);
+                Assert.Equal(startingPosition, ms.Position);
+            }
+        }
+    }
+
+    [Fact]
+    public void TryDetectXmlEncoding_ShouldRestorePosition_WhenByteOrderMarkIsPresent()
+    {
+        using (var ms = new MemoryStream())
+        {
+            var preamble = Encoding.Unicode.GetPreamble();
+            var xml = Encoding.Unicode.GetBytes("<root/>");
+            ms.Write(preamble, 0, preamble.Length);
+            ms.Write(xml, 0, xml.Length);
+            ms.Position = 3;
+
+            Assert.True(Decorator.Enclose(ms).TryDetectXmlEncoding(out var encoding));
+            Assert.Equal(Encoding.Unicode.WebName, encoding.WebName);
+            Assert.Equal(3, ms.Position);
+        }
+    }
+
+    [Theory]
+    [InlineData("<?xml version=\"1.0\" encoding=\"utf-8\"?><root>")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"no-such-encoding\"?><root/>")]
+    [InlineData("<!DOCTYPE root [<!ENTITY external \"expanded\">]><root>&external;</root>")]
+    [InlineData("not xml")]
+    public void TryDetectXmlEncoding_ShouldRestorePositionAndLeaveStreamOpen_WhenXmlIsInvalid(string xml)
+    {
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml)))
+        {
+            ms.Position = 3;
+
+            Assert.Throws<XmlException>(() => Decorator.Enclose(ms).TryDetectXmlEncoding(out _));
+
+            Assert.True(ms.CanRead);
+            Assert.Equal(3, ms.Position);
+        }
+    }
+
+    [Theory]
+    [InlineData("<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><root/>", true, "iso-8859-1")]
+    [InlineData("<root/>", false, "utf-8")]
+    public void TryDetectXmlEncoding_ShouldConsumeStreamAndLeaveItOpen_WhenStreamCannotSeek(string xml, bool expectedResult, string expectedEncoding)
+    {
+        using (var stream = new NonSeekableStream(Encoding.UTF8.GetBytes(xml)))
+        {
+            Assert.Equal(expectedResult, Decorator.Enclose<Stream>(stream).TryDetectXmlEncoding(out var encoding));
+
+            Assert.Equal(expectedEncoding, encoding.WebName);
+            Assert.True(stream.CanRead);
+            Assert.Equal(-1, stream.ReadByte());
+        }
+    }
+
+    [Fact]
+    public void TryDetectXmlEncoding_ShouldThrowXmlExceptionAndLeaveStreamOpen_WhenXmlIsInvalidAndStreamCannotSeek()
+    {
+        using (var stream = new NonSeekableStream(Encoding.UTF8.GetBytes("<root>")))
+        {
+            Assert.Throws<XmlException>(() => Decorator.Enclose<Stream>(stream).TryDetectXmlEncoding(out _));
+            Assert.True(stream.CanRead);
+        }
+    }
+
+    [Fact]
+    public void ToXmlReader_ShouldReadStreamThatCannotSeek_WhenEncodingIsSpecified()
+    {
+        using (var stream = new NonSeekableStream(Encoding.UTF8.GetBytes("<root/>")))
+        using (var reader = Decorator.Enclose<Stream>(stream).ToXmlReader(Encoding.UTF8))
+        {
+            Assert.Equal(XmlNodeType.Element, reader.MoveToContent());
+            Assert.Equal("root", reader.LocalName);
+        }
+    }
+
+    private sealed class NonSeekableStream : MemoryStream
+    {
+        public NonSeekableStream(byte[] buffer) : base(buffer)
+        {
+        }
+
+        public override bool CanSeek => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override long Seek(long offset, SeekOrigin loc)
+        {
+            throw new NotSupportedException();
+        }
+    }
 }

@@ -37,6 +37,7 @@ public class SlimHttpClientFactory : IHttpClientFactory
     private readonly SlimHttpClientFactoryOptions _options;
     internal static readonly TimeSpan ExpirationTimerDueTime = TimeSpan.FromSeconds(15);
     private Timer _expirationTimer;
+    private int _cleanupInProgress;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SlimHttpClientFactory"/> class.
@@ -116,18 +117,40 @@ public class SlimHttpClientFactory : IHttpClientFactory
     private void SetActiveHandlersToExpiredHandlers()
     {
         StopExpirationTimer();
-        var utcNow = DateTime.UtcNow;
-        foreach (var activeHandler in _activeHandlers)
+        try
         {
-            var lazyHandler = activeHandler.Value;
-            if (lazyHandler.IsValueCreated && utcNow >= lazyHandler.Value.Expires && RemoveActiveHandler(activeHandler.Key, lazyHandler))
+            var utcNow = DateTime.UtcNow;
+            foreach (var activeHandler in _activeHandlers)
             {
-                _expiredHandlers.Enqueue(new ExpiredHandler(lazyHandler.Value));
-                Debug.WriteLine($"{nameof(SetActiveHandlersToExpiredHandlers)} marked {activeHandler.Key} as expired.");
+                var lazyHandler = activeHandler.Value;
+                if (lazyHandler.IsValueCreated && utcNow >= lazyHandler.Value.Expires && RemoveActiveHandler(activeHandler.Key, lazyHandler))
+                {
+                    _expiredHandlers.Enqueue(new ExpiredHandler(lazyHandler.Value));
+                    Debug.WriteLine($"{nameof(SetActiveHandlersToExpiredHandlers)} marked {activeHandler.Key} as expired.");
+                }
             }
         }
-        ExpiredHandlersSweep();
-        StartExpirationTimer();
+        finally
+        {
+            StartExpirationTimer(); // reschedule before cleanup so a stalled disposal or trace listener does not delay expiry of other names
+        }
+        StartExpiredHandlersSweep();
+    }
+
+    private void StartExpiredHandlersSweep()
+    {
+        if (_expiredHandlers.IsEmpty || Interlocked.CompareExchange(ref _cleanupInProgress, 1, 0) != 0)
+        {
+            return;
+        }
+        try
+        {
+            ExpiredHandlersSweep();
+        }
+        finally
+        {
+            Volatile.Write(ref _cleanupInProgress, 0);
+        }
     }
 
     private void ExpiredHandlersSweep()

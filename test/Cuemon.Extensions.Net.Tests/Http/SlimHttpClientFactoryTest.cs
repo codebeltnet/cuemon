@@ -11,6 +11,13 @@ using Codebelt.Extensions.Xunit;
 using Xunit;
 
 namespace Cuemon.Extensions.Net.Http;
+
+[CollectionDefinition(nameof(SlimHttpClientFactoryTest), DisableParallelization = true)]
+public sealed class SlimHttpClientFactoryTestCollection
+{
+}
+
+[Collection(nameof(SlimHttpClientFactoryTest))]
 public class SlimHttpClientFactoryTest : Test
 {
     public SlimHttpClientFactoryTest(ITestOutputHelper output) : base(output)
@@ -144,37 +151,129 @@ public class SlimHttpClientFactoryTest : Test
     [Fact]
     public async Task CreateClient_ShouldReplaceAndDisposeExpiredHandlersOfEveryName_WithoutAffectingCallers()
     {
-        // Relies on the actual timer (15 seconds); one interval or two to expire a handler and another one to dispose it.
-        var created = new List<TrackingAwareHttpClientHandler>();
+        // Relies on the actual timer (15 seconds); covers decoupled expiry during a stalled disposal,
+        // serialized cleanup (no overlapping sweeps), and both succeeding and throwing trace listeners.
+        var token = Guid.NewGuid().ToString("N");
+        var disposeErrorMessage = $"Unable to dispose ({token}).";
+        var created = new ConcurrentQueue<TrackingAwareHttpClientHandler>();
+        var createdCount = 0;
         var sut = new SlimHttpClientFactory(() =>
         {
             var handler = new TrackingAwareHttpClientHandler();
-            created.Add(handler);
+            created.Enqueue(handler);
+            Interlocked.Increment(ref createdCount);
             return handler;
         }, o => o.HandlerLifetime = TimeSpan.Zero);
 
         using var clientInUse = sut.CreateClient("in-use");
         var names = new[] { "alpha", "beta", "gamma" };
         CreateAndReleaseClients(sut, names);
-        var handlerInUse = created[0];
-        var released = created.Skip(1).ToList();
+        var initial = created.ToArray();
+        var handlerInUse = initial[0];
+        var alphaHandler = initial[1];
+        var betaHandler = initial[2];
+        var gammaHandler = initial[3];
+        var released = new[] { alphaHandler, betaHandler, gammaHandler };
 
-        var callersWereBlocked = false;
-        foreach (var handler in released)
+        using var alphaDisposingEntered = new ManualResetEventSlim(false);
+        using var releaseAlphaDisposal = new ManualResetEventSlim(false);
+        using var alphaDisposalExited = new ManualResetEventSlim(false);
+        var activeDisposals = 0;
+        var maxConcurrentDisposals = 0;
+
+        void TrackConcurrency(Action body)
         {
-            handler.Disposing = () =>
+            var current = Interlocked.Increment(ref activeDisposals);
+            int observed;
+            while (current > (observed = Volatile.Read(ref maxConcurrentDisposals)))
             {
-                if (!Task.Run(() => sut.CreateClient("in-use").Dispose()).Wait(TimeSpan.FromSeconds(5))) { callersWereBlocked = true; }
-                throw new InvalidOperationException("Unable to dispose."); // unhandled, this terminates the process
-            };
+                Interlocked.CompareExchange(ref maxConcurrentDisposals, current, observed);
+            }
+            try
+            {
+                body();
+            }
+            finally
+            {
+                Interlocked.Decrement(ref activeDisposals);
+            }
         }
 
-        using var listener = new FailingTraceListener("Unable to dispose.");
+        alphaHandler.Disposing = () => TrackConcurrency(() =>
+        {
+            try
+            {
+                alphaDisposingEntered.Set();
+                releaseAlphaDisposal.Wait(TimeSpan.FromSeconds(45));
+                throw new InvalidOperationException(disposeErrorMessage); // reported to a succeeding trace listener
+            }
+            finally
+            {
+                alphaDisposalExited.Set();
+            }
+        });
+        betaHandler.Disposing = () => TrackConcurrency(() =>
+        {
+            throw new InvalidOperationException(disposeErrorMessage); // reported to a throwing trace listener
+        });
+        gammaHandler.Disposing = () => TrackConcurrency(() =>
+        {
+            throw new InvalidOperationException(disposeErrorMessage); // proves sweep continues after a throwing listener
+        });
+
+        using var listener = new IsolatedTraceListener(disposeErrorMessage, throwOnSubstring: "'beta'");
         Trace.Listeners.Add(listener);
+        TrackingAwareHttpClientHandler delayedHandler = null;
+        var delayedExpiredWhileAlphaBlocked = false;
+        var callerCompletedWhileAlphaBlocked = false;
         try
         {
-            var deadline = DateTime.UtcNow.AddSeconds(75); // only reached when a handler is never disposed or its failure never reported
-            while ((released.Any(handler => !handler.WasDisposed) || listener.Messages.Count < released.Count) && DateTime.UtcNow < deadline)
+            // Wait until alpha enters disposal and stalls the cleanup sweep.
+            var enterDeadline = DateTime.UtcNow.AddSeconds(75);
+            while (!alphaDisposingEntered.IsSet && DateTime.UtcNow < enterDeadline)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250));
+                GC.Collect();
+            }
+            Assert.True(alphaDisposingEntered.IsSet, "Alpha handler never entered disposal.");
+
+            // Verify CreateClient callers are not blocked while disposal is stalled, with deterministic worker lifetime.
+            using var workerStarted = new ManualResetEventSlim(false);
+            var callerTask = Task.Factory.StartNew(() =>
+            {
+                workerStarted.Set();
+                sut.CreateClient("in-use").Dispose();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Assert.True(workerStarted.Wait(TimeSpan.FromSeconds(10)), "Caller probe worker did not start in time.");
+            var completed = await Task.WhenAny(callerTask, Task.Delay(TimeSpan.FromSeconds(10)));
+            callerCompletedWhileAlphaBlocked = completed == callerTask;
+            if (callerCompletedWhileAlphaBlocked) { await callerTask; }
+
+            // Create a new client while alpha's disposal is stalled; decoupled timer scheduling must still expire it.
+            var countBeforeDelayed = Volatile.Read(ref createdCount);
+            CreateAndReleaseClients(sut, new[] { "delayed" });
+            delayedHandler = created.ToArray()[countBeforeDelayed];
+            var countWithDelayed = Volatile.Read(ref createdCount);
+
+            var decoupledDeadline = DateTime.UtcNow.AddSeconds(45);
+            while (DateTime.UtcNow < decoupledDeadline)
+            {
+                sut.CreateClient("delayed").Dispose();
+                if (Volatile.Read(ref createdCount) > countWithDelayed)
+                {
+                    delayedExpiredWhileAlphaBlocked = true;
+                    break;
+                }
+                await Task.Delay(TimeSpan.FromMilliseconds(250));
+            }
+
+            // Release alpha's stalled disposal and wait for all expired handlers and trace reports to settle.
+            releaseAlphaDisposal.Set();
+            Assert.True(alphaDisposalExited.Wait(TimeSpan.FromSeconds(10)), "Alpha disposal did not exit after release.");
+            if (!callerCompletedWhileAlphaBlocked) { await callerTask; }
+
+            var settleDeadline = DateTime.UtcNow.AddSeconds(75);
+            while ((released.Any(handler => !handler.WasDisposed) || !delayedHandler.WasDisposed || listener.Messages.Count < released.Length) && DateTime.UtcNow < settleDeadline)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(250));
                 GC.Collect(); // an expired handler is disposed when no client refers to it
@@ -182,19 +281,26 @@ public class SlimHttpClientFactoryTest : Test
         }
         finally
         {
+            releaseAlphaDisposal.Set();
+            if (alphaDisposingEntered.IsSet) { alphaDisposalExited.Wait(TimeSpan.FromSeconds(10)); }
             Trace.Listeners.Remove(listener);
         }
 
+        Assert.True(callerCompletedWhileAlphaBlocked, "CreateClient was blocked while a handler disposal was stalled.");
+        Assert.True(delayedExpiredWhileAlphaBlocked, "Handler expiry was delayed while another handler disposal was stalled.");
+        Assert.Equal(1, Volatile.Read(ref maxConcurrentDisposals));
         Assert.All(released, handler => Assert.True(handler.WasDisposed));
+        Assert.True(delayedHandler.WasDisposed);
         Assert.Equal(names.Length, listener.Messages.Count);
         Assert.All(names, name => Assert.Contains(listener.Messages, message => message.Contains($"'{name}'")));
-        Assert.False(callersWereBlocked);
+        Assert.True(listener.SucceededCount >= 2, "Expected successful trace reporting for non-throwing cases.");
+        Assert.Equal(1, listener.ThrownCount);
         Assert.False(handlerInUse.WasDisposed);
-        Assert.True(created.Count > released.Count + 1, "The handler in use was never replaced.");
+        Assert.True(Volatile.Read(ref createdCount) > released.Length + 2, "The handler in use was never replaced.");
 
-        var createdBefore = created.Count;
+        var createdBefore = Volatile.Read(ref createdCount);
         CreateAndReleaseClients(sut, names);
-        Assert.Equal(createdBefore + names.Length, created.Count);
+        Assert.Equal(createdBefore + names.Length, Volatile.Read(ref createdCount));
         GC.KeepAlive(clientInUse);
     }
 
@@ -204,22 +310,35 @@ public class SlimHttpClientFactoryTest : Test
         foreach (var name in names) { factory.CreateClient(name).Dispose(); }
     }
 
-    private sealed class FailingTraceListener : TraceListener
+    private sealed class IsolatedTraceListener : TraceListener
     {
         private readonly string _filter;
+        private readonly string _throwOnSubstring;
+        private int _succeededCount;
+        private int _thrownCount;
 
-        public FailingTraceListener(string filter)
+        public IsolatedTraceListener(string filter, string throwOnSubstring)
         {
-            _filter = filter; // listeners are shared by the process; hence only messages of this test are considered
+            _filter = filter; // listeners are shared by the process; unique per-test token isolates messages to this test
+            _throwOnSubstring = throwOnSubstring;
         }
 
         public ConcurrentQueue<string> Messages { get; } = new();
 
+        public int SucceededCount => Volatile.Read(ref _succeededCount);
+
+        public int ThrownCount => Volatile.Read(ref _thrownCount);
+
         public override void TraceEvent(TraceEventCache eventCache, string source, TraceEventType eventType, int id, string message)
         {
-            if (eventType != TraceEventType.Error || !message.Contains(_filter)) { return; }
+            if (eventType != TraceEventType.Error || message == null || !message.Contains(_filter)) { return; }
             Messages.Enqueue(message);
-            throw new InvalidOperationException("Unable to trace.");
+            if (message.Contains(_throwOnSubstring))
+            {
+                Interlocked.Increment(ref _thrownCount);
+                throw new InvalidOperationException("Unable to trace.");
+            }
+            Interlocked.Increment(ref _succeededCount);
         }
 
         public override void Write(string message)

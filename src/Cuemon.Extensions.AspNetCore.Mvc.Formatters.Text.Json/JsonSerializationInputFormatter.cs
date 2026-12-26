@@ -55,16 +55,32 @@ public class JsonSerializationInputFormatter : StreamInputFormatter<JsonFormatte
 
     private static async Task<MemoryStream> ToUtf8WithoutBomAsync(MemoryStream requestBody, Encoding encoding)
     {
-        if (requestBody.Length == 0 || encoding == null) { return requestBody; }
-        if (encoding.CodePage == Encoding.UTF8.CodePage)
+        if (requestBody.Length == 0) { return requestBody; }
+        var hasBom = ByteOrderMark.TryDetectEncoding(requestBody, out var bomEncoding);
+        var sourceEncoding = hasBom ? bomEncoding : encoding;
+        if (sourceEncoding == null) { return requestBody; }
+
+        if (sourceEncoding.CodePage == Encoding.UTF8.CodePage)
         {
-            return ByteOrderMark.TryDetectEncoding(requestBody, out var bom) && bom.CodePage == Encoding.UTF8.CodePage
+            return hasBom
                 ? (MemoryStream)ByteOrderMark.Remove(requestBody, Encoding.UTF8, o => o.LeaveOpen = true)
                 : requestBody;
         }
 
+        if (hasBom)
+        {
+            var preambleLength = bomEncoding.GetPreamble().Length;
+            if (requestBody.Length >= preambleLength)
+            {
+                requestBody.Position = preambleLength;
+            }
+        }
+
+        var strictEncoding = (Encoding)sourceEncoding.Clone();
+        strictEncoding.DecoderFallback = DecoderFallback.ExceptionFallback;
+
         string text;
-        using (var reader = new StreamReader(requestBody, encoding, detectEncodingFromByteOrderMarks: true, bufferSize: 1024, leaveOpen: true))
+        using (var reader = new StreamReader(requestBody, strictEncoding, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true))
         {
             text = await reader.ReadToEndAsync().ConfigureAwait(false);
         }

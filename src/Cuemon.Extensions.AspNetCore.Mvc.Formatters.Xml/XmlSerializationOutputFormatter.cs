@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
@@ -49,33 +48,39 @@ public class XmlSerializationOutputFormatter : StreamOutputFormatter<XmlFormatte
             ? new UnicodeEncoding(selectedEncoding.CodePage == Encoding.BigEndianUnicode.CodePage, false)
             : selectedEncoding;
 
+        var xmlEncoding = isUtf16 && !charset.Equals(selectedEncoding.WebName, StringComparison.OrdinalIgnoreCase)
+            ? new NamedUnicodeEncoding(selectedEncoding.CodePage == Encoding.BigEndianUnicode.CodePage, charset)
+            : selectedEncoding;
+
+        var formatter = new XmlFormatter(Options);
+        var writerSettings = Options.Settings.Writer?.Clone() ?? new XmlWriterSettings();
+        writerSettings.Encoding = xmlEncoding;
+        writerSettings.CloseOutput = false;
+        writerSettings.Async = false;
+
+        string xmlText;
+        using (var buffer = new MemoryStream())
+        {
+            using (var xmlWriter = XmlWriter.Create(buffer, writerSettings))
+            {
+                formatter.SerializeToWriter(xmlWriter, value, value.GetType());
+                xmlWriter.Flush();
+            }
+
+            var preamble = xmlEncoding.GetPreamble();
+            var rawBuffer = buffer.GetBuffer();
+            var rawLength = (int)buffer.Length;
+            var offset = StartsWithPreamble(rawBuffer, rawLength, preamble) ? preamble.Length : 0;
+            xmlText = xmlEncoding.GetString(rawBuffer, offset, rawLength - offset);
+        }
+
         using (var textWriter = context.WriterFactory(context.HttpContext.Response.Body, writerEncoding))
         {
-            var formatter = new XmlFormatter(Options);
-            var writerSettings = Options.Settings.Writer?.Clone() ?? new XmlWriterSettings();
-            writerSettings.Encoding = selectedEncoding;
-            writerSettings.CloseOutput = false;
-            writerSettings.Async = false;
-
-            var declarationEncoding = isUtf16 && !charset.Equals(selectedEncoding.WebName, StringComparison.OrdinalIgnoreCase)
-                ? new NamedUnicodeEncoding(selectedEncoding.CodePage == Encoding.BigEndianUnicode.CodePage, charset)
-                : selectedEncoding;
-
-            using (var stringWriter = new EncodedStringWriter(declarationEncoding))
+            if (requiresUtf16Bom && !WriterEmitsPreamble(textWriter))
             {
-                using (var xmlWriter = XmlWriter.Create(stringWriter, writerSettings))
-                {
-                    formatter.SerializeToWriter(xmlWriter, value, value.GetType());
-                    xmlWriter.Flush();
-                }
-
-                var xmlBuilder = stringWriter.GetStringBuilder();
-                if (requiresUtf16Bom && !WriterEmitsPreamble(textWriter))
-                {
-                    xmlBuilder.Insert(0, '\uFEFF');
-                }
-                await textWriter.WriteAsync(xmlBuilder, context.HttpContext.RequestAborted).ConfigureAwait(false);
+                await textWriter.WriteAsync('\uFEFF').ConfigureAwait(false);
             }
+            await textWriter.WriteAsync(xmlText.AsMemory(), context.HttpContext.RequestAborted).ConfigureAwait(false);
             await textWriter.FlushAsync().ConfigureAwait(false);
         }
     }
@@ -104,19 +109,19 @@ public class XmlSerializationOutputFormatter : StreamOutputFormatter<XmlFormatte
         return selectedEncoding.WebName;
     }
 
+    private static bool StartsWithPreamble(byte[] buffer, int length, byte[] preamble)
+    {
+        if (preamble.Length == 0 || length < preamble.Length) { return false; }
+        for (var i = 0; i < preamble.Length; i++)
+        {
+            if (buffer[i] != preamble[i]) { return false; }
+        }
+        return true;
+    }
+
     private static bool WriterEmitsPreamble(TextWriter textWriter)
     {
         return textWriter is StreamWriter && textWriter.Encoding.GetPreamble().Length > 0;
-    }
-
-    private sealed class EncodedStringWriter : StringWriter
-    {
-        public EncodedStringWriter(Encoding encoding) : base(CultureInfo.InvariantCulture)
-        {
-            Encoding = encoding;
-        }
-
-        public override Encoding Encoding { get; }
     }
 
     private sealed class NamedUnicodeEncoding : UnicodeEncoding

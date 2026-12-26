@@ -331,7 +331,7 @@ public class HttpResponseDecoratorExtensionsTest : Test
                    app.Run(async context =>
                    {
                        await context.Response.Body.WriteAsync(Encoding.UTF8.GetBytes("This is "));
-                       context.Response.BodyWriter.Write(Encoding.UTF8.GetBytes("a test."));
+                       BuffersExtensions.Write(context.Response.BodyWriter, Encoding.UTF8.GetBytes("a test."));
                    });
                }))
         {

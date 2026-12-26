@@ -32,8 +32,9 @@ public static class HttpResponseDecoratorExtensions
         Validator.ThrowIfNull(decorator);
         Validator.ThrowIfNull(request);
         Validator.ThrowIfNull(builder);
+        if (builder is CacheValidator validator) { builder = validator.Clone(); } // a validator is typically shared by several requests
         builder = Decorator.Enclose(builder).CombineWith(request.Headers[HeaderNames.Accept]);
-        if (Decorator.Enclose(decorator.Inner.StatusCode).IsSuccessStatusCode() && Decorator.Enclose(request).IsClientSideResourceCached(builder)) { decorator.Inner.StatusCode = StatusCodes.Status304NotModified; }
+        if (decorator.Inner.StatusCode == StatusCodes.Status200OK && Decorator.Enclose(request).IsGetOrHeadMethod() && Decorator.Enclose(request).IsClientSideResourceCached(builder)) { decorator.Inner.StatusCode = StatusCodes.Status304NotModified; }
         Decorator.Enclose(decorator.Inner.Headers).AddOrUpdate(HeaderNames.ETag, new StringValues(Decorator.Enclose(builder).ToEntityTagHeaderValue(isWeak).ToString()));
     }
 
@@ -51,7 +52,7 @@ public static class HttpResponseDecoratorExtensions
     {
         Validator.ThrowIfNull(decorator);
         Validator.ThrowIfNull(request);
-        if (Decorator.Enclose(decorator.Inner.StatusCode).IsSuccessStatusCode() && Decorator.Enclose(request).IsClientSideResourceCached(lastModified)) { decorator.Inner.StatusCode = StatusCodes.Status304NotModified; }
+        if (decorator.Inner.StatusCode == StatusCodes.Status200OK && Decorator.Enclose(request).IsGetOrHeadMethod() && Decorator.Enclose(request).IsClientSideResourceCached(lastModified)) { decorator.Inner.StatusCode = StatusCodes.Status304NotModified; }
         Decorator.Enclose(decorator.Inner.Headers).AddOrUpdate(HeaderNames.LastModified, new StringValues(lastModified.ToUniversalTime().ToString("R", DateTimeFormatInfo.InvariantInfo)));
     }
 }

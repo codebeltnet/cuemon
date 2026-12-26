@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.Unicode;
 using Cuemon.Net.Http;
-using Cuemon.Text;
 
 namespace Cuemon.AspNetCore.Authentication.Basic;
 /// <summary>
@@ -82,7 +82,7 @@ public class BasicAuthorizationHeader : AuthorizationHeader
     /// <returns>A <see cref="string" /> that represents this instance.</returns>
     public override string ToString()
     {
-        var credentials = Convert.ToBase64String(Decorator.Enclose($"{UserName}:{Password}").ToByteArray());
+        var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{UserName}:{Password}"));
         return $"{AuthenticationScheme} {credentials}";
     }
 
@@ -114,11 +114,10 @@ public class BasicAuthorizationHeader : AuthorizationHeader
     {
         if (credentials.TryGetValue(BasicFields.Credentials, out var base64EncodedCredentials) && Condition.IsBase64(base64EncodedCredentials))
         {
-            var plainCredentials = Convertible.ToString(Convert.FromBase64String(base64EncodedCredentials), options =>
-            {
-                options.Encoding = Encoding.ASCII;
-                options.Preamble = PreambleSequence.Remove;
-            }).Split(ColonSeparator, 2);
+            var rawCredentials = Convert.FromBase64String(base64EncodedCredentials);
+            if (!Utf8.IsValid(rawCredentials)) { return null; }
+
+            var plainCredentials = Encoding.UTF8.GetString(rawCredentials).Split(ColonSeparator, 2);
 
             if (plainCredentials.Length == 2 &&
                 !string.IsNullOrWhiteSpace(plainCredentials[0]) &&

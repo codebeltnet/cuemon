@@ -19,12 +19,7 @@ public static class HtmlHelperExtensions
     /// <returns>Either the value of the function delegate <paramref name="body"/> or <b>default(T)</b>.</returns>
     public static T UseWhenView<T>(this IHtmlHelper helper, string action, string controller, Func<T> body)
     {
-        T result = default;
-        UseWhenCore(helper, action, controller, () =>
-        {
-            result = body();
-        }, "controller", "action");
-        return result;
+        return IsMatch(helper, action, controller, "controller", "action") ? body() : default;
     }
 
     /// <summary>
@@ -37,29 +32,36 @@ public static class HtmlHelperExtensions
     /// <returns>Either the value of the function delegate <paramref name="body"/> or <b>default(T)</b>.</returns>
     public static T UseWhenPage<T>(this IHtmlHelper helper, string target, Func<T> body)
     {
-        T result = default;
-        UseWhenCore(helper, null, target, () =>
-        {
-            result = body();
-        }, "page", null);
-        return result;
+        return IsMatch(helper, null, target, "page", null) ? body() : default;
     }
 
-    private static void UseWhenCore(IHtmlHelper helper, string template, string target, Action whenMatchDelegate, string routeTarget, string routeTemplate)
+    private static bool IsMatch(IHtmlHelper helper, string template, string target, string routeTarget, string routeTemplate)
     {
-        var viewTarget = helper.ViewContext.RouteData.Values[routeTarget] as string;
-        var viewTemplate = template == null ? null : helper.ViewContext.RouteData.Values[routeTemplate] as string;
-        var templates = template?.Split(',');
-        var targets = target.Split(',');
-        templates ??= targets;
-        foreach (var te in templates)
+        var routeValues = helper.ViewContext.RouteData.Values;
+        var viewTarget = routeValues[routeTarget] as string;
+        var targetSpan = target.AsSpan(0, target.Length);
+        if (viewTarget == null || !ContainsSegment(targetSpan, viewTarget))
         {
-            foreach (var ta in targets)
+            return false;
+        }
+        if (template == null)
+        {
+            return true;
+        }
+        var viewTemplate = routeValues[routeTemplate] as string;
+        return viewTemplate == null || ContainsSegment(template.AsSpan(), viewTemplate);
+    }
+
+    private static bool ContainsSegment(ReadOnlySpan<char> values, string candidate)
+    {
+        var candidateSpan = candidate.AsSpan();
+        foreach (var range in values.Split(','))
+        {
+            if (values[range].Equals(candidateSpan, StringComparison.OrdinalIgnoreCase))
             {
-                var match = viewTemplate?.Equals(te, StringComparison.OrdinalIgnoreCase) ?? true;
-                match &= viewTarget?.Equals(ta, StringComparison.OrdinalIgnoreCase) ?? false;
-                if (match) { whenMatchDelegate?.Invoke(); }
+                return true;
             }
         }
+        return false;
     }
 }

@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using Cuemon.AspNetCore.Configuration;
 using Cuemon.AspNetCore.Razor.TagHelpers;
@@ -21,7 +22,8 @@ public static class PageBaseExtensions
     {
         var options = pageModel.HttpContext.RequestServices.GetRequiredService<IOptions<AppTagHelperOptions>>();
         var cb = pageModel.HttpContext.RequestServices.GetService<ICacheBusting>();
-        return string.Concat(options.Value.GetFormattedBaseUrl(), cb != null ? string.Create(CultureInfo.InvariantCulture, $"{src}?v={cb.Version}") : src);
+        var baseUrl = options.Value.GetFormattedBaseUrl();
+        return cb != null ? AddVersion(baseUrl, src, cb.Version) : string.Concat(baseUrl, src);
     }
 
     /// <summary>
@@ -34,6 +36,23 @@ public static class PageBaseExtensions
     {
         var options = pageModel.HttpContext.RequestServices.GetRequiredService<IOptions<CdnTagHelperOptions>>();
         var cb = pageModel.HttpContext.RequestServices.GetService<ICacheBusting>();
-        return string.Concat(options.Value.GetFormattedBaseUrl(), cb != null ? string.Create(CultureInfo.InvariantCulture, $"{src}?v={cb.Version}") : src);
+        var baseUrl = options.Value.GetFormattedBaseUrl();
+        return cb != null ? AddVersion(baseUrl, src, cb.Version) : string.Concat(baseUrl, src);
+    }
+
+    private static string AddVersion(string baseUrl, string src, string version)
+    {
+        var span = src.AsSpan();
+        var indexOfFragment = span.IndexOf('#');
+        var beforeFragment = indexOfFragment < 0 ? span : span.Slice(0, indexOfFragment);
+        var fragment = indexOfFragment < 0 ? ReadOnlySpan<char>.Empty : span.Slice(indexOfFragment);
+        var indexOfQuery = beforeFragment.IndexOf('?');
+        var separator = "?";
+        if (indexOfQuery >= 0)
+        {
+            var lastIndex = beforeFragment.Length - 1;
+            separator = indexOfQuery == lastIndex || beforeFragment[lastIndex] == '&' ? string.Empty : "&";
+        }
+        return string.Create(CultureInfo.InvariantCulture, $"{baseUrl}{beforeFragment}{separator}v={version}{fragment}");
     }
 }

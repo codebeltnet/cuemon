@@ -61,7 +61,23 @@ public abstract class CacheBustingTagHelper<TOptions> : TagHelper, IConfigurable
     {
         var baseUrl = Options.GetFormattedBaseUrl(ViewContext?.HttpContext?.Request);
         var resolvedPath = NormalizePath(path, !string.IsNullOrWhiteSpace(baseUrl));
-        return string.Concat(baseUrl, UseCacheBusting ? string.Create(CultureInfo.InvariantCulture, $"{resolvedPath}?v={CacheBusting.Version}") : resolvedPath);
+        return UseCacheBusting ? AddVersion(baseUrl, resolvedPath, CacheBusting.Version) : string.Concat(baseUrl, resolvedPath);
+    }
+
+    private static string AddVersion(string baseUrl, string path, string version)
+    {
+        var span = path.AsSpan();
+        var indexOfFragment = span.IndexOf('#');
+        var beforeFragment = indexOfFragment < 0 ? span : span.Slice(0, indexOfFragment);
+        var fragment = indexOfFragment < 0 ? ReadOnlySpan<char>.Empty : span.Slice(indexOfFragment);
+        var indexOfQuery = beforeFragment.IndexOf('?');
+        var separator = "?";
+        if (indexOfQuery >= 0)
+        {
+            var lastIndex = beforeFragment.Length - 1;
+            separator = indexOfQuery == lastIndex || beforeFragment[lastIndex] == '&' ? string.Empty : "&";
+        }
+        return string.Create(CultureInfo.InvariantCulture, $"{baseUrl}{beforeFragment}{separator}v={version}{fragment}");
     }
 
     private static string NormalizePath(string path, bool normalize)

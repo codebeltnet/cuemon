@@ -28,7 +28,7 @@ public static class HttpStatusCodeExceptionDecoratorExtensions
         Validator.ThrowIfNull(headers);
         foreach (var header in headers)
         {
-            if (!decorator.Inner.Headers.Contains(header))
+            if (!decorator.Inner.Headers.ContainsKey(header.Key))
             {
                 decorator.Inner.Headers.Add(header);
             }

@@ -22,7 +22,7 @@ public class ServerTimingMetric
 
         var metric = name;
         if (duration.HasValue) { metric = string.Concat(metric, ";", string.Create(CultureInfo.InvariantCulture, $"dur={duration.Value.TotalMilliseconds.ToString("F1", CultureInfo.InvariantCulture)}")); }
-        if (description != null) { metric = string.Concat(metric, ";", $"desc=\"{description}\""); }
+        if (description != null) { metric = string.Concat(metric, ";", $"desc=\"{description.Replace("\\", "\\\\").Replace("\"", "\\\"")}\""); }
 
         Name = name;
         Duration = duration;

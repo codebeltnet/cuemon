@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 
 namespace Cuemon.Diagnostics;
 /// <summary>
@@ -9,6 +10,11 @@ namespace Cuemon.Diagnostics;
 /// </summary>
 public record Failure : IReadOnlyDictionary<string, object>
 {
+    private static readonly HashSet<(string Name, string PropertyTypeName)> ExcludedProperties = new HashSet<(string Name, string PropertyTypeName)>(
+        typeof(AggregateException)
+            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .Select(property => (property.Name, property.PropertyType.Name)));
+
     private readonly Exception _exception;
     private readonly Type _exceptionType;
     private readonly IDictionary<string, object> _properties = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
@@ -32,7 +38,8 @@ public record Failure : IReadOnlyDictionary<string, object>
         {
             foreach (DictionaryEntry entry in exception.Data)
             {
-                Data.Add(entry.Key.ToString()!, entry.Value);
+                var key = entry.Key?.ToString();
+                if (key != null && !Data.ContainsKey(key)) { Data.Add(key, entry.Value); } // keys of an exception are case-sensitive
             }
         }
 
@@ -41,12 +48,28 @@ public record Failure : IReadOnlyDictionary<string, object>
             Stack = exception.StackTrace.Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim());
         }
 
-        var properties = Decorator.Enclose(exception.GetType()).GetRuntimePropertiesExceptOf<AggregateException>();
-        foreach (var property in properties)
+        var seenProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var type = _exceptionType; type != null && type != typeof(Exception); type = type.BaseType)
         {
-            var value = property.GetValue(_exception);
-            if (value == null) { continue; }
-            _properties.Add(property.Name, value);
+            foreach (var property in type.GetProperties(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public))
+            {
+                if (ExcludedProperties.Contains((property.Name, property.PropertyType.Name))) { continue; }
+                if (property.GetIndexParameters().Length > 0) { continue; }
+                var getter = property.GetMethod;
+                if (getter == null || !getter.IsPublic) { continue; }
+                if (!seenProperties.Add(property.Name)) { continue; }
+                object value;
+                try
+                {
+                    value = property.GetValue(_exception);
+                }
+                catch (TargetInvocationException ex) when (Patterns.IsRecoverableException(ex.InnerException))
+                {
+                    continue;
+                }
+                if (value == null) { continue; }
+                _properties.Add(property.Name, value);
+            }
         }
     }
 

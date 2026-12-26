@@ -285,19 +285,7 @@ public class XmlSerializationFormatterEncodingTest : Test
         var metadataProvider = new EmptyModelMetadataProvider();
         var httpContext = new DefaultHttpContext();
         httpContext.Request.ContentType = "application/xml; charset=utf-16";
-
-        var prefixText = includeDeclaration
-            ? "<?xml version=\"1.0\" encoding=\"utf-16\"?><XmlFormatterEchoMessage><Text>"
-            : "<XmlFormatterEchoMessage><Text>";
-        var prefix = Encoding.Unicode.GetBytes(prefixText);
-        var unpairedSurrogate = new byte[] { 0x00, 0xD8 };
-        var suffix = Encoding.Unicode.GetBytes("</Text></XmlFormatterEchoMessage>");
-        var payload = new byte[prefix.Length + unpairedSurrogate.Length + suffix.Length];
-        Buffer.BlockCopy(prefix, 0, payload, 0, prefix.Length);
-        Buffer.BlockCopy(unpairedSurrogate, 0, payload, prefix.Length, unpairedSurrogate.Length);
-        Buffer.BlockCopy(suffix, 0, payload, prefix.Length + unpairedSurrogate.Length, suffix.Length);
-
-        httpContext.Request.Body = new MemoryStream(payload);
+        httpContext.Request.Body = new MemoryStream(CreateMalformedUtf16XmlPayload(includeBom: false, includeDeclaration: includeDeclaration));
 
         var formatter = new XmlSerializationInputFormatter(new XmlFormatterOptions());
         var formatterContext = new InputFormatterContext(
@@ -307,7 +295,97 @@ public class XmlSerializationFormatterEncodingTest : Test
             metadataProvider.GetMetadataForType(typeof(XmlFormatterEchoMessage)),
             (stream, encoding) => new StreamReader(stream, encoding));
 
-        await Assert.ThrowsAsync<DecoderFallbackException>(() => formatter.ReadRequestBodyAsync(formatterContext, Encoding.Unicode));
+        var exception = await Assert.ThrowsAsync<InputFormatterException>(() => formatter.ReadRequestBodyAsync(formatterContext, Encoding.Unicode));
+        Assert.IsType<DecoderFallbackException>(exception.InnerException);
+    }
+
+    [Theory]
+    [InlineData("utf-16", false, false)]
+    [InlineData("utf-16", false, true)]
+    [InlineData("utf-16", true, false)]
+    [InlineData("utf-16", true, true)]
+    [InlineData(null, true, false)]
+    [InlineData(null, true, true)]
+    public async Task XmlInputFormatter_EndToEnd_ShouldReturnBadRequest_WhenUtf16PayloadIsMalformed(string declaredCharset, bool includeBom, bool includeDeclaration)
+    {
+        var actionExecuted = false;
+        var invalidModelStateObserved = false;
+        var modelErrorCount = 0;
+        var recordedErrorMessages = new List<string>();
+
+        using (var filter = WebHostTestFactory.Create(services =>
+        {
+            services.AddSingleton(new XmlActionExecutionTracker(() => actionExecuted = true));
+            services.AddControllers()
+                .AddApplicationPart(typeof(XmlFormatterEchoController).Assembly)
+                .AddXmlFormatters();
+            services.Configure<ApiBehaviorOptions>(options =>
+            {
+                var defaultFactory = options.InvalidModelStateResponseFactory;
+                options.InvalidModelStateResponseFactory = context =>
+                {
+                    invalidModelStateObserved = !context.ModelState.IsValid;
+                    modelErrorCount = context.ModelState.ErrorCount;
+                    foreach (var entry in context.ModelState.Values)
+                    {
+                        foreach (var error in entry.Errors)
+                        {
+                            if (!string.IsNullOrEmpty(error.ErrorMessage))
+                            {
+                                recordedErrorMessages.Add(error.ErrorMessage);
+                            }
+                        }
+                    }
+                    return defaultFactory(context);
+                };
+            });
+        }, app =>
+        {
+            app.UseRouting();
+            app.UseEndpoints(routes => { routes.MapControllers(); });
+        }))
+        {
+            var payload = CreateMalformedUtf16XmlPayload(includeBom, includeDeclaration);
+            var content = new ByteArrayContent(payload);
+            content.Headers.ContentType = declaredCharset == null
+                ? new MediaTypeHeaderValue("application/xml")
+                : new MediaTypeHeaderValue("application/xml") { CharSet = declaredCharset };
+
+            var request = new HttpRequestMessage(HttpMethod.Post, "/xml-formatter-echo")
+            {
+                Content = content
+            };
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
+
+            var response = await filter.Host.GetTestClient().SendAsync(request);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.False(actionExecuted);
+            Assert.True(invalidModelStateObserved);
+            Assert.True(modelErrorCount > 0);
+            Assert.Contains(recordedErrorMessages, message => message.Contains("Unable to translate bytes", StringComparison.Ordinal));
+        }
+    }
+
+    private static byte[] CreateMalformedUtf16XmlPayload(bool includeBom, bool includeDeclaration)
+    {
+        var prefixText = includeDeclaration
+            ? "<?xml version=\"1.0\" encoding=\"utf-16\"?><XmlFormatterEchoMessage><Text>"
+            : "<XmlFormatterEchoMessage><Text>";
+        var prefix = Encoding.Unicode.GetBytes(prefixText);
+        var unpairedSurrogate = new byte[] { 0x00, 0xD8 };
+        var suffix = Encoding.Unicode.GetBytes("</Text></XmlFormatterEchoMessage>");
+        var bom = includeBom ? Encoding.Unicode.GetPreamble() : Array.Empty<byte>();
+        var payload = new byte[bom.Length + prefix.Length + unpairedSurrogate.Length + suffix.Length];
+        var offset = 0;
+        Buffer.BlockCopy(bom, 0, payload, offset, bom.Length);
+        offset += bom.Length;
+        Buffer.BlockCopy(prefix, 0, payload, offset, prefix.Length);
+        offset += prefix.Length;
+        Buffer.BlockCopy(unpairedSurrogate, 0, payload, offset, unpairedSurrogate.Length);
+        offset += unpairedSurrogate.Length;
+        Buffer.BlockCopy(suffix, 0, payload, offset, suffix.Length);
+        return payload;
     }
 
     [Fact]
@@ -682,9 +760,17 @@ public class XmlSerializationFormatterEncodingTest : Test
 [Route("xml-formatter-echo")]
 public class XmlFormatterEchoController : ControllerBase
 {
+    private readonly XmlActionExecutionTracker _tracker;
+
+    public XmlFormatterEchoController(XmlActionExecutionTracker tracker = null)
+    {
+        _tracker = tracker;
+    }
+
     [HttpPost]
     public ActionResult<XmlFormatterEchoMessage> Echo([FromBody] XmlFormatterEchoMessage message)
     {
+        _tracker?.MarkExecuted();
         return Ok(message);
     }
 
@@ -692,6 +778,21 @@ public class XmlFormatterEchoController : ControllerBase
     public ActionResult<XmlFormatterEchoMessage> Sample()
     {
         return Ok(new XmlFormatterEchoMessage() { Text = "bl\u00E5b\u00E6r" });
+    }
+}
+
+public sealed class XmlActionExecutionTracker
+{
+    private readonly Action _onExecuted;
+
+    public XmlActionExecutionTracker(Action onExecuted)
+    {
+        _onExecuted = onExecuted;
+    }
+
+    public void MarkExecuted()
+    {
+        _onExecuted?.Invoke();
     }
 }
 

@@ -80,9 +80,16 @@ public class JsonSerializationInputFormatter : StreamInputFormatter<JsonFormatte
         strictEncoding.DecoderFallback = DecoderFallback.ExceptionFallback;
 
         string text;
-        using (var reader = new StreamReader(requestBody, strictEncoding, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true))
+        try
         {
-            text = await reader.ReadToEndAsync().ConfigureAwait(false);
+            using (var reader = new StreamReader(requestBody, strictEncoding, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true))
+            {
+                text = await reader.ReadToEndAsync().ConfigureAwait(false);
+            }
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new InputFormatterException(ex.Message, ex);
         }
 
         var utf8Bytes = Encoding.UTF8.GetBytes(text);

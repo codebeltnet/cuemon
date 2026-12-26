@@ -133,7 +133,87 @@ public class JsonSerializationFormatterEncodingTest : Test
         var metadataProvider = new EmptyModelMetadataProvider();
         var httpContext = new DefaultHttpContext();
         httpContext.Request.ContentType = "application/json; charset=utf-16";
+        httpContext.Request.Body = new MemoryStream(CreateMalformedUtf16JsonPayload(includeBom));
 
+        var formatter = new JsonSerializationInputFormatter(new JsonFormatterOptions());
+        var formatterContext = new InputFormatterContext(
+            httpContext,
+            string.Empty,
+            new ModelStateDictionary(),
+            metadataProvider.GetMetadataForType(typeof(JsonFormatterEchoMessage)),
+            (stream, encoding) => new StreamReader(stream, encoding));
+
+        var exception = await Assert.ThrowsAsync<InputFormatterException>(() => formatter.ReadRequestBodyAsync(formatterContext, Encoding.Unicode));
+        Assert.IsType<DecoderFallbackException>(exception.InnerException);
+    }
+
+    [Theory]
+    [InlineData("utf-16", false)]
+    [InlineData("utf-16", true)]
+    [InlineData(null, true)]
+    public async Task JsonInputFormatter_EndToEnd_ShouldReturnBadRequest_WhenUtf16PayloadIsMalformed(string declaredCharset, bool includeBom)
+    {
+        var actionExecuted = false;
+        var invalidModelStateObserved = false;
+        var modelErrorCount = 0;
+        var recordedErrorMessages = new List<string>();
+
+        using (var filter = WebHostTestFactory.Create(services =>
+        {
+            services.AddSingleton(new ActionExecutionTracker(() => actionExecuted = true));
+            services.AddControllers()
+                .AddApplicationPart(typeof(JsonFormatterEchoController).Assembly)
+                .AddJsonFormatters();
+            services.Configure<ApiBehaviorOptions>(options =>
+            {
+                var defaultFactory = options.InvalidModelStateResponseFactory;
+                options.InvalidModelStateResponseFactory = context =>
+                {
+                    invalidModelStateObserved = !context.ModelState.IsValid;
+                    modelErrorCount = context.ModelState.ErrorCount;
+                    foreach (var entry in context.ModelState.Values)
+                    {
+                        foreach (var error in entry.Errors)
+                        {
+                            if (!string.IsNullOrEmpty(error.ErrorMessage))
+                            {
+                                recordedErrorMessages.Add(error.ErrorMessage);
+                            }
+                        }
+                    }
+                    return defaultFactory(context);
+                };
+            });
+        }, app =>
+        {
+            app.UseRouting();
+            app.UseEndpoints(routes => { routes.MapControllers(); });
+        }))
+        {
+            var payload = CreateMalformedUtf16JsonPayload(includeBom);
+            var content = new ByteArrayContent(payload);
+            content.Headers.ContentType = declaredCharset == null
+                ? new MediaTypeHeaderValue("application/json")
+                : new MediaTypeHeaderValue("application/json") { CharSet = declaredCharset };
+
+            var request = new HttpRequestMessage(HttpMethod.Post, "/json-formatter-echo")
+            {
+                Content = content
+            };
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            var response = await filter.Host.GetTestClient().SendAsync(request);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.False(actionExecuted);
+            Assert.True(invalidModelStateObserved);
+            Assert.True(modelErrorCount > 0);
+            Assert.Contains(recordedErrorMessages, message => message.Contains("Unable to translate bytes", StringComparison.Ordinal));
+        }
+    }
+
+    private static byte[] CreateMalformedUtf16JsonPayload(bool includeBom)
+    {
         var prefix = Encoding.Unicode.GetBytes("{\"text\":\"");
         var suffix = Encoding.Unicode.GetBytes("\"}");
         var unpairedSurrogate = new byte[] { 0x00, 0xD8 };
@@ -147,18 +227,7 @@ public class JsonSerializationFormatterEncodingTest : Test
         Buffer.BlockCopy(unpairedSurrogate, 0, payload, offset, unpairedSurrogate.Length);
         offset += unpairedSurrogate.Length;
         Buffer.BlockCopy(suffix, 0, payload, offset, suffix.Length);
-
-        httpContext.Request.Body = new MemoryStream(payload);
-
-        var formatter = new JsonSerializationInputFormatter(new JsonFormatterOptions());
-        var formatterContext = new InputFormatterContext(
-            httpContext,
-            string.Empty,
-            new ModelStateDictionary(),
-            metadataProvider.GetMetadataForType(typeof(JsonFormatterEchoMessage)),
-            (stream, encoding) => new StreamReader(stream, encoding));
-
-        await Assert.ThrowsAsync<DecoderFallbackException>(() => formatter.ReadRequestBodyAsync(formatterContext, Encoding.Unicode));
+        return payload;
     }
 
     [Theory]
@@ -465,9 +534,17 @@ public class JsonSerializationFormatterEncodingTest : Test
 [Route("json-formatter-echo")]
 public class JsonFormatterEchoController : ControllerBase
 {
+    private readonly ActionExecutionTracker _tracker;
+
+    public JsonFormatterEchoController(ActionExecutionTracker tracker = null)
+    {
+        _tracker = tracker;
+    }
+
     [HttpPost]
     public ActionResult<JsonFormatterEchoMessage> Echo([FromBody] JsonFormatterEchoMessage message)
     {
+        _tracker?.MarkExecuted();
         return Ok(message);
     }
 
@@ -475,6 +552,21 @@ public class JsonFormatterEchoController : ControllerBase
     public ActionResult<JsonFormatterEchoMessage> Sample()
     {
         return Ok(new JsonFormatterEchoMessage() { Text = "bl\u00E5b\u00E6r" });
+    }
+}
+
+public sealed class ActionExecutionTracker
+{
+    private readonly Action _onExecuted;
+
+    public ActionExecutionTracker(Action onExecuted)
+    {
+        _onExecuted = onExecuted;
+    }
+
+    public void MarkExecuted()
+    {
+        _onExecuted?.Invoke();
     }
 }
 

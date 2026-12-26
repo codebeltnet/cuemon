@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Cuemon.AspNetCore.Diagnostics;
 using Cuemon.AspNetCore.Mvc.Assets;
+using Cuemon.AspNetCore.Mvc.Filters.ModelBinding;
 using Cuemon.Diagnostics;
 using Cuemon.Extensions;
 using Cuemon.Extensions.AspNetCore.Diagnostics;
@@ -18,7 +19,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -777,7 +777,9 @@ public class ServerTimingValidationController : ControllerBase
         return Content("ok");
     }
 
-    [DisableFormBinding]
+    [DisableModelBinding(typeof(FormValueProviderFactory))]
+    [DisableModelBinding(typeof(FormFileValueProviderFactory))]
+    [DisableModelBinding(typeof(JQueryFormValueProviderFactory))]
     [HttpPost("stream-form")]
     public async Task<IActionResult> PostStreamedForm(int id)
     {
@@ -809,25 +811,6 @@ public class ServerTimingValidationController : ControllerBase
     public IActionResult PostBodyOnly([FromBody] SyntheticPayload body)
     {
         return Content(body?.Marker ?? "null");
-    }
-
-    private sealed class DisableFormBindingAttribute : Attribute, IResourceFilter
-    {
-        public void OnResourceExecuting(ResourceExecutingContext context)
-        {
-            var factories = context.ValueProviderFactories;
-            for (var i = factories.Count - 1; i >= 0; i--)
-            {
-                if (factories[i] is FormValueProviderFactory || factories[i] is FormFileValueProviderFactory || factories[i] is JQueryFormValueProviderFactory)
-                {
-                    factories.RemoveAt(i);
-                }
-            }
-        }
-
-        public void OnResourceExecuted(ResourceExecutedContext context)
-        {
-        }
     }
 }
 

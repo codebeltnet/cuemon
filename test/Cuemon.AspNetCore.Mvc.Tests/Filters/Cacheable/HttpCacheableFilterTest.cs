@@ -1133,6 +1133,26 @@ public class HttpCacheableFilterTest : Test
         }
     }
 
+    [Fact]
+    public async Task OnResultExecutionAsync_ShouldPreserveCacheableWrapper_WhenDownstreamFilterCancelsAfterNextInvoked()
+    {
+        var payload = "Unit Test";
+        var cacheable = CacheableFactory.CreateHttpLastModified(payload, o => o.TimestampProvider = _ => DateTime.UnixEpoch);
+        var objectResult = new ObjectResult(cacheable);
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Method = HttpMethods.Get;
+        var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
+        var context = new ResultExecutingContext(actionContext, new List<IFilterMetadata>(), objectResult, null);
+        var options = new HttpCacheableOptions();
+        options.Filters.Add(new DelegateCacheableFilter((_, next) => next()));
+        var sut = new HttpCacheableFilter(Options.Create(options));
+
+        await sut.OnResultExecutionAsync(context, () => Task.FromResult(new ResultExecutedContext(actionContext, new List<IFilterMetadata>(), objectResult, null) { Canceled = true }));
+
+        Assert.Same(cacheable, objectResult.Value);
+        Assert.Same(payload, cacheable.Value);
+    }
+
     private static IWebHostTest CreateHost(ResultExecutionTracker tracker = null, Action<HttpCacheableOptions> configureCacheable = null)
     {
         return WebHostTestFactory.Create(services =>

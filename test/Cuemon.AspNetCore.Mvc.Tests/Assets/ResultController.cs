@@ -123,7 +123,7 @@ public class ResultController : Controller
         return new DelegateResult(context =>
         {
             _tracker?.RecordExecution();
-            context.HttpContext.Response.BodyWriter.Write("From BodyWriter"u8);
+            BuffersExtensions.Write(context.HttpContext.Response.BodyWriter, "From BodyWriter"u8);
             return Task.CompletedTask;
         });
     }

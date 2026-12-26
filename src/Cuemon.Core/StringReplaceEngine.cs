@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Cuemon;
 internal sealed class StringReplaceEngine
@@ -12,101 +11,266 @@ internal sealed class StringReplaceEngine
         Value = value;
         ReplacePairs = replacePairs;
         Comparison = comparison;
-        LastStartIndex = -1;
-        LastLength = -1;
-        ReplaceCoordinates = new List<StringReplaceCoordinate>();
-    }
-
-    private static RegexOptions ToRegExOptions(StringComparison comparison)
-    {
-        var options = RegexOptions.None;
-        switch (comparison)
+        IsOrdinal = comparison is StringComparison.Ordinal or StringComparison.OrdinalIgnoreCase;
+        if (!IsOrdinal)
         {
-            case StringComparison.CurrentCulture:
-                break;
-            case StringComparison.Ordinal:
-                options = RegexOptions.CultureInvariant;
-                break;
-            case StringComparison.CurrentCultureIgnoreCase:
-            case StringComparison.OrdinalIgnoreCase:
-                options = RegexOptions.IgnoreCase;
-                break;
+            GetCultureComparison(comparison, out var compareInfo, out var compareOptions);
+            CompareInfo = compareInfo;
+            CompareOptions = compareOptions;
         }
-        return options;
-    }
-
-    private static string ToRegExPattern(IEnumerable<StringReplacePair> replacePairs, out IDictionary<string, string> lookupTable)
-    {
-        lookupTable = new Dictionary<string, string>();
-        var pattern = new StringBuilder();
-        foreach (var replacePair in replacePairs)
-        {
-            var characters = replacePair.OldValue.ToCharArray();
-            foreach (var character in characters)
-            {
-                pattern.AppendFormat(CultureInfo.InvariantCulture, @"\u{0:x4}", (uint)character);
-            }
-            pattern.Append('|');
-            lookupTable.Add(replacePair.OldValue.ToUpperInvariant(), replacePair.NewValue);
-        }
-        pattern.Remove(pattern.Length - 1, 1);
-        return pattern.ToString();
     }
 
     private string RenderReplacement()
     {
-        var regex = new Regex(ToRegExPattern(ReplacePairs, out var lookupTable), ToRegExOptions(Comparison), TimeSpan.FromSeconds(2));
-        var matches = regex.Matches(Value);
-        foreach (Match match in matches)
+        var pairs = ReplacePairs as IReadOnlyList<StringReplacePair> ?? new List<StringReplacePair>(ReplacePairs);
+        var pairCount = pairs.Count;
+        if (pairCount == 0) { return Value; }
+
+        if (pairCount == 1)
         {
-            ReplaceCoordinates.Add(new StringReplaceCoordinate(match.Index, match.Length, lookupTable[match.Value.ToUpperInvariant()]));
+            return RenderSingleReplacement(pairs[0].OldValue, pairs[0].NewValue);
         }
 
-        var startIndex = 0;
-        if (ReplaceCoordinates.Count == 0) { return Value; }
-        var builder = new StringBuilder();
-        foreach (var replaceCoordinate in ReplaceCoordinates)
-        {
-            var currentIndex = replaceCoordinate.StartIndex;
-            var currentLength = replaceCoordinate.Length;
+        return RenderMultiReplacement(pairs);
+    }
 
-            if (LastStartIndex == -1)
+    private string RenderMultiReplacement(IReadOnlyList<StringReplacePair> pairs)
+    {
+        var pairCount = pairs.Count;
+        var nextMatches = new int[pairCount];
+        var nextLengths = new int[pairCount];
+        var hasEmptyPattern = false;
+        for (var i = 0; i < pairCount; i++)
+        {
+            var oldValue = pairs[i].OldValue;
+            if (oldValue.Length == 0) { hasEmptyPattern = true; }
+            nextMatches[i] = FindMatch(oldValue, 0, out nextLengths[i]);
+        }
+
+        StringBuilder builder = null;
+        var pos = 0;
+        var lastAppend = 0;
+        var limit = hasEmptyPattern ? Value.Length : Value.Length - 1;
+
+        while (pos <= limit)
+        {
+            var bestIndex = int.MaxValue;
+            var bestLength = 0;
+            var bestPair = -1;
+
+            for (var i = 0; i < pairCount; i++)
             {
-                builder.Append(Value.Substring(startIndex, currentIndex));
-            }
-            else
-            {
-                if (currentIndex > LastStartIndex)
+                var oldValue = pairs[i].OldValue;
+                var matchIndex = nextMatches[i];
+                var matchLength = nextLengths[i];
+
+                if (matchIndex >= 0 && matchIndex < pos)
                 {
-                    var lastPosition = LastStartIndex + LastLength;
-                    builder.Append(Value.Substring(lastPosition, currentIndex - lastPosition));
+                    matchIndex = FindMatch(oldValue, pos, out matchLength);
+                    nextMatches[i] = matchIndex;
+                    nextLengths[i] = matchLength;
+                }
+                else if (!IsOrdinal && pos > 0 && oldValue.Length > 0 && matchIndex != pos && TryMatchCulturePrefix(oldValue, pos, out var prefixLength))
+                {
+                    matchIndex = pos;
+                    matchLength = prefixLength;
+                }
+
+                if (matchIndex >= 0 && matchIndex < bestIndex)
+                {
+                    bestIndex = matchIndex;
+                    bestLength = matchLength;
+                    bestPair = i;
+                    if (bestIndex == pos) { break; }
                 }
             }
-            builder.Append(replaceCoordinate.Value);
-            LastLength = currentLength;
-            LastStartIndex = currentIndex;
+
+            if (bestPair < 0) { break; }
+
+            builder ??= new StringBuilder(Value.Length);
+            builder.Append(Value, lastAppend, bestIndex - lastAppend);
+            builder.Append(pairs[bestPair].NewValue);
+
+            lastAppend = bestIndex + bestLength;
+            pos = bestLength > 0 ? lastAppend : bestIndex + 1;
         }
 
-        startIndex = LastStartIndex + LastLength;
-        if (startIndex < Value.Length)
+        if (builder == null) { return Value; }
+        if (lastAppend < Value.Length)
         {
-            builder.Append(Value.Substring(LastStartIndex + LastLength));
+            builder.Append(Value, lastAppend, Value.Length - lastAppend);
         }
-
         return builder.ToString();
     }
 
-    private StringComparison Comparison { get; set; }
+    private string RenderSingleReplacement(string oldValue, string newValue)
+    {
+        if (oldValue.Length == 0)
+        {
+            return RenderEmptyPatternReplacement(newValue);
+        }
 
-    private IEnumerable<StringReplacePair> ReplacePairs { get; set; }
+        var index = FindMatch(oldValue, 0, out var matchLength);
+        if (index < 0) { return Value; }
 
-    private List<StringReplaceCoordinate> ReplaceCoordinates { get; set; }
+        var builder = new StringBuilder(Value.Length);
+        var lastAppend = 0;
+        while (index >= 0)
+        {
+            builder.Append(Value, lastAppend, index - lastAppend);
+            builder.Append(newValue);
+            lastAppend = index + matchLength;
+            index = FindMatch(oldValue, lastAppend, out matchLength);
+        }
 
-    private int LastStartIndex { get; set; }
+        if (lastAppend < Value.Length)
+        {
+            builder.Append(Value, lastAppend, Value.Length - lastAppend);
+        }
+        return builder.ToString();
+    }
 
-    private int LastLength { get; set; }
+    private int FindMatch(string oldValue, int startIndex, out int matchLength)
+    {
+        if (oldValue.Length == 0)
+        {
+            matchLength = 0;
+            return startIndex;
+        }
 
-    private string Value { get; set; }
+        if (IsOrdinal)
+        {
+            matchLength = oldValue.Length;
+            return Value.IndexOf(oldValue, startIndex, Comparison);
+        }
+
+        if (startIndex >= Value.Length)
+        {
+            matchLength = 0;
+            return -1;
+        }
+
+#if NET5_0_OR_GREATER
+        var relativeIndex = CompareInfo.IndexOf(Value.AsSpan(startIndex), oldValue.AsSpan(), CompareOptions, out matchLength);
+        if (relativeIndex < 0 || matchLength == 0)
+        {
+            matchLength = 0;
+            return -1;
+        }
+        return startIndex + relativeIndex;
+#else
+        var index = CompareInfo.IndexOf(Value, oldValue, startIndex, Value.Length - startIndex, CompareOptions);
+        if (index < 0)
+        {
+            matchLength = 0;
+            return -1;
+        }
+
+        matchLength = ResolveCultureMatchLength(index, oldValue);
+        if (matchLength == 0)
+        {
+            return -1;
+        }
+        return index;
+#endif
+    }
+
+    private bool TryMatchCulturePrefix(string oldValue, int startIndex, out int matchLength)
+    {
+        if (startIndex >= Value.Length)
+        {
+            matchLength = 0;
+            return false;
+        }
+
+#if NET5_0_OR_GREATER
+        if (CompareInfo.IsPrefix(Value.AsSpan(startIndex), oldValue.AsSpan(), CompareOptions, out matchLength) && matchLength > 0)
+        {
+            return true;
+        }
+        matchLength = 0;
+        return false;
+#else
+        if (CompareInfo.IsPrefix(Value.Substring(startIndex), oldValue, CompareOptions))
+        {
+            matchLength = ResolveCultureMatchLength(startIndex, oldValue);
+            return matchLength > 0;
+        }
+        matchLength = 0;
+        return false;
+#endif
+    }
+
+#if !NET5_0_OR_GREATER
+    private int ResolveCultureMatchLength(int index, string oldValue)
+    {
+        var maxLength = Value.Length - index;
+        var candidateLength = oldValue.Length;
+        if (candidateLength > 0 && candidateLength <= maxLength &&
+            CompareInfo.Compare(Value, index, candidateLength, oldValue, 0, oldValue.Length, CompareOptions) == 0 &&
+            (candidateLength == 1 || CompareInfo.Compare(Value, index, candidateLength - 1, oldValue, 0, oldValue.Length, CompareOptions) != 0))
+        {
+            return candidateLength;
+        }
+
+        for (var length = 0; length <= maxLength; length++)
+        {
+            if (CompareInfo.Compare(Value, index, length, oldValue, 0, oldValue.Length, CompareOptions) == 0)
+            {
+                return length;
+            }
+        }
+
+        return Math.Min(oldValue.Length, maxLength);
+    }
+#endif
+
+    private static void GetCultureComparison(StringComparison comparison, out CompareInfo compareInfo, out CompareOptions compareOptions)
+    {
+        switch (comparison)
+        {
+            case StringComparison.InvariantCulture:
+                compareInfo = CultureInfo.InvariantCulture.CompareInfo;
+                compareOptions = CompareOptions.None;
+                break;
+            case StringComparison.InvariantCultureIgnoreCase:
+                compareInfo = CultureInfo.InvariantCulture.CompareInfo;
+                compareOptions = CompareOptions.IgnoreCase;
+                break;
+            case StringComparison.CurrentCultureIgnoreCase:
+                compareInfo = CultureInfo.CurrentCulture.CompareInfo;
+                compareOptions = CompareOptions.IgnoreCase;
+                break;
+            default:
+                compareInfo = CultureInfo.CurrentCulture.CompareInfo;
+                compareOptions = CompareOptions.None;
+                break;
+        }
+    }
+
+    private string RenderEmptyPatternReplacement(string newValue)
+    {
+        var emptyBuilder = new StringBuilder(Value.Length + ((newValue?.Length ?? 0) * (Value.Length + 1)));
+        for (var i = 0; i < Value.Length; i++)
+        {
+            emptyBuilder.Append(newValue);
+            emptyBuilder.Append(Value[i]);
+        }
+        emptyBuilder.Append(newValue);
+        return emptyBuilder.ToString();
+    }
+
+    private StringComparison Comparison { get; }
+
+    private bool IsOrdinal { get; }
+
+    private CompareInfo CompareInfo { get; }
+
+    private CompareOptions CompareOptions { get; }
+
+    private IEnumerable<StringReplacePair> ReplacePairs { get; }
+
+    private string Value { get; }
 
     public override string ToString()
     {

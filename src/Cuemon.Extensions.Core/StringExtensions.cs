@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 using Cuemon.Text;
 
 namespace Cuemon.Extensions;
@@ -384,19 +383,38 @@ public static class StringExtensions
     public static string JsEscape(this string value)
     {
         Validator.ThrowIfNull(value);
-        var builder = new StringBuilder(value.Length);
-        foreach (var character in value)
+        StringBuilder builder = null;
+        for (var i = 0; i < value.Length; i++)
         {
+            var character = value[i];
             if (DoEscapeOrUnescape(character))
             {
-                builder.AppendFormat(CultureInfo.InvariantCulture, character < byte.MaxValue ? "%{0:X2}" : "%u{0:X4}", (uint)character);
+                if (builder == null)
+                {
+                    builder = new StringBuilder(value.Length);
+                    builder.Append(value, 0, i);
+                }
+                builder.Append('%');
+                if (character <= byte.MaxValue)
+                {
+                    builder.Append(ToUpperHexChar(character >> 4))
+                        .Append(ToUpperHexChar(character & 0xF));
+                }
+                else
+                {
+                    builder.Append('u')
+                        .Append(ToUpperHexChar((character >> 12) & 0xF))
+                        .Append(ToUpperHexChar((character >> 8) & 0xF))
+                        .Append(ToUpperHexChar((character >> 4) & 0xF))
+                        .Append(ToUpperHexChar(character & 0xF));
+                }
             }
             else
             {
-                builder.Append(character);
+                builder?.Append(character);
             }
         }
-        return builder.ToString();
+        return builder?.ToString() ?? value;
     }
 
     /// <summary>
@@ -407,22 +425,82 @@ public static class StringExtensions
     public static string JsUnescape(this string value)
     {
         Validator.ThrowIfNull(value);
-        var builder = new StringBuilder(value);
-        var unicode = new Regex("%u([0-9]|[a-f])([0-9]|[a-f])([0-9]|[a-f])([0-9]|[a-f])", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));
-        var matches = unicode.Matches(value);
-        foreach (Match unicodeMatch in matches)
-        {
-            builder.Replace(unicodeMatch.Value, Convert.ToChar(int.Parse(unicodeMatch.Value.Remove(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture)).ToString());
-        }
+        var index = value.IndexOf('%');
+        if (index < 0) { return value; }
 
-        for (var i = byte.MinValue; i < byte.MaxValue; i++)
+        StringBuilder builder = null;
+        var lastIndex = 0;
+        while (index >= 0)
         {
-            if (DoEscapeOrUnescape(i))
+            if (TryDecodeJsEscape(value, index, out var decoded, out var consumed)) // a single pass; the result of one sequence must not become part of another
             {
-                builder.Replace(string.Format(CultureInfo.InvariantCulture, "%{0:X2}", i), Convert.ToChar(i).ToString());
+                builder ??= new StringBuilder(value.Length);
+                builder.Append(value, lastIndex, index - lastIndex);
+                builder.Append(decoded);
+                lastIndex = index + consumed;
+                index = value.IndexOf('%', lastIndex);
+            }
+            else
+            {
+                index = value.IndexOf('%', index + 1);
             }
         }
+
+        if (builder == null) { return value; }
+        builder.Append(value, lastIndex, value.Length - lastIndex);
         return builder.ToString();
+    }
+
+    private static char ToUpperHexChar(int value)
+    {
+        return (char)(value < 10 ? '0' + value : 'A' + (value - 10));
+    }
+
+    private static bool TryDecodeJsEscape(string value, int index, out char decoded, out int consumed)
+    {
+        if (index + 5 < value.Length &&
+            (value[index + 1] == 'u' || value[index + 1] == 'U') &&
+            TryParseHexDigit(value[index + 2], out var u0) &&
+            TryParseHexDigit(value[index + 3], out var u1) &&
+            TryParseHexDigit(value[index + 4], out var u2) &&
+            TryParseHexDigit(value[index + 5], out var u3))
+        {
+            decoded = (char)((u0 << 12) | (u1 << 8) | (u2 << 4) | u3);
+            consumed = 6;
+            return true;
+        }
+
+        if (index + 2 < value.Length &&
+            TryParseHexDigit(value[index + 1], out var b0) &&
+            TryParseHexDigit(value[index + 2], out var b1))
+        {
+            decoded = (char)((b0 << 4) | b1);
+            consumed = 3;
+            return true;
+        }
+
+        decoded = default;
+        consumed = 0;
+        return false;
+    }
+
+    private static bool TryParseHexDigit(char c, out int digit)
+    {
+        if ((uint)(c - '0') <= 9)
+        {
+            digit = c - '0';
+            return true;
+        }
+
+        var lower = (uint)(c | 0x20);
+        if (lower >= 'a' && lower <= 'f')
+        {
+            digit = (int)(lower - 'a' + 10);
+            return true;
+        }
+
+        digit = 0;
+        return false;
     }
 
     private static bool DoEscapeOrUnescape(int charValue)

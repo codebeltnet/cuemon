@@ -368,6 +368,90 @@ public class StringExtensionsTest : Test
         Assert.Equal("This string will be converted back and forth. Lets add some foreign characters: æøå and some punctuations as well: !@#$%^&*()_-+=[{]};:<>|.,/?`~\\\"'.", sut2);
     }
 
+    [Theory]
+    [InlineData("%3F", "%253F")]
+    [InlineData("%u0041", "%25u0041")]
+    [InlineData("%u00253F", "%25u00253F")]
+    [InlineData("100%", "100%25")]
+    [InlineData("\u00FE\u00FF\u0100", "%FE%FF%u0100")]
+    public void JsUnescape_ShouldRestoreOriginalValue(string value, string expected)
+    {
+        Assert.Equal(expected, value.JsEscape());
+        Assert.Equal(value, value.JsEscape().JsUnescape());
+    }
+
+    [Fact]
+    public void JsUnescape_ShouldUnescapeEverySequence_RegardlessOfCasing()
+    {
+        Assert.Equal("A?\u00FF\u20AC%4", "%41%3f%ff%u20aC%4".JsUnescape());
+    }
+
+    [Theory]
+    [InlineData("\u00FE", "%FE")]
+    [InlineData("\u00FF", "%FF")]
+    [InlineData("\u0100", "%u0100")]
+    [InlineData(")*9:?@[\\]~\x7F", "%29*9%3A%3F@[%5C]~%7F")]
+    [InlineData("\U0001F600", "%uD83D%uDE00")]
+    public void JsEscape_ShouldRespectCodeUnitBoundariesAndSurrogates(string value, string expected)
+    {
+        Assert.Equal(expected, value.JsEscape());
+        Assert.Equal(value, value.JsEscape().JsUnescape());
+    }
+
+    [Theory]
+    [InlineData("%253F", "%3F")]
+    [InlineData("%u00253F", "%3F")]
+    [InlineData("%25u0041", "%u0041")]
+    [InlineData("%u0025u0041", "%u0041")]
+    [InlineData("%%41", "%A")]
+    [InlineData("%u%41", "%uA")]
+    [InlineData("%u004%3F", "%u004?")]
+    [InlineData("%u0041%42", "AB")]
+    [InlineData("%u00412%423", "A2B3")]
+    [InlineData("%FF", "\u00FF")]
+    [InlineData("%ff", "\u00FF")]
+    [InlineData("%C3%BF", "\u00C3\u00BF")]
+    [InlineData("%U0041", "A")]
+    [InlineData("%uD83D%uDE00", "\U0001F600")]
+    public void JsUnescape_ShouldUnescapeInSinglePass_UsingUtf16CodeUnits(string input, string expected)
+    {
+        Assert.Equal(expected, input.JsUnescape());
+    }
+
+    [Fact]
+    public void JsEscapeAndJsUnescape_ShouldPreserveLoneSurrogateCodeUnit()
+    {
+        const string loneSurrogate = "\uD83D";
+
+        Assert.Equal("%uD83D", loneSurrogate.JsEscape());
+        Assert.Equal(loneSurrogate, "%uD83D".JsUnescape());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc123*@+-./")]
+    [InlineData("100%")]
+    [InlineData("%zz%u00G1%u004%4")]
+    public void JsUnescape_ShouldReturnSameInstance_WhenNoValidEscapeSequenceExists(string input)
+    {
+        Assert.Same(input, input.JsUnescape());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc123*@+,-./")]
+    public void JsEscape_ShouldReturnSameInstance_WhenNoCharacterRequiresEscaping(string input)
+    {
+        Assert.Same(input, input.JsEscape());
+    }
+
+    [Fact]
+    public void JsEscapeAndJsUnescape_ShouldThrowArgumentNullException_WhenValueIsNull()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((string)null).JsEscape());
+        Assert.Throws<ArgumentNullException>(() => ((string)null).JsUnescape());
+    }
+
     [Fact]
     public void JsEscape_ShouldEscapeLikeJavascript()
     {

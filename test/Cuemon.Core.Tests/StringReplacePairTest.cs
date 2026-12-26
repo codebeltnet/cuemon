@@ -1,3 +1,4 @@
+using System.Globalization;
 using System;
 using System.Linq;
 using Cuemon.Extensions;
@@ -152,5 +153,218 @@ public class StringReplacePairTest : Test
         }, StringComparison.CurrentCultureIgnoreCase);
 
         Assert.Equal("1 and 2 and baz", sut);
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldDistinguishCasing_WhenPairsOnlyDifferByCasing()
+    {
+        var pairs = new[] { new StringReplacePair("a", "1"), new StringReplacePair("A", "2") };
+
+        Assert.Equal("12", StringReplacePair.ReplaceAll("aA", pairs, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldPreferFirstPair_WhenPairsAreEquivalent()
+    {
+        var pairs = new[] { new StringReplacePair("a", "1"), new StringReplacePair("A", "2") };
+
+        Assert.Equal("11", StringReplacePair.ReplaceAll("aA", pairs));
+    }
+
+    [Theory]
+    [InlineData(StringComparison.Ordinal, "aBc")]
+    [InlineData(StringComparison.CurrentCulture, "aBc")]
+    [InlineData(StringComparison.InvariantCulture, "aBc")]
+    [InlineData(StringComparison.OrdinalIgnoreCase, "axc")]
+    [InlineData(StringComparison.CurrentCultureIgnoreCase, "axc")]
+    [InlineData(StringComparison.InvariantCultureIgnoreCase, "axc")]
+    public void ReplaceAll_ShouldHonorComparison(StringComparison comparison, string expected)
+    {
+        Assert.Equal(expected, StringReplacePair.ReplaceAll("aBc", "b", "x", comparison));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldNotDependOnCurrentCulture_WhenComparisonIsOrdinal()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
+
+            Assert.Equal("x", StringReplacePair.ReplaceAll("FILE", "file", "x", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldNotFail_WhenCasingOfMatchDoesNotRoundtrip()
+    {
+        Assert.Equal("1x", StringReplacePair.ReplaceAll("1k", "K", "x"));
+        Assert.Equal("1\u212A", StringReplacePair.ReplaceAll("1\u212A", "k", "x")); // OrdinalIgnoreCase does not equate Kelvin sign U+212A with 'k'
+        Assert.Equal("1x", StringReplacePair.ReplaceAll("1\u212A", "k", "x", StringComparison.CurrentCultureIgnoreCase));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldReturnValue_WhenThereAreNoPairs()
+    {
+        Assert.Equal("abc", StringReplacePair.ReplaceAll("abc", new StringReplacePair[0]));
+    }
+
+    [Fact]
+    public void GetHashCode_ShouldSupportNull_AsEqualsDoes()
+    {
+        Assert.Equal(new StringReplacePair("a", null).GetHashCode(), new StringReplacePair("a", null).GetHashCode());
+        Assert.Equal(default(StringReplacePair).GetHashCode(), new StringReplacePair(null, null).GetHashCode());
+        Assert.True(default(StringReplacePair) == new StringReplacePair(null, null));
+        Assert.True(new StringReplacePair("a", null) != default(StringReplacePair));
+        Assert.Equal("[, ]", default(StringReplacePair).ToString());
+        Assert.Equal("[a, ]", new StringReplacePair("a", null).ToString());
+    }
+
+    [Theory]
+    [InlineData(StringComparison.Ordinal)]
+    [InlineData(StringComparison.CurrentCulture)]
+    [InlineData(StringComparison.InvariantCulture)]
+    public void ReplaceAll_ShouldDistinguishCaseDistinctPairs_WhenComparisonIsCaseSensitive(StringComparison comparison)
+    {
+        var pairs = new[] { new StringReplacePair("a", "1"), new StringReplacePair("A", "2") };
+
+        Assert.Equal("12", StringReplacePair.ReplaceAll("aA", pairs, comparison));
+    }
+
+    [Theory]
+    [InlineData(StringComparison.OrdinalIgnoreCase)]
+    [InlineData(StringComparison.CurrentCultureIgnoreCase)]
+    [InlineData(StringComparison.InvariantCultureIgnoreCase)]
+    public void ReplaceAll_ShouldSelectFirstMatchingPairDeterministically_WhenPairsCollide(StringComparison comparison)
+    {
+        var lowerFirst = new[] { new StringReplacePair("a", "1"), new StringReplacePair("A", "2") };
+        var upperFirst = new[] { new StringReplacePair("A", "2"), new StringReplacePair("a", "1") };
+        var identicalKeys = new[] { new StringReplacePair("a", "1"), new StringReplacePair("a", "2") };
+
+        Assert.Equal("11", StringReplacePair.ReplaceAll("aA", lowerFirst, comparison));
+        Assert.Equal("22", StringReplacePair.ReplaceAll("aA", upperFirst, comparison));
+        Assert.Equal("11", StringReplacePair.ReplaceAll("aA", identicalKeys, comparison));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldRespectCultureSensitivity_UnderTurkishLocale()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
+
+            Assert.Equal("x", StringReplacePair.ReplaceAll("FILE", "file", "x", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("x", StringReplacePair.ReplaceAll("FILE", "file", "x", StringComparison.InvariantCultureIgnoreCase));
+            Assert.Equal("FILE", StringReplacePair.ReplaceAll("FILE", "file", "x", StringComparison.CurrentCultureIgnoreCase));
+            Assert.Equal("x", StringReplacePair.ReplaceAll("F\u0130LE", "file", "x", StringComparison.CurrentCultureIgnoreCase));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldReplaceSimultaneously_WhenReplacementsContainSearchValues()
+    {
+        var swapPairs = new[] { new StringReplacePair("a", "b"), new StringReplacePair("b", "a") };
+
+        Assert.Equal("ba", StringReplacePair.ReplaceAll("ab", swapPairs, StringComparison.Ordinal));
+        Assert.Equal("foobar bar foobar", StringReplacePair.ReplaceAll("foo bar foo", "foo", "foobar", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldHandleRepeatedAdjacentAndOverlappingMatches()
+    {
+        var shortFirst = new[] { new StringReplacePair("a", "1"), new StringReplacePair("ab", "2") };
+        var longFirst = new[] { new StringReplacePair("ab", "2"), new StringReplacePair("a", "1") };
+
+        Assert.Equal("bbb", StringReplacePair.ReplaceAll("aaa", "a", "b", StringComparison.Ordinal));
+        Assert.Equal("xx", StringReplacePair.ReplaceAll("abab", "ab", "x", StringComparison.Ordinal));
+        Assert.Equal("xa", StringReplacePair.ReplaceAll("aaa", "aa", "x", StringComparison.Ordinal));
+        Assert.Equal("1b", StringReplacePair.ReplaceAll("ab", shortFirst, StringComparison.Ordinal));
+        Assert.Equal("2", StringReplacePair.ReplaceAll("ab", longFirst, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldHandleEmptyNullRegexTokensAndPreserveUnrelatedText()
+    {
+        var emptyInput = "";
+
+        Assert.Same(emptyInput, StringReplacePair.ReplaceAll(emptyInput, "a", "b", StringComparison.Ordinal));
+        Assert.Equal("ac", StringReplacePair.ReplaceAll("abc", "b", null, StringComparison.Ordinal));
+        Assert.Equal("ac", StringReplacePair.ReplaceAll("abc", "b", "", StringComparison.Ordinal));
+        Assert.Equal("prefix-$1$&$$-suffix", StringReplacePair.ReplaceAll("prefix-.[0]+(x)-suffix", ".[0]+(x)", "$1$&$$", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldMatchRuntimeOrdinalIgnoreCaseOracle_ForUnicodeAndSupplementaryCharacters()
+    {
+        Assert.Equal("1\u212A", StringReplacePair.ReplaceAll("1\u212A", "k", "x", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("1\u212A", StringReplacePair.ReplaceAll("1\u212A", "K", "x", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("1x", StringReplacePair.ReplaceAll("1\u212A", "\u212A", "x", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("1k", StringReplacePair.ReplaceAll("1k", "\u212A", "x", StringComparison.OrdinalIgnoreCase));
+
+        var sigmaExpected = string.Equals("\u03A3", "\u03C2", StringComparison.OrdinalIgnoreCase) ? "1xxx" : "1\u03A3\u03C3x";
+        Assert.Equal(sigmaExpected, StringReplacePair.ReplaceAll("1\u03A3\u03C3\u03C2", "\u03C2", "x", StringComparison.OrdinalIgnoreCase));
+
+        var deseretExpected = string.Equals("\U00010400", "\U00010428", StringComparison.OrdinalIgnoreCase) ? "1xx" : "1\U00010400x";
+        Assert.Equal(deseretExpected, StringReplacePair.ReplaceAll("1\U00010400\U00010428", "\U00010428", "x", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldHandleEmptySearchValue_InSingleAndMultiPairOrdinalModes()
+    {
+        Assert.Equal("xaxbx", StringReplacePair.ReplaceAll("ab", "", "x", StringComparison.Ordinal));
+        Assert.Equal("x", StringReplacePair.ReplaceAll("", "", "x", StringComparison.Ordinal));
+        Assert.Equal("1xbx", StringReplacePair.ReplaceAll("ab", new[] { new StringReplacePair("a", "1"), new StringReplacePair("", "x") }, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Cafe\u0301", "caf\u00E9", "X", StringComparison.InvariantCultureIgnoreCase, "X")]
+    [InlineData("cafe\u0301", "caf\u00E9", "X", StringComparison.InvariantCulture, "X")]
+    [InlineData("caf\u00E9", "cafe\u0301", "X", StringComparison.InvariantCulture, "X")]
+    [InlineData("prefix Cafe\u0301 and caf\u00E9 suffix", "caf\u00E9", "X", StringComparison.InvariantCultureIgnoreCase, "prefix X and X suffix")]
+    [InlineData("Cafe\u0301", "caf\u00E9", "X", StringComparison.CurrentCultureIgnoreCase, "X")]
+    [InlineData("cafe\u0301", "caf\u00E9", "X", StringComparison.CurrentCulture, "X")]
+    public void ReplaceAll_ShouldMatchCanonicallyEquivalentText_InCultureAwareModes(string input, string oldValue, string newValue, StringComparison comparison, string expected)
+    {
+        Assert.Equal(expected, StringReplacePair.ReplaceAll(input, oldValue, newValue, comparison));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldHandleCanonicallyEquivalentMultiPairAndEmptyPatterns_InCultureAwareModes()
+    {
+        var pairs = new[]
+        {
+            new StringReplacePair("caf\u00E9", "1"),
+            new StringReplacePair("na\u00EFve", "2")
+        };
+
+        Assert.Equal("1 and 2", StringReplacePair.ReplaceAll("Cafe\u0301 and nai\u0308ve", pairs, StringComparison.InvariantCultureIgnoreCase));
+        Assert.Equal("xaxbx", StringReplacePair.ReplaceAll("ab", "", "x", StringComparison.InvariantCulture));
+        Assert.Equal("1xbx", StringReplacePair.ReplaceAll("ab", new[] { new StringReplacePair("a", "1"), new StringReplacePair("", "x") }, StringComparison.InvariantCulture));
+
+        var unchanged = "Alpha Beta";
+        Assert.Same(unchanged, StringReplacePair.ReplaceAll(unchanged, "Gamma", "Delta", StringComparison.InvariantCultureIgnoreCase));
+        Assert.Same("abc", StringReplacePair.ReplaceAll("abc", "\u00AD", "X", StringComparison.InvariantCulture));
+        Assert.Equal("abc", StringReplacePair.ReplaceAll("abc", new[] { new StringReplacePair("\u00AD", "X"), new StringReplacePair("z", "Y") }, StringComparison.InvariantCulture));
+
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("cs-CZ");
+            var czechPairs = new[] { new StringReplacePair("h", "X"), new StringReplacePair("", "|") };
+            Assert.Equal("|cXX|", StringReplacePair.ReplaceAll("chh", czechPairs, StringComparison.CurrentCulture));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
     }
 }

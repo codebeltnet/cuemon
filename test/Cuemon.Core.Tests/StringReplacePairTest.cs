@@ -324,4 +324,33 @@ public class StringReplacePairTest : Test
         Assert.Equal("x", StringReplacePair.ReplaceAll("", "", "x", StringComparison.Ordinal));
         Assert.Equal("1xbx", StringReplacePair.ReplaceAll("ab", new[] { new StringReplacePair("a", "1"), new StringReplacePair("", "x") }, StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData("Cafe\u0301", "caf\u00E9", "X", StringComparison.InvariantCultureIgnoreCase, "X")]
+    [InlineData("cafe\u0301", "caf\u00E9", "X", StringComparison.InvariantCulture, "X")]
+    [InlineData("caf\u00E9", "cafe\u0301", "X", StringComparison.InvariantCulture, "X")]
+    [InlineData("prefix Cafe\u0301 and caf\u00E9 suffix", "caf\u00E9", "X", StringComparison.InvariantCultureIgnoreCase, "prefix X and X suffix")]
+    [InlineData("Cafe\u0301", "caf\u00E9", "X", StringComparison.CurrentCultureIgnoreCase, "X")]
+    [InlineData("cafe\u0301", "caf\u00E9", "X", StringComparison.CurrentCulture, "X")]
+    public void ReplaceAll_ShouldMatchCanonicallyEquivalentText_InCultureAwareModes(string input, string oldValue, string newValue, StringComparison comparison, string expected)
+    {
+        Assert.Equal(expected, StringReplacePair.ReplaceAll(input, oldValue, newValue, comparison));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldHandleCanonicallyEquivalentMultiPairAndEmptyPatterns_InCultureAwareModes()
+    {
+        var pairs = new[]
+        {
+            new StringReplacePair("caf\u00E9", "1"),
+            new StringReplacePair("na\u00EFve", "2")
+        };
+
+        Assert.Equal("1 and 2", StringReplacePair.ReplaceAll("Cafe\u0301 and nai\u0308ve", pairs, StringComparison.InvariantCultureIgnoreCase));
+        Assert.Equal("xaxbx", StringReplacePair.ReplaceAll("ab", "", "x", StringComparison.InvariantCulture));
+        Assert.Equal("1xbx", StringReplacePair.ReplaceAll("ab", new[] { new StringReplacePair("a", "1"), new StringReplacePair("", "x") }, StringComparison.InvariantCulture));
+
+        var unchanged = "Alpha Beta";
+        Assert.Same(unchanged, StringReplacePair.ReplaceAll(unchanged, "Gamma", "Delta", StringComparison.InvariantCultureIgnoreCase));
+    }
 }

@@ -1,8 +1,11 @@
+using System;
+using System.Runtime.ExceptionServices;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 
 namespace Cuemon.AspNetCore.Mvc.Filters.Cacheable;
 /// <summary>
@@ -27,21 +30,59 @@ public class HttpCacheableFilter : ConfigurableAsyncResultFilter<HttpCacheableOp
     /// <returns>A <see cref="Task" /> that on completion indicates the filter has executed.</returns>
     public override async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
     {
-        foreach (var filter in Options.Filters)
+        var executed = false;
+        ResultExecutedContext executedContext = null;
+        ExceptionDispatchInfo executionException = null;
+        ResultExecutionDelegate nextOnce = async () =>
         {
-            await filter.OnResultExecutionAsync(context, next).ConfigureAwait(false);
+            if (!executed)
+            {
+                executed = true;
+                try
+                {
+                    executedContext = await next().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    executionException = ExceptionDispatchInfo.Capture(ex);
+                    throw;
+                }
+            }
+            else
+            {
+                executionException?.Throw();
+            }
+            return executedContext;
+        };
+
+        var responseAlreadyStarted = context.HttpContext.Response.HasStarted;
+        if (!responseAlreadyStarted && !context.Cancel)
+        {
+            if (Options.UseCacheControl && StringValues.IsNullOrEmpty(context.HttpContext.Response.Headers.CacheControl))
+            {
+                context.HttpContext.Response.GetTypedHeaders().CacheControl = Options.CacheControl;
+            }
+
+            foreach (var filter in Options.Filters)
+            {
+                await filter.OnResultExecutionAsync(context, nextOnce).ConfigureAwait(false);
+                if (context.HttpContext.Response.HasStarted || context.Cancel || executionException != null || executedContext is { Exception: not null, ExceptionHandled: false })
+                {
+                    break;
+                }
+            }
         }
 
-        if (context.Result is ObjectResult result && result.Value is ICacheableObjectResult cacheableObjectResult)
-        {
-            result.Value = cacheableObjectResult.Value;
-            cacheableObjectResult.Value = null;
-        }
+        executionException?.Throw();
 
-        if (!context.HttpContext.Response.HasStarted)
+        if (!executed && !context.Cancel && (responseAlreadyStarted || (!context.HttpContext.Response.HasStarted && context.HttpContext.Response.StatusCode != StatusCodes.Status304NotModified)))
         {
-            if (Options.UseCacheControl) { context.HttpContext.Response.GetTypedHeaders().CacheControl = Options.CacheControl; }
-            if (context.HttpContext.Response.StatusCode != StatusCodes.Status304NotModified) { await next().ConfigureAwait(false); }
+            if (context.Result is ObjectResult result && result.Value is ICacheableObjectResult cacheableObjectResult)
+            {
+                result.Value = cacheableObjectResult.Value;
+                cacheableObjectResult.Value = null;
+            }
+            await nextOnce().ConfigureAwait(false);
         }
     }
 }

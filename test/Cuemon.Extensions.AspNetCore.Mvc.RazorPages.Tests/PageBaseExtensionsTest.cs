@@ -190,7 +190,7 @@ public class PageBaseExtensionsTest : Test
     {
         var services = new ServiceCollection()
             .AddOptions()
-            .AddSingleton<ICacheBusting>(new StubCacheBusting("123"))
+            .AddSingleton<ICacheBusting>(new FakeCacheBusting("123"))
             .BuildServiceProvider();
         var sut = new FakePage() { PageContext = new PageContext() { HttpContext = new DefaultHttpContext() { RequestServices = services } } };
 
@@ -238,22 +238,12 @@ public class PageBaseExtensionsTest : Test
     {
         var services = new ServiceCollection()
             .AddOptions()
-            .AddSingleton<ICacheBusting>(new StubCacheBusting(version))
+            .AddSingleton<ICacheBusting>(new FakeCacheBusting(version))
             .BuildServiceProvider();
         var sut = new FakePage() { PageContext = new PageContext() { HttpContext = new DefaultHttpContext() { RequestServices = services } } };
 
         Assert.Equal(expected, sut.GetAppUrl("/sprite.svg#icon"));
         Assert.Equal(expected, sut.GetCdnUrl("/sprite.svg#icon"));
-    }
-
-    private sealed class StubCacheBusting : ICacheBusting
-    {
-        public StubCacheBusting(string version)
-        {
-            Version = version;
-        }
-
-        public string Version { get; }
     }
 
     private sealed class FakePage : Page

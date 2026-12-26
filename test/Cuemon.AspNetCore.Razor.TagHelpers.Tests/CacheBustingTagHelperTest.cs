@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Codebelt.Extensions.Xunit;
-using Cuemon.AspNetCore.Configuration;
 using Cuemon.AspNetCore.Razor.TagHelpers.Assets;
 using Microsoft.AspNetCore.Razor.TagHelpers;
 using Microsoft.Extensions.Options;
@@ -70,7 +69,7 @@ public class CacheBustingTagHelperTest : Test
     [InlineData("/app.js?a=1&", "/app.js?a=1&v=123")]
     public async Task ProcessAsync_ShouldDistinguishQueryDelimitersFromLiteralCharacters(string src, string expected)
     {
-        var sut = new AppScriptTagHelper(Options.Create(new AppTagHelperOptions()), new StubCacheBusting("123")) { Src = src };
+        var sut = new AppScriptTagHelper(Options.Create(new AppTagHelperOptions()), new FakeCacheBusting("123")) { Src = src };
         var output = new TagHelperOutput("app-script", new TagHelperAttributeList(), (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
 
         await sut.ProcessAsync(new TagHelperContext(new TagHelperAttributeList(), new Dictionary<object, object>(), "unit"), output);
@@ -94,21 +93,11 @@ public class CacheBustingTagHelperTest : Test
     [InlineData("", "//cdn.unit/img/sprite.svg?v=#icon")]
     public async Task ProcessAsync_ShouldPreserveEmptyVersionContract_WhenVersionIsNullOrEmpty(string version, string expected)
     {
-        var sut = new CdnImageTagHelper(Options.Create(new CdnTagHelperOptions() { BaseUrl = "cdn.unit" }), new StubCacheBusting(version)) { Src = "/img/sprite.svg#icon" };
+        var sut = new CdnImageTagHelper(Options.Create(new CdnTagHelperOptions() { BaseUrl = "cdn.unit" }), new FakeCacheBusting(version)) { Src = "/img/sprite.svg#icon" };
         var output = new TagHelperOutput("cdn-img", new TagHelperAttributeList(), (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
 
         await sut.ProcessAsync(new TagHelperContext(new TagHelperAttributeList(), new Dictionary<object, object>(), "unit"), output);
 
         Assert.Equal(expected, output.Attributes["src"].Value);
-    }
-
-    private sealed class StubCacheBusting : ICacheBusting
-    {
-        public StubCacheBusting(string version)
-        {
-            Version = version;
-        }
-
-        public string Version { get; }
     }
 }

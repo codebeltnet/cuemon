@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Cuemon.AspNetCore.Http;
 using Cuemon.Data.Integrity;
@@ -18,18 +19,61 @@ public static class HttpRequestExtensions
     /// </summary>
     /// <param name="request">The <see cref="HttpRequest"/> to extend.</param>
     /// <returns>
-    /// A sequence of strings representing the MIME types from the HTTP Accept header of the <paramref name="request"/>, ordered by their quality values.
+    /// A sequence of strings representing the MIME types from the HTTP Accept header of the <paramref name="request"/>, ordered by their quality values. A MIME type without a quality value has the default value of 1.
     /// </returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="request"/> cannot be null.
+    /// </exception>
     public static IEnumerable<string> AcceptMimeTypesOrderedByQuality(this HttpRequest request)
     {
+        Validator.ThrowIfNull(request);
         return request.Headers[HttpHeaderNames.Accept]
-            .OrderByDescending(accept =>
-            {
-                var values = accept.Split(';').Select(raw => raw.Trim());
-                return values.FirstOrDefault(quality => quality.StartsWith("q=", StringComparison.OrdinalIgnoreCase)) ?? "q=0.0";
-            })
-            .Select(accept => accept.Split(';')[0])
+            .Where(accept => accept != null)
+            .SelectMany(accept => SplitUnquoted(accept, ','))
+            .Select(range => SplitUnquoted(range, ';').Select(raw => raw.Trim()).ToList())
+            .Where(range => range[0].Length > 0)
+            .OrderByDescending(ParseQuality)
+            .Select(range => range[0])
             .ToList();
+    }
+
+    private static double ParseQuality(IEnumerable<string> range)
+    {
+        var quality = range.Skip(1).FirstOrDefault(parameter => parameter.StartsWith("q=", StringComparison.OrdinalIgnoreCase));
+        if (quality == null) { return 1; } // https://www.rfc-editor.org/rfc/rfc9110#name-quality-values
+        return double.TryParse(quality.Substring(2), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var result) && result >= 0 && result <= 1 ? result : 0;
+    }
+
+    private static IEnumerable<string> SplitUnquoted(string value, char separator)
+    {
+        var start = 0;
+        var inQuotes = false;
+        var escaped = false;
+        for (var i = 0; i < value.Length; i++)
+        {
+            var current = value[i];
+            if (escaped)
+            {
+                escaped = false;
+                continue;
+            }
+            if (inQuotes && current == '\\')
+            {
+                escaped = true;
+                continue;
+            }
+            if (current == '"')
+            {
+                inQuotes = !inQuotes;
+                continue;
+            }
+            if (!inQuotes && current == separator)
+            {
+                yield return value.Substring(start, i - start);
+                start = i + 1;
+            }
+        }
+        yield return value.Substring(start);
     }
 
     /// <summary>

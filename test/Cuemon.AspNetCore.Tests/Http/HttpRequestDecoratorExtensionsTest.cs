@@ -68,6 +68,9 @@ public class HttpRequestDecoratorExtensionsTest : Test
     [InlineData("\"other\", W/\"{0}\"", true)]
     [InlineData("\"other\", \"{0}\", \"another\"", true)]
     [InlineData("*", true)]
+    [InlineData("*, \"other\"", false)]
+    [InlineData("\"other\", *", false)]
+    [InlineData("*, \"{0}\"", false)]
     [InlineData("\"other\"", false)]
     [InlineData("\"\"", false)]
     [InlineData("{0}", false)]
@@ -120,6 +123,7 @@ public class HttpRequestDecoratorExtensionsTest : Test
     [Theory]
     [InlineData("\"other\"")]
     [InlineData("*")]
+    [InlineData("")]
     [InlineData("not-a-valid-etag")]
     public void IsClientSideResourceCached_ShouldIgnoreIfModifiedSince_WhenIfNoneMatchIsPresent(string ifNoneMatch)
     {

@@ -295,6 +295,8 @@ public class ExceptionDescriptorTest : Test
     [InlineData("first\rsecond")]
     [InlineData("first\r\nsecond: third")]
     [InlineData("first\r\n\tindented")]
+    [InlineData("True\n")]
+    [InlineData("42\r\n")]
     public void Extract_ShouldPreserveNameOfThread(string name)
     {
         ExceptionDescriptor sut = null;
@@ -315,6 +317,23 @@ public class ExceptionDescriptorTest : Test
 
         Assert.Null(failure);
         Assert.Equal(name, Assert.IsAssignableFrom<IDictionary<string, object>>(sut.Evidence["Thread"])["Name"]);
+    }
+
+    [Fact]
+    public void Extract_ShouldPreserveBareCarriageReturn_InLegacyUnixPayloads()
+    {
+        var thrower = Convert.ToBase64String(Convertible.GetBytes("Sample.Legacy.Run(String first, String second)"));
+        var parameters = Convert.ToBase64String(Convertible.GetBytes("first=a\rb\nsecond=c"));
+        var empty = Convert.ToBase64String(Convertible.GetBytes(""));
+
+        var exception = new InvalidOperationException("legacy-unix-cr");
+        exception.Data.Add(ExceptionInsights.Key, string.Join(".", thrower, parameters, empty, empty, empty));
+
+        var sut = ExceptionDescriptor.Extract(exception);
+
+        var member = Assert.IsType<MemberEvidence>(sut.Evidence["Thrower"]);
+        Assert.Equal("a\rb", member.RuntimeParameters["first"]);
+        Assert.Equal("c", member.RuntimeParameters["second"]);
     }
 
     [Fact]

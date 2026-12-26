@@ -79,9 +79,14 @@ public static class ExceptionInsights
         return exception;
     }
 
+    internal static bool HasLineBreak(string value)
+    {
+        return !string.IsNullOrEmpty(value) && value.IndexOfAny(LineBreakChars) >= 0;
+    }
+
     internal static string Fold(string value) // a line that belongs to the value above starts with a tab
     {
-        if (string.IsNullOrEmpty(value) || value.IndexOfAny(LineBreakChars) < 0) { return value; }
+        if (!HasLineBreak(value)) { return value; }
         var builder = new StringBuilder(value.Length + 8);
         var i = 0;
         while (i < value.Length)
@@ -110,47 +115,72 @@ public static class ExceptionInsights
     {
         if (string.IsNullOrEmpty(lines)) { yield break; }
         StringBuilder current = null;
-        string pendingBreak = null;
         var start = 0;
         var length = lines.Length;
-        while (start <= length)
+        while (start < length)
         {
-            var index = start < length ? lines.IndexOfAny(LineBreakChars, start) : -1;
-            var lineLength = index < 0 ? length - start : index - start;
-            var hasContinuationTab = lineLength > 0 && lines[start] == '\t';
-
-            if (current != null && pendingBreak != null && hasContinuationTab)
+            var breakIndex = FindRecordOrContinuationBreak(lines, start, out var breakLength);
+            var lineLength = breakIndex < 0 ? length - start : breakIndex - start;
+            if (lineLength > 0)
             {
-                current.Append(pendingBreak);
-                current.Append(lines, start + 1, lineLength - 1);
-            }
-            else
-            {
-                if (current != null && current.Length > 0)
-                {
-                    yield return current.ToString();
-                }
-                current = lineLength > 0 ? new StringBuilder(lines, start, lineLength, lineLength) : null;
+                current ??= new StringBuilder(lineLength);
+                current.Append(lines, start, lineLength);
             }
 
-            if (index < 0) { break; }
+            if (breakIndex < 0) { break; }
 
-            if (lines[index] == '\r' && index + 1 < length && lines[index + 1] == '\n')
+            var next = breakIndex + breakLength;
+            if (current != null && next < length && lines[next] == '\t')
             {
-                pendingBreak = "\r\n";
-                start = index + 2;
+                current.Append(lines, breakIndex, breakLength);
+                start = next + 1;
+                continue;
             }
-            else
+
+            if (current != null)
             {
-                pendingBreak = lines[index] == '\r' ? "\r" : "\n";
-                start = index + 1;
+                yield return current.ToString();
+                current = null;
             }
+            start = next;
         }
 
-        if (current != null && current.Length > 0)
+        if (current != null)
         {
             yield return current.ToString();
         }
+    }
+
+    private static int FindRecordOrContinuationBreak(string lines, int start, out int breakLength)
+    {
+        var search = start;
+        var length = lines.Length;
+        while (search < length)
+        {
+            var index = lines.IndexOfAny(LineBreakChars, search);
+            if (index < 0) { break; }
+            if (lines[index] == '\n')
+            {
+                breakLength = 1;
+                return index;
+            }
+
+            var next = index + 1;
+            if (next < length && lines[next] == '\n')
+            {
+                breakLength = 2;
+                return index;
+            }
+            if (next < length && lines[next] == '\t')
+            {
+                breakLength = 1;
+                return index;
+            }
+            search = next; // legacy Unix payloads may contain an unfolded bare CR inside a value
+        }
+
+        breakLength = 0;
+        return -1;
     }
 
     private static void EmbedSystemSnapshot(StringBuilder builder, SystemSnapshots snapshots, string empty)

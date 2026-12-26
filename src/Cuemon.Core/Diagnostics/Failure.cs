@@ -34,42 +34,60 @@ public record Failure : IReadOnlyDictionary<string, object>
         _exceptionType = exception.GetType();
         _sensitivity = sensitivity;
 
-        if (exception.Data.Count > 0 && sensitivity.HasFlag(FaultSensitivityDetails.Data))
-        {
-            foreach (DictionaryEntry entry in exception.Data)
-            {
-                var key = entry.Key?.ToString();
-                if (key != null && !Data.ContainsKey(key)) { Data.Add(key, entry.Value); } // keys of an exception are case-sensitive
-            }
-        }
+        PopulateData(exception, sensitivity);
 
         if (exception.StackTrace != null && sensitivity.HasFlag(FaultSensitivityDetails.StackTrace))
         {
             Stack = exception.StackTrace.Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim());
         }
 
+        PopulateProperties();
+    }
+
+    private void PopulateData(Exception exception, FaultSensitivityDetails sensitivity)
+    {
+        if (exception.Data.Count == 0 || !sensitivity.HasFlag(FaultSensitivityDetails.Data)) { return; }
+        foreach (DictionaryEntry entry in exception.Data)
+        {
+            var key = entry.Key?.ToString();
+            if (key != null && !Data.ContainsKey(key)) { Data.Add(key, entry.Value); } // keys of an exception are case-sensitive
+        }
+    }
+
+    private void PopulateProperties()
+    {
         var seenProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var type = _exceptionType; type != null && type != typeof(Exception); type = type.BaseType)
         {
             foreach (var property in type.GetProperties(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public))
             {
-                if (ExcludedProperties.Contains((property.Name, property.PropertyType.Name))) { continue; }
-                if (property.GetIndexParameters().Length > 0) { continue; }
-                var getter = property.GetMethod;
-                if (getter == null || !getter.IsPublic) { continue; }
-                if (!seenProperties.Add(property.Name)) { continue; }
-                object value;
-                try
+                if (IsReadableExceptionProperty(property) && seenProperties.Add(property.Name) && TryReadPropertyValue(property, out var value))
                 {
-                    value = property.GetValue(_exception);
+                    _properties.Add(property.Name, value);
                 }
-                catch (TargetInvocationException ex) when (Patterns.IsRecoverableException(ex.InnerException))
-                {
-                    continue;
-                }
-                if (value == null) { continue; }
-                _properties.Add(property.Name, value);
             }
+        }
+    }
+
+    private static bool IsReadableExceptionProperty(PropertyInfo property)
+    {
+        if (ExcludedProperties.Contains((property.Name, property.PropertyType.Name))) { return false; }
+        if (property.GetIndexParameters().Length > 0) { return false; }
+        var getter = property.GetMethod;
+        return getter != null && getter.IsPublic;
+    }
+
+    private bool TryReadPropertyValue(PropertyInfo property, out object value)
+    {
+        try
+        {
+            value = property.GetValue(_exception);
+            return value != null;
+        }
+        catch (TargetInvocationException ex) when (Patterns.IsRecoverableException(ex.InnerException))
+        {
+            value = null;
+            return false;
         }
     }
 

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
-using Cuemon.AspNetCore.Diagnostics;
 using Cuemon.AspNetCore.Http;
 using Cuemon.Data.Integrity;
 using Codebelt.Extensions.Xunit;
@@ -14,7 +13,6 @@ using Cuemon.Extensions.AspNetCore.Xml.Formatters;
 using Cuemon.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
 using Xunit;
 
@@ -154,11 +152,13 @@ public class HttpRequestExtensionsTest : Test
     [InlineData("application/json,text/plain,*/*", new[] { "application/json, text/plain, */*" })]
     [InlineData("text/html,text/*,*/*", new[] { "*/*;q=0.5, text/*;q=0.8, text/html;q=0.9" })]
     [InlineData("application/json,text/xml", new[] { "application/json;q=0.8, text/xml;q=0.8" })]
-    [InlineData("a/b,c/d,e/f", new[] { "e/f;q=0, c/d;level=1;q=0.25, a/b; Q=0.5" })]
+    [InlineData("a/b,c/d", new[] { "e/f;q=0, c/d;level=1;q=0.25, a/b; Q=0.5" })]
+    [InlineData("text/csv", new[] { "text/csv, application/xml;q=0" })]
     [InlineData("text/xml,application/json", new[] { "application/json; charset=utf-8; q=0.8, text/xml; q=0.9" })]
     [InlineData("text/xml,application/json", new[] { "application/json; profile=\"a,b;q=0.1\"; q=0.8, text/xml; q=0.9" })]
     [InlineData("text/xml,application/json", new[] { "application/json; profile=\"a\\\",b\"; q=0.8, text/xml; q=0.9" })]
-    [InlineData("text/html,application/json,text/plain,application/xml,text/csv,image/png,audio/mpeg", new[] { "text/plain;q=1.5, application/xml;q=-0.1, text/csv;q=abc, image/png;q=NaN, audio/mpeg;q=, application/json;q=0.5, text/html;q=1.000" })]
+    [InlineData("text/html,application/json", new[] { "text/plain;q=1.5, application/xml;q=-0.1, text/csv;q=abc, image/png;q=NaN, audio/mpeg;q=, application/json;q=0.5, text/html;q=1.000" })]
+    [InlineData("application/json", new[] { "text/plain;q=.9, text/xml;q=00.9, text/csv;q=0.9999, text/html;q =0, application/xml;q=1.001, application/json;q=0.5" })]
     [InlineData("application/json,text/xml", new[] { ", , ;q=0.9, application/json, , text/xml;q=0.5, " })]
     [InlineData("", new string[0])]
     public void AcceptMimeTypesOrderedByQuality_ShouldPlaceMostPreferredFirst(string expected, string[] accept)
@@ -196,6 +196,32 @@ public class HttpRequestExtensionsTest : Test
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
             Assert.Equal("application/json", response.Content.Headers.ContentType.MediaType);
             Assert.Contains("\"status\": 404", body, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task AcceptMimeTypesOrderedByQuality_ShouldNotSelectExcludedFormatterInFaultDescriptorExceptionHandler()
+    {
+        using (var response = await WebHostTestFactory.RunAsync(
+            services =>
+            {
+                services.AddFaultDescriptorOptions();
+                services.AddXmlExceptionResponseFormatter();
+            },
+            app =>
+            {
+                app.UseFaultDescriptorExceptionHandler();
+                app.Run(_ => throw new NotFoundException());
+            },
+            responseFactory: client =>
+            {
+                var request = new HttpRequestMessage(HttpMethod.Get, "/");
+                request.Headers.TryAddWithoutValidation(HeaderNames.Accept, "text/csv, application/xml;q=0");
+                return client.SendAsync(request);
+            }))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.NotEqual("application/xml", response.Content.Headers.ContentType.MediaType);
         }
     }
 }

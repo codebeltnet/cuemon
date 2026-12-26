@@ -26,7 +26,7 @@ public static class HeaderDictionaryDecoratorExtensions
     {
         Validator.ThrowIfNull(decorator);
         Validator.ThrowIfNull(headers);
-        predicate ??= (kvp, hd) => !hd.Contains(kvp);
+        predicate ??= (kvp, hd) => !hd.ContainsKey(kvp.Key);
         foreach (var header in headers.Where(pair => predicate(pair, decorator.Inner)))
         {
             decorator.Inner.Add(header);

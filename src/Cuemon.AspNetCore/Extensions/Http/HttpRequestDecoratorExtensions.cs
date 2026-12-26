@@ -4,7 +4,6 @@ using Cuemon.AspNetCore.Http.Headers;
 using Cuemon.Data.Integrity;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Headers;
-using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
 
 namespace Cuemon.AspNetCore.Http;
@@ -47,8 +46,10 @@ public static class HttpRequestDecoratorExtensions
         var headers = new RequestHeaders(decorator.Inner.Headers);
         var ifNoneMatch = headers.IfNoneMatch;
         if (ifNoneMatch.Count == 0) { return false; }
+        if (ifNoneMatch.Count == 1 && ifNoneMatch[0].Equals(EntityTagHeaderValue.Any)) { return true; }
+        if (ifNoneMatch.Any(clientTag => clientTag.Equals(EntityTagHeaderValue.Any))) { return false; }
         var entityTag = Decorator.Enclose(builder).ToEntityTagHeaderValue();
-        return ifNoneMatch.Any(clientTag => clientTag.Equals(EntityTagHeaderValue.Any) || clientTag.Compare(entityTag, false)); // https://www.rfc-editor.org/rfc/rfc9110#name-if-none-match
+        return ifNoneMatch.Any(clientTag => clientTag.Compare(entityTag, false)); // https://www.rfc-editor.org/rfc/rfc9110#name-if-none-match
     }
 
     /// <summary>
@@ -65,7 +66,7 @@ public static class HttpRequestDecoratorExtensions
         Validator.ThrowIfNull(decorator);
         Validator.ThrowIfNull(lastModified);
         if (lastModified == DateTime.MinValue) { return false; }
-        if (!StringValues.IsNullOrEmpty(decorator.Inner.Headers[HeaderNames.IfNoneMatch])) { return false; } // an entity tag is more accurate and must take precedence; https://www.rfc-editor.org/rfc/rfc9110#name-if-modified-since
+        if (decorator.Inner.Headers.ContainsKey(HeaderNames.IfNoneMatch)) { return false; } // an entity tag is more accurate and must take precedence; https://www.rfc-editor.org/rfc/rfc9110#name-if-modified-since
         var headers = new RequestHeaders(decorator.Inner.Headers);
         var adjustedLastModified = Tweaker.Adjust(lastModified.ToUniversalTime(), o => new DateTime(o.Year, o.Month, o.Day, o.Hour, o.Minute, o.Second, DateTimeKind.Utc)); // make sure, that modified has the same format as the if-modified-since header
         var ifModifiedSince = headers.IfModifiedSince?.UtcDateTime;

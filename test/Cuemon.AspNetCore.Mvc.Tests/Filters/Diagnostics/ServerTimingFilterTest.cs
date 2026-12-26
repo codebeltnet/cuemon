@@ -692,6 +692,28 @@ public class ServerTimingFilterTest : Test
             Assert.EndsWith(";desc=\"path \\\"C:\\\\temp\\\"\"", header);
         }
     }
+
+    [Fact]
+    public async Task OnActionExecuting_ShouldLogDebugDiagnostic_WhenParameterConversionFails()
+    {
+        using (var filter = WebHostTestFactory.Create(services =>
+        {
+            services.AddXunitTestLogging(TestOutput, LogLevel.Debug);
+            services.AddServerTiming(o => o.UseTimeMeasureProfiler = true);
+            services.AddControllers(o => { o.Filters.AddServerTiming(); }).AddApplicationPart(typeof(ServerTimingValidationController).Assembly);
+        }, app =>
+               {
+                   app.UseRouting();
+                   app.UseEndpoints(routes => { routes.MapControllers(); });
+               }))
+        {
+            var logger = filter.Host.Services.GetRequiredService<ILogger<ServerTimingFilter>>();
+            var response = await filter.Host.GetTestClient().GetAsync("/server-timing-validation/query?id=abc");
+
+            Assert.Equal("Invalid.", await response.Content.ReadAsStringAsync());
+            Assert.Contains(logger.GetTestStore().Query(), entry => entry.Severity == LogLevel.Debug && entry.Message.Contains("Unable to convert runtime parameter 'id'", StringComparison.Ordinal));
+        }
+    }
 }
 
 [Route("server-timing-validation")]

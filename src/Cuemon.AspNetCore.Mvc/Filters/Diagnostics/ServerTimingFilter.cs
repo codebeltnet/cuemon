@@ -26,6 +26,10 @@ namespace Cuemon.AspNetCore.Mvc.Filters.Diagnostics;
 /// <seealso cref="IActionFilter" />
 public class ServerTimingFilter : ConfigurableActionFilter<ServerTimingOptions>
 {
+    private static readonly Action<ILogger, string, Type, Exception> LogParameterConversionFailure = LoggerMessage.Define<string, Type>(
+        LogLevel.Debug,
+        new EventId(1, nameof(ParseRuntimeParameter)),
+        "Unable to convert runtime parameter '{ParameterName}' to {ParameterType}; keeping raw value for server timing diagnostics.");
     /// <summary>
     /// Initializes a new instance of the <see cref="ServerTimingFilter" /> class.
     /// </summary>
@@ -118,60 +122,80 @@ public class ServerTimingFilter : ConfigurableActionFilter<ServerTimingOptions>
         return descriptor == null ? null : new MethodDescriptor(descriptor.MethodInfo);
     }
 
-    private static object[] ParseRuntimeParameters(ActionExecutingContext context, ControllerActionDescriptor descriptor)
+    private object[] ParseRuntimeParameters(ActionExecutingContext context, ControllerActionDescriptor descriptor)
     {
         if (descriptor == null) { return Array.Empty<object>(); }
         var objects = new List<object>();
         var form = context.HttpContext.Features.Get<IFormFeature>()?.Form;
         foreach (var pi in descriptor.Parameters)
         {
-            var bindingInfo = pi.BindingInfo;
-            var bindingSource = bindingInfo?.BindingSource;
-            if (bindingSource == BindingSource.Body || bindingSource == BindingSource.Services) { continue; }
-            if (!string.IsNullOrEmpty(bindingInfo?.BinderModelName) && !string.Equals(bindingInfo.BinderModelName, pi.Name, StringComparison.OrdinalIgnoreCase)) { continue; }
-
-            if ((bindingSource == null || bindingSource == BindingSource.Path) && context.RouteData.Values.TryGetValue(pi.Name, out var routeObject))
+            if (TryGetRawParameterValue(context, form, pi, out var rawValue))
             {
-                objects.Add(ResolveRuntimeParameter(context, pi, routeObject));
-                continue;
-            }
-
-            if ((bindingSource == null || bindingSource == BindingSource.Query) && context.HttpContext.Request.Query[pi.Name] != StringValues.Empty)
-            {
-                objects.Add(ResolveRuntimeParameter(context, pi, context.HttpContext.Request.Query[pi.Name].ToString()));
-                continue;
-            }
-
-            if ((bindingSource == null || bindingSource == BindingSource.Form) && form != null && form[pi.Name] != StringValues.Empty)
-            {
-                objects.Add(ResolveRuntimeParameter(context, pi, form[pi.Name].ToString()));
-                continue;
-            }
-
-            if ((bindingSource == null || bindingSource == BindingSource.Header) && context.HttpContext.Request.Headers[pi.Name] != StringValues.Empty)
-            {
-                objects.Add(ResolveRuntimeParameter(context, pi, context.HttpContext.Request.Headers[pi.Name].ToString()));
+                objects.Add(ResolveRuntimeParameter(context, pi, rawValue));
             }
         }
         return objects.ToArray();
     }
 
-    private static object ResolveRuntimeParameter(ActionExecutingContext context, ParameterDescriptor parameter, object rawValue)
+    private static bool TryGetRawParameterValue(ActionExecutingContext context, IFormCollection form, ParameterDescriptor parameter, out object rawValue)
+    {
+        rawValue = null;
+        var bindingInfo = parameter.BindingInfo;
+        var bindingSource = bindingInfo?.BindingSource;
+        if (bindingSource == BindingSource.Body || bindingSource == BindingSource.Services) { return false; }
+        if (!string.IsNullOrEmpty(bindingInfo?.BinderModelName) && !string.Equals(bindingInfo.BinderModelName, parameter.Name, StringComparison.OrdinalIgnoreCase)) { return false; }
+
+        if ((bindingSource == null || bindingSource == BindingSource.Path) && context.RouteData.Values.TryGetValue(parameter.Name, out var routeObject))
+        {
+            rawValue = routeObject;
+            return true;
+        }
+
+        if ((bindingSource == null || bindingSource == BindingSource.Query) && TryGetStringValue(context.HttpContext.Request.Query[parameter.Name], out rawValue))
+        {
+            return true;
+        }
+
+        if ((bindingSource == null || bindingSource == BindingSource.Form) && form != null && TryGetStringValue(form[parameter.Name], out rawValue))
+        {
+            return true;
+        }
+
+        return (bindingSource == null || bindingSource == BindingSource.Header) && TryGetStringValue(context.HttpContext.Request.Headers[parameter.Name], out rawValue);
+    }
+
+    private static bool TryGetStringValue(StringValues values, out object rawValue)
+    {
+        if (values == StringValues.Empty)
+        {
+            rawValue = null;
+            return false;
+        }
+
+        rawValue = values.ToString();
+        return true;
+    }
+
+    private object ResolveRuntimeParameter(ActionExecutingContext context, ParameterDescriptor parameter, object rawValue)
     {
         return context.ActionArguments.TryGetValue(parameter.Name, out var verifiedValue)
             ? verifiedValue
-            : ParseRuntimeParameter(rawValue, parameter.ParameterType);
+            : ParseRuntimeParameter(rawValue, parameter.Name, parameter.ParameterType);
     }
 
-    private static object ParseRuntimeParameter(object value, Type parameterType)
+    private object ParseRuntimeParameter(object value, string parameterName, Type parameterType)
     {
         if (value == null || parameterType.IsInstanceOfType(value)) { return value; }
         try
         {
             return Decorator.Enclose(value).ChangeType(parameterType);
         }
-        catch (AggregateException)
+        catch (AggregateException ex)
         {
+            if (Logger != null && Logger.IsEnabled(LogLevel.Debug))
+            {
+                LogParameterConversionFailure(Logger, parameterName, parameterType, ex);
+            }
             return value; // an invalid value is a concern of model validation; here it is merely described
         }
     }

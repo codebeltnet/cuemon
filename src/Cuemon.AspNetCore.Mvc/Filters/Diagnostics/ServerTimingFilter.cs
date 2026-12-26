@@ -7,8 +7,11 @@ using Cuemon.Diagnostics;
 using Cuemon.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Extensions;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -59,12 +62,10 @@ public class ServerTimingFilter : ConfigurableActionFilter<ServerTimingOptions>
             Profiler.Timer.Start();
             if (context.ActionDescriptor is ControllerActionDescriptor descriptor)
             {
-                var expectedObjects = ParseRuntimeParameters(context, descriptor);
-                var verifiedObjects = context.ActionArguments.Values.ToArray();
-                if (verifiedObjects.Length == expectedObjects.Length) { expectedObjects = verifiedObjects; }
+                var runtimeParameters = ParseRuntimeParameters(context, descriptor);
                 var md = Options.MethodDescriptor?.Invoke() ?? ParseMethodDescriptor(descriptor);
                 Profiler.Member = md;
-                Profiler.Data = md.MergeParameters(Options.RuntimeParameters ?? expectedObjects);
+                Profiler.Data = md.MergeParameters(Options.RuntimeParameters ?? runtimeParameters);
             }
         }
     }
@@ -95,7 +96,7 @@ public class ServerTimingFilter : ConfigurableActionFilter<ServerTimingOptions>
         if (skipExecutionDueToDoubleFilterRegistration) { return; }
 
         var serverTimingMetrics = serverTiming.Metrics.DistinctBy(metric => metric.Name).ToList();
-        if (!Options.SuppressHeaderPredicate(Environment)) { context.HttpContext.Response.Headers.Append(ServerTiming.HeaderName, serverTimingMetrics.Select(metric => metric.ToString()).ToArray()); }
+        if (!context.HttpContext.Response.HasStarted && !Options.SuppressHeaderPredicate(Environment)) { context.HttpContext.Response.Headers.Append(ServerTiming.HeaderName, serverTimingMetrics.Select(metric => metric.ToString()).ToArray()); }
         if (Logger != null && Options.LogLevelSelector != null)
         {
             foreach (var metric in serverTimingMetrics)
@@ -117,35 +118,61 @@ public class ServerTimingFilter : ConfigurableActionFilter<ServerTimingOptions>
         return descriptor == null ? null : new MethodDescriptor(descriptor.MethodInfo);
     }
 
-    private static object[] ParseRuntimeParameters(FilterContext context, ControllerActionDescriptor descriptor)
+    private static object[] ParseRuntimeParameters(ActionExecutingContext context, ControllerActionDescriptor descriptor)
     {
         if (descriptor == null) { return Array.Empty<object>(); }
         var objects = new List<object>();
+        var form = context.HttpContext.Features.Get<IFormFeature>()?.Form;
         foreach (var pi in descriptor.Parameters)
         {
-            if (context.RouteData.Values.TryGetValue(pi.Name, out var routeObject))
+            var bindingInfo = pi.BindingInfo;
+            var bindingSource = bindingInfo?.BindingSource;
+            if (bindingSource == BindingSource.Body || bindingSource == BindingSource.Services) { continue; }
+            if (!string.IsNullOrEmpty(bindingInfo?.BinderModelName) && !string.Equals(bindingInfo.BinderModelName, pi.Name, StringComparison.OrdinalIgnoreCase)) { continue; }
+
+            if ((bindingSource == null || bindingSource == BindingSource.Path) && context.RouteData.Values.TryGetValue(pi.Name, out var routeObject))
             {
-                objects.Add(Decorator.Enclose(routeObject).ChangeType(pi.ParameterType));
+                objects.Add(ResolveRuntimeParameter(context, pi, routeObject));
                 continue;
             }
 
-            if (context.HttpContext.Request.Query[pi.Name] != StringValues.Empty)
+            if ((bindingSource == null || bindingSource == BindingSource.Query) && context.HttpContext.Request.Query[pi.Name] != StringValues.Empty)
             {
-                objects.Add(Decorator.Enclose(context.HttpContext.Request.Query[pi.Name].ToString()).ChangeType(pi.ParameterType));
+                objects.Add(ResolveRuntimeParameter(context, pi, context.HttpContext.Request.Query[pi.Name].ToString()));
                 continue;
             }
 
-            if (context.HttpContext.Request.HasFormContentType && context.HttpContext.Request.Form[pi.Name] != StringValues.Empty)
+            if ((bindingSource == null || bindingSource == BindingSource.Form) && form != null && form[pi.Name] != StringValues.Empty)
             {
-                objects.Add(Decorator.Enclose(context.HttpContext.Request.Form[pi.Name].ToString()).ChangeType(pi.ParameterType));
+                objects.Add(ResolveRuntimeParameter(context, pi, form[pi.Name].ToString()));
                 continue;
             }
 
-            if (context.HttpContext.Request.Headers[pi.Name] != StringValues.Empty)
+            if ((bindingSource == null || bindingSource == BindingSource.Header) && context.HttpContext.Request.Headers[pi.Name] != StringValues.Empty)
             {
-                objects.Add(Decorator.Enclose(context.HttpContext.Request.Headers[pi.Name].ToString()).ChangeType(pi.ParameterType));
+                objects.Add(ResolveRuntimeParameter(context, pi, context.HttpContext.Request.Headers[pi.Name].ToString()));
             }
         }
         return objects.ToArray();
+    }
+
+    private static object ResolveRuntimeParameter(ActionExecutingContext context, ParameterDescriptor parameter, object rawValue)
+    {
+        return context.ActionArguments.TryGetValue(parameter.Name, out var verifiedValue)
+            ? verifiedValue
+            : ParseRuntimeParameter(rawValue, parameter.ParameterType);
+    }
+
+    private static object ParseRuntimeParameter(object value, Type parameterType)
+    {
+        if (value == null || parameterType.IsInstanceOfType(value)) { return value; }
+        try
+        {
+            return Decorator.Enclose(value).ChangeType(parameterType);
+        }
+        catch (AggregateException)
+        {
+            return value; // an invalid value is a concern of model validation; here it is merely described
+        }
     }
 }

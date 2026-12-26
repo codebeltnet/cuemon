@@ -1,6 +1,13 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using System.Xml;
 using Cuemon.AspNetCore.Mvc.Formatters;
 using Cuemon.Extensions.AspNetCore.Xml.Converters;
 using Cuemon.Xml.Serialization.Formatters;
+using Microsoft.AspNetCore.Mvc.Formatters;
 
 namespace Cuemon.Extensions.AspNetCore.Mvc.Formatters.Xml;
 /// <summary>
@@ -19,5 +26,106 @@ public class XmlSerializationOutputFormatter : StreamOutputFormatter<XmlFormatte
         {
             SupportedMediaTypes.Add(mediaType.ToString());
         }
+    }
+
+    /// <summary>
+    /// Writes the response body as an asynchronous operation.
+    /// </summary>
+    /// <param name="context">The formatter context associated with the call.</param>
+    /// <param name="selectedEncoding">The <see cref="Encoding" /> that should be used to write the response.</param>
+    /// <returns>A <see cref="Task" /> which can write the response body.</returns>
+    public override async Task WriteResponseBodyAsync(OutputFormatterWriteContext context, Encoding selectedEncoding)
+    {
+        Validator.ThrowIfNull(context);
+        Validator.ThrowIfNull(selectedEncoding);
+        var value = context.Object;
+        if (value == null) { return; }
+
+        var charset = ResolveNegotiatedCharset(context, selectedEncoding);
+        var isUtf16 = selectedEncoding.CodePage == Encoding.Unicode.CodePage || selectedEncoding.CodePage == Encoding.BigEndianUnicode.CodePage;
+        var requiresUtf16Bom = isUtf16 && charset.Equals("utf-16", StringComparison.OrdinalIgnoreCase);
+        var forbidsUtf16Bom = isUtf16 && (charset.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) || charset.Equals("utf-16be", StringComparison.OrdinalIgnoreCase));
+        var writerEncoding = forbidsUtf16Bom && selectedEncoding.GetPreamble().Length > 0
+            ? new UnicodeEncoding(selectedEncoding.CodePage == Encoding.BigEndianUnicode.CodePage, false)
+            : selectedEncoding;
+
+        using (var textWriter = context.WriterFactory(context.HttpContext.Response.Body, writerEncoding))
+        {
+            var formatter = new XmlFormatter(Options);
+            var writerSettings = Options.Settings.Writer?.Clone() ?? new XmlWriterSettings();
+            writerSettings.Encoding = selectedEncoding;
+            writerSettings.CloseOutput = false;
+            writerSettings.Async = false;
+
+            var declarationEncoding = isUtf16 && !charset.Equals(selectedEncoding.WebName, StringComparison.OrdinalIgnoreCase)
+                ? new NamedUnicodeEncoding(selectedEncoding.CodePage == Encoding.BigEndianUnicode.CodePage, charset)
+                : selectedEncoding;
+
+            using (var stringWriter = new EncodedStringWriter(declarationEncoding))
+            {
+                using (var xmlWriter = XmlWriter.Create(stringWriter, writerSettings))
+                {
+                    formatter.SerializeToWriter(xmlWriter, value, value.GetType());
+                    xmlWriter.Flush();
+                }
+
+                var xmlBuilder = stringWriter.GetStringBuilder();
+                if (requiresUtf16Bom && !WriterEmitsPreamble(textWriter))
+                {
+                    xmlBuilder.Insert(0, '\uFEFF');
+                }
+                await textWriter.WriteAsync(xmlBuilder, context.HttpContext.RequestAborted).ConfigureAwait(false);
+            }
+            await textWriter.FlushAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static string ResolveNegotiatedCharset(OutputFormatterWriteContext context, Encoding selectedEncoding)
+    {
+        if (context.ContentType.HasValue)
+        {
+            var mediaType = new MediaType(context.ContentType);
+            if (mediaType.Charset.HasValue)
+            {
+                return mediaType.Charset.Value;
+            }
+        }
+
+        var responseContentType = context.HttpContext?.Response?.ContentType;
+        if (!string.IsNullOrEmpty(responseContentType))
+        {
+            var mediaType = new MediaType(responseContentType);
+            if (mediaType.Charset.HasValue)
+            {
+                return mediaType.Charset.Value;
+            }
+        }
+
+        return selectedEncoding.WebName;
+    }
+
+    private static bool WriterEmitsPreamble(TextWriter textWriter)
+    {
+        return textWriter is StreamWriter && textWriter.Encoding.GetPreamble().Length > 0;
+    }
+
+    private sealed class EncodedStringWriter : StringWriter
+    {
+        public EncodedStringWriter(Encoding encoding) : base(CultureInfo.InvariantCulture)
+        {
+            Encoding = encoding;
+        }
+
+        public override Encoding Encoding { get; }
+    }
+
+    private sealed class NamedUnicodeEncoding : UnicodeEncoding
+    {
+        public NamedUnicodeEncoding(bool bigEndian, string webName) : base(bigEndian, false)
+        {
+            WebName = webName;
+        }
+
+        public override string WebName { get; }
     }
 }

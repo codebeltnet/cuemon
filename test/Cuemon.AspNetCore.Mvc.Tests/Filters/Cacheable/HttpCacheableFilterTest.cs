@@ -1153,6 +1153,466 @@ public class HttpCacheableFilterTest : Test
         Assert.Same(payload, cacheable.Value);
     }
 
+    [Theory]
+    [InlineData("GET", StatusCodes.Status200OK, false)]
+    [InlineData("GET", StatusCodes.Status200OK, true)]
+    [InlineData("GET", StatusCodes.Status202Accepted, false)]
+    [InlineData("GET", StatusCodes.Status202Accepted, true)]
+    [InlineData("GET", StatusCodes.Status204NoContent, false)]
+    [InlineData("GET", StatusCodes.Status204NoContent, true)]
+    [InlineData("GET", StatusCodes.Status206PartialContent, false)]
+    [InlineData("GET", StatusCodes.Status206PartialContent, true)]
+    [InlineData("GET", StatusCodes.Status404NotFound, false)]
+    [InlineData("GET", StatusCodes.Status404NotFound, true)]
+    [InlineData("HEAD", StatusCodes.Status200OK, false)]
+    [InlineData("HEAD", StatusCodes.Status200OK, true)]
+    [InlineData("HEAD", StatusCodes.Status202Accepted, false)]
+    [InlineData("HEAD", StatusCodes.Status202Accepted, true)]
+    [InlineData("HEAD", StatusCodes.Status204NoContent, false)]
+    [InlineData("HEAD", StatusCodes.Status204NoContent, true)]
+    [InlineData("HEAD", StatusCodes.Status206PartialContent, false)]
+    [InlineData("HEAD", StatusCodes.Status206PartialContent, true)]
+    [InlineData("HEAD", StatusCodes.Status404NotFound, false)]
+    [InlineData("HEAD", StatusCodes.Status404NotFound, true)]
+    public async Task OnResultExecutionAsync_ShouldRespectPendingObjectResultStatus_WhenUsingEntityTagProvider(string method, int pendingStatusCode, bool useWildcard)
+    {
+        var tracker = new ResultExecutionTracker();
+        using (var filter = CreateHost(tracker, configureCacheable: o => o.Filters.AddEntityTagHeader()))
+        {
+            var client = filter.Host.GetTestClient();
+            var baseline = await client.GetAsync("/result/etag-provider/200");
+            var concreteEtag = baseline.Headers.ETag.ToString();
+            Assert.False(string.IsNullOrEmpty(concreteEtag));
+
+            tracker.Reset();
+            using (var missRequest = new HttpRequestMessage(new HttpMethod(method), $"/result/etag-provider/{pendingStatusCode}"))
+            {
+                var miss = await client.SendAsync(missRequest);
+                var missBody = await miss.Content.ReadAsStringAsync();
+
+                Assert.Equal(pendingStatusCode, (int)miss.StatusCode);
+                Assert.Equal(1, tracker.Executions);
+                if (pendingStatusCode == StatusCodes.Status404NotFound)
+                {
+                    Assert.Null(miss.Headers.ETag);
+                }
+                else
+                {
+                    Assert.Equal(concreteEtag, miss.Headers.ETag.ToString());
+                }
+
+                if (pendingStatusCode == StatusCodes.Status204NoContent)
+                {
+                    Assert.Equal(string.Empty, missBody);
+                }
+                else if (method == HttpMethods.Get)
+                {
+                    Assert.Equal("Unit Test", missBody);
+                }
+            }
+
+            tracker.Reset();
+            using (var conditionalRequest = new HttpRequestMessage(new HttpMethod(method), $"/result/etag-provider/{pendingStatusCode}"))
+            {
+                conditionalRequest.Headers.TryAddWithoutValidation(HeaderNames.IfNoneMatch, useWildcard ? "*" : concreteEtag);
+                var conditional = await client.SendAsync(conditionalRequest);
+                var conditionalBody = await conditional.Content.ReadAsStringAsync();
+
+                if (pendingStatusCode == StatusCodes.Status200OK)
+                {
+                    Assert.Equal(StatusCodes.Status304NotModified, (int)conditional.StatusCode);
+                    Assert.Equal(string.Empty, conditionalBody);
+                    Assert.Equal(concreteEtag, conditional.Headers.ETag.ToString());
+                    Assert.Equal(0, tracker.Executions);
+                }
+                else if (pendingStatusCode == StatusCodes.Status404NotFound)
+                {
+                    Assert.Equal(StatusCodes.Status404NotFound, (int)conditional.StatusCode);
+                    Assert.Null(conditional.Headers.ETag);
+                    Assert.Equal(1, tracker.Executions);
+                    if (method == HttpMethods.Get) { Assert.Equal("Unit Test", conditionalBody); }
+                }
+                else
+                {
+                    Assert.Equal(pendingStatusCode, (int)conditional.StatusCode);
+                    Assert.Equal(concreteEtag, conditional.Headers.ETag.ToString());
+                    Assert.Equal(1, tracker.Executions);
+                    if (pendingStatusCode == StatusCodes.Status204NoContent)
+                    {
+                        Assert.Equal(string.Empty, conditionalBody);
+                    }
+                    else if (method == HttpMethods.Get)
+                    {
+                        Assert.Equal("Unit Test", conditionalBody);
+                    }
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("GET", StatusCodes.Status200OK)]
+    [InlineData("GET", StatusCodes.Status202Accepted)]
+    [InlineData("GET", StatusCodes.Status204NoContent)]
+    [InlineData("GET", StatusCodes.Status206PartialContent)]
+    [InlineData("GET", StatusCodes.Status404NotFound)]
+    [InlineData("HEAD", StatusCodes.Status200OK)]
+    [InlineData("HEAD", StatusCodes.Status202Accepted)]
+    [InlineData("HEAD", StatusCodes.Status204NoContent)]
+    [InlineData("HEAD", StatusCodes.Status206PartialContent)]
+    [InlineData("HEAD", StatusCodes.Status404NotFound)]
+    public async Task OnResultExecutionAsync_ShouldRespectPendingObjectResultStatus_WhenUsingLastModifiedProvider(string method, int pendingStatusCode)
+    {
+        var tracker = new ResultExecutionTracker();
+        using (var filter = CreateHost(tracker, configureCacheable: o => o.Filters.AddLastModifiedHeader()))
+        {
+            var client = filter.Host.GetTestClient();
+            var baseline = await client.GetAsync("/result/last-modified/200");
+            var lastModified = baseline.Content.Headers.LastModified.Value;
+
+            tracker.Reset();
+            using (var missRequest = new HttpRequestMessage(new HttpMethod(method), $"/result/last-modified/{pendingStatusCode}"))
+            {
+                var miss = await client.SendAsync(missRequest);
+                var missBody = await miss.Content.ReadAsStringAsync();
+
+                Assert.Equal(pendingStatusCode, (int)miss.StatusCode);
+                Assert.Equal(1, tracker.Executions);
+                if (pendingStatusCode == StatusCodes.Status404NotFound)
+                {
+                    Assert.Null(miss.Content.Headers.LastModified);
+                }
+                else
+                {
+                    Assert.Equal(lastModified, miss.Content.Headers.LastModified);
+                }
+
+                if (pendingStatusCode == StatusCodes.Status204NoContent)
+                {
+                    Assert.Equal(string.Empty, missBody);
+                }
+                else if (method == HttpMethods.Get)
+                {
+                    Assert.Equal("Unit Test", missBody);
+                }
+            }
+
+            tracker.Reset();
+            using (var conditionalRequest = new HttpRequestMessage(new HttpMethod(method), $"/result/last-modified/{pendingStatusCode}"))
+            {
+                conditionalRequest.Headers.TryAddWithoutValidation(HeaderNames.IfModifiedSince, lastModified.ToString("R"));
+                var conditional = await client.SendAsync(conditionalRequest);
+                var conditionalBody = await conditional.Content.ReadAsStringAsync();
+
+                if (pendingStatusCode == StatusCodes.Status200OK)
+                {
+                    Assert.Equal(StatusCodes.Status304NotModified, (int)conditional.StatusCode);
+                    Assert.Equal(string.Empty, conditionalBody);
+                    Assert.Equal(lastModified, conditional.Content.Headers.LastModified);
+                    Assert.Equal(0, tracker.Executions);
+                }
+                else if (pendingStatusCode == StatusCodes.Status404NotFound)
+                {
+                    Assert.Equal(StatusCodes.Status404NotFound, (int)conditional.StatusCode);
+                    Assert.Null(conditional.Content.Headers.LastModified);
+                    Assert.Equal(1, tracker.Executions);
+                    if (method == HttpMethods.Get) { Assert.Equal("Unit Test", conditionalBody); }
+                }
+                else
+                {
+                    Assert.Equal(pendingStatusCode, (int)conditional.StatusCode);
+                    Assert.Equal(lastModified, conditional.Content.Headers.LastModified);
+                    Assert.Equal(1, tracker.Executions);
+                    if (pendingStatusCode == StatusCodes.Status204NoContent)
+                    {
+                        Assert.Equal(string.Empty, conditionalBody);
+                    }
+                    else if (method == HttpMethods.Get)
+                    {
+                        Assert.Equal("Unit Test", conditionalBody);
+                    }
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("GET", StatusCodes.Status200OK, false)]
+    [InlineData("GET", StatusCodes.Status200OK, true)]
+    [InlineData("GET", StatusCodes.Status202Accepted, false)]
+    [InlineData("GET", StatusCodes.Status202Accepted, true)]
+    [InlineData("GET", StatusCodes.Status204NoContent, false)]
+    [InlineData("GET", StatusCodes.Status204NoContent, true)]
+    [InlineData("GET", StatusCodes.Status206PartialContent, false)]
+    [InlineData("GET", StatusCodes.Status206PartialContent, true)]
+    [InlineData("GET", StatusCodes.Status404NotFound, false)]
+    [InlineData("GET", StatusCodes.Status404NotFound, true)]
+    [InlineData("HEAD", StatusCodes.Status200OK, false)]
+    [InlineData("HEAD", StatusCodes.Status200OK, true)]
+    [InlineData("HEAD", StatusCodes.Status202Accepted, false)]
+    [InlineData("HEAD", StatusCodes.Status202Accepted, true)]
+    [InlineData("HEAD", StatusCodes.Status204NoContent, false)]
+    [InlineData("HEAD", StatusCodes.Status204NoContent, true)]
+    [InlineData("HEAD", StatusCodes.Status206PartialContent, false)]
+    [InlineData("HEAD", StatusCodes.Status206PartialContent, true)]
+    [InlineData("HEAD", StatusCodes.Status404NotFound, false)]
+    [InlineData("HEAD", StatusCodes.Status404NotFound, true)]
+    public async Task OnResultExecutionAsync_ShouldRespectPendingObjectResultStatus_WhenUsingEntityTagResponseParser(string method, int pendingStatusCode, bool useWildcard)
+    {
+        var tracker = new ResultExecutionTracker();
+        using (var filter = CreateHost(tracker, configureCacheable: o => o.Filters.AddEntityTagHeader(io => io.UseEntityTagResponseParser = true)))
+        {
+            var client = filter.Host.GetTestClient();
+            var miss = await client.GetAsync($"/result/status/{pendingStatusCode}");
+            var expectedEtag = miss.Headers.ETag?.ToString();
+
+            Assert.Equal(pendingStatusCode, (int)miss.StatusCode);
+            Assert.Equal(1, tracker.Executions);
+            if (pendingStatusCode == StatusCodes.Status404NotFound)
+            {
+                Assert.Null(expectedEtag);
+            }
+            else
+            {
+                Assert.False(string.IsNullOrEmpty(expectedEtag));
+            }
+
+            tracker.Reset();
+            using (var conditionalRequest = new HttpRequestMessage(new HttpMethod(method), $"/result/status/{pendingStatusCode}"))
+            {
+                conditionalRequest.Headers.TryAddWithoutValidation(HeaderNames.IfNoneMatch, useWildcard ? "*" : expectedEtag ?? "\"missing\"");
+                var conditional = await client.SendAsync(conditionalRequest);
+                var conditionalBody = await conditional.Content.ReadAsStringAsync();
+
+                Assert.Equal(1, tracker.Executions);
+                if (pendingStatusCode == StatusCodes.Status200OK)
+                {
+                    Assert.Equal(StatusCodes.Status304NotModified, (int)conditional.StatusCode);
+                    Assert.Equal(string.Empty, conditionalBody);
+                    Assert.Equal(expectedEtag, conditional.Headers.ETag.ToString());
+                }
+                else if (pendingStatusCode == StatusCodes.Status404NotFound)
+                {
+                    Assert.Equal(StatusCodes.Status404NotFound, (int)conditional.StatusCode);
+                    Assert.Null(conditional.Headers.ETag);
+                    if (method == HttpMethods.Get) { Assert.Equal("Unit Test", conditionalBody); }
+                }
+                else
+                {
+                    Assert.Equal(pendingStatusCode, (int)conditional.StatusCode);
+                    Assert.Equal(expectedEtag, conditional.Headers.ETag.ToString());
+                    if (pendingStatusCode == StatusCodes.Status204NoContent || method == HttpMethods.Head)
+                    {
+                        Assert.Equal(string.Empty, conditionalBody);
+                    }
+                    else
+                    {
+                        Assert.Equal("Unit Test", conditionalBody);
+                    }
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task OnResultExecutionAsync_ShouldPreserve304AndEmitEntityTag_WhenLastModifiedHitsBeforeEntityTagProvider()
+    {
+        var tracker = new ResultExecutionTracker();
+        using (var filter = CreateHost(tracker, configureCacheable: o =>
+        {
+            o.Filters.AddLastModifiedHeader();
+            o.Filters.AddEntityTagHeader();
+        }))
+        {
+            var client = filter.Host.GetTestClient();
+            var miss = await client.GetAsync("/result/cacheable/200");
+            var etag = miss.Headers.ETag.ToString();
+            var lastModified = miss.Content.Headers.LastModified.Value;
+
+            Assert.Equal(StatusCodes.Status200OK, (int)miss.StatusCode);
+            Assert.Equal(1, tracker.Executions);
+
+            tracker.Reset();
+            using (var request = new HttpRequestMessage(HttpMethod.Get, "/result/cacheable/200"))
+            {
+                request.Headers.TryAddWithoutValidation(HeaderNames.IfModifiedSince, lastModified.ToString("R"));
+                var hit = await client.SendAsync(request);
+
+                Assert.Equal(StatusCodes.Status304NotModified, (int)hit.StatusCode);
+                Assert.Equal(string.Empty, await hit.Content.ReadAsStringAsync());
+                Assert.Equal(etag, hit.Headers.ETag.ToString());
+                Assert.Equal(lastModified, hit.Content.Headers.LastModified);
+                Assert.Equal(0, tracker.Executions);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task OnResultExecutionAsync_ShouldRestoreProjectedStatusCode_WhenEntityTagOrLastModifiedProviderThrows()
+    {
+        var etagObservedStatus = 0;
+        var etagHttpContext = new DefaultHttpContext();
+        etagHttpContext.Request.Method = HttpMethods.Get;
+        etagHttpContext.Response.StatusCode = StatusCodes.Status200OK;
+        var etagResult = new ObjectResult(CacheableFactory.CreateHttpEntityTag("payload", o => o.ChecksumProvider = s => Convertible.GetBytes(Generate.HashCode32(s))))
+        {
+            StatusCode = StatusCodes.Status202Accepted
+        };
+        var etagActionContext = new ActionContext(etagHttpContext, new RouteData(), new ActionDescriptor());
+        var etagContext = new ResultExecutingContext(etagActionContext, new List<IFilterMetadata>(), etagResult, null);
+        var etagFilter = new HttpEntityTagHeaderFilter(o => o.EntityTagProvider = (_, ctx) =>
+        {
+            etagObservedStatus = ctx.Response.StatusCode;
+            throw new InvalidOperationException("ETag provider failure.");
+        });
+
+        var etagException = await Assert.ThrowsAsync<InvalidOperationException>(() => etagFilter.OnResultExecutionAsync(etagContext, () => Task.FromResult<ResultExecutedContext>(null)));
+        Assert.Equal("ETag provider failure.", etagException.Message);
+        Assert.Equal(StatusCodes.Status202Accepted, etagObservedStatus);
+        Assert.Equal(StatusCodes.Status200OK, etagHttpContext.Response.StatusCode);
+
+        var lmObservedStatus = 0;
+        var lmHttpContext = new DefaultHttpContext();
+        lmHttpContext.Request.Method = HttpMethods.Get;
+        lmHttpContext.Response.StatusCode = StatusCodes.Status200OK;
+        var lmResult = new ObjectResult(CacheableFactory.CreateHttpLastModified("payload", o => o.TimestampProvider = _ => DateTime.UnixEpoch))
+        {
+            StatusCode = StatusCodes.Status202Accepted
+        };
+        var lmActionContext = new ActionContext(lmHttpContext, new RouteData(), new ActionDescriptor());
+        var lmContext = new ResultExecutingContext(lmActionContext, new List<IFilterMetadata>(), lmResult, null);
+        var lmFilter = new HttpLastModifiedHeaderFilter(o => o.LastModifiedProvider = (_, ctx) =>
+        {
+            lmObservedStatus = ctx.Response.StatusCode;
+            throw new InvalidOperationException("Last-Modified provider failure.");
+        });
+
+        var lmException = await Assert.ThrowsAsync<InvalidOperationException>(() => lmFilter.OnResultExecutionAsync(lmContext, () => Task.FromResult<ResultExecutedContext>(null)));
+        Assert.Equal("Last-Modified provider failure.", lmException.Message);
+        Assert.Equal(StatusCodes.Status202Accepted, lmObservedStatus);
+        Assert.Equal(StatusCodes.Status200OK, lmHttpContext.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task OnResultExecutionAsync_ShouldNotMaskProviderException_WhenStatusRestorationThrows()
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Method = HttpMethods.Get;
+        var feature = new ThrowOnSecondStatusSetHttpResponseFeature();
+        httpContext.Features.Set<IHttpResponseFeature>(feature);
+
+        var result = new ObjectResult(CacheableFactory.CreateHttpEntityTag("payload", o => o.ChecksumProvider = s => Convertible.GetBytes(Generate.HashCode32(s))))
+        {
+            StatusCode = StatusCodes.Status202Accepted
+        };
+        var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
+        var context = new ResultExecutingContext(actionContext, new List<IFilterMetadata>(), result, null);
+        var sut = new HttpEntityTagHeaderFilter(o => o.EntityTagProvider = (_, _) => throw new InvalidOperationException("Original provider failure."));
+
+        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.OnResultExecutionAsync(context, () => Task.FromResult<ResultExecutedContext>(null)));
+
+        Assert.Equal("Original provider failure.", actual.Message);
+        Assert.Equal(2, feature.SetAttempts);
+    }
+
+    [Fact]
+    public async Task OnResultExecutionAsync_ShouldNotMutateStatusCode_WhenProviderStartsResponse()
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Method = HttpMethods.Get;
+        var feature = new StartableHttpResponseFeature();
+        httpContext.Features.Set<IHttpResponseFeature>(feature);
+
+        var result = new ObjectResult(CacheableFactory.CreateHttpEntityTag("payload", o => o.ChecksumProvider = s => Convertible.GetBytes(Generate.HashCode32(s))))
+        {
+            StatusCode = StatusCodes.Status202Accepted
+        };
+        var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
+        var context = new ResultExecutingContext(actionContext, new List<IFilterMetadata>(), result, null);
+        var sut = new HttpEntityTagHeaderFilter(o => o.EntityTagProvider = (_, _) => feature.Start());
+
+        await sut.OnResultExecutionAsync(context, () => Task.FromResult<ResultExecutedContext>(null));
+
+        Assert.Equal(StatusCodes.Status202Accepted, feature.StatusCode);
+        Assert.Equal(1, feature.SetAttempts);
+    }
+
+    [Fact]
+    public async Task OnResultExecutionAsync_ShouldPreserveDeliberateProviderStatusChange_WhenPendingStatusIsProjected()
+    {
+        var etagObservedStatus = 0;
+        var etagHttpContext = new DefaultHttpContext();
+        etagHttpContext.Request.Method = HttpMethods.Get;
+        etagHttpContext.Response.StatusCode = StatusCodes.Status200OK;
+        var etagResult = new ObjectResult(CacheableFactory.CreateHttpEntityTag("payload", o => o.ChecksumProvider = s => Convertible.GetBytes(Generate.HashCode32(s))))
+        {
+            StatusCode = StatusCodes.Status202Accepted
+        };
+        var etagActionContext = new ActionContext(etagHttpContext, new RouteData(), new ActionDescriptor());
+        var etagContext = new ResultExecutingContext(etagActionContext, new List<IFilterMetadata>(), etagResult, null);
+        var etagFilter = new HttpEntityTagHeaderFilter(o => o.EntityTagProvider = (_, ctx) =>
+        {
+            etagObservedStatus = ctx.Response.StatusCode;
+            ctx.Response.StatusCode = StatusCodes.Status412PreconditionFailed;
+        });
+
+        await etagFilter.OnResultExecutionAsync(etagContext, () => Task.FromResult<ResultExecutedContext>(null));
+        Assert.Equal(StatusCodes.Status202Accepted, etagObservedStatus);
+        Assert.Equal(StatusCodes.Status412PreconditionFailed, etagHttpContext.Response.StatusCode);
+
+        var lmObservedStatus = 0;
+        var lmHttpContext = new DefaultHttpContext();
+        lmHttpContext.Request.Method = HttpMethods.Get;
+        lmHttpContext.Response.StatusCode = StatusCodes.Status200OK;
+        var lmResult = new ObjectResult(CacheableFactory.CreateHttpLastModified("payload", o => o.TimestampProvider = _ => DateTime.UnixEpoch))
+        {
+            StatusCode = StatusCodes.Status202Accepted
+        };
+        var lmActionContext = new ActionContext(lmHttpContext, new RouteData(), new ActionDescriptor());
+        var lmContext = new ResultExecutingContext(lmActionContext, new List<IFilterMetadata>(), lmResult, null);
+        var lmFilter = new HttpLastModifiedHeaderFilter(o => o.LastModifiedProvider = (_, ctx) =>
+        {
+            lmObservedStatus = ctx.Response.StatusCode;
+            ctx.Response.StatusCode = StatusCodes.Status412PreconditionFailed;
+        });
+
+        await lmFilter.OnResultExecutionAsync(lmContext, () => Task.FromResult<ResultExecutedContext>(null));
+        Assert.Equal(StatusCodes.Status202Accepted, lmObservedStatus);
+        Assert.Equal(StatusCodes.Status412PreconditionFailed, lmHttpContext.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task HttpLastModifiedHeaderFilter_ShouldDoNothing_WhenResponseHasStartedOrContextIsCanceledOrStatusIsIneligible()
+    {
+        var providerCalls = 0;
+        var sut = new HttpLastModifiedHeaderFilter(o => o.LastModifiedProvider = (_, _) => providerCalls++);
+        var payload = CacheableFactory.CreateHttpLastModified("payload", o => o.TimestampProvider = _ => DateTime.UnixEpoch);
+
+        var startedHttpContext = new DefaultHttpContext();
+        startedHttpContext.Request.Method = HttpMethods.Get;
+        startedHttpContext.Features.Set<IHttpResponseFeature>(new StartedHttpResponseFeature());
+        var startedActionContext = new ActionContext(startedHttpContext, new RouteData(), new ActionDescriptor());
+        var startedContext = new ResultExecutingContext(startedActionContext, new List<IFilterMetadata>(), new ObjectResult(payload) { StatusCode = StatusCodes.Status200OK }, null);
+        await sut.OnResultExecutionAsync(startedContext, () => Task.FromResult<ResultExecutedContext>(null));
+
+        var canceledHttpContext = new DefaultHttpContext();
+        canceledHttpContext.Request.Method = HttpMethods.Get;
+        var canceledActionContext = new ActionContext(canceledHttpContext, new RouteData(), new ActionDescriptor());
+        var canceledContext = new ResultExecutingContext(canceledActionContext, new List<IFilterMetadata>(), new ObjectResult(payload) { StatusCode = StatusCodes.Status200OK }, null)
+        {
+            Cancel = true
+        };
+        await sut.OnResultExecutionAsync(canceledContext, () => Task.FromResult<ResultExecutedContext>(null));
+
+        var notFoundHttpContext = new DefaultHttpContext();
+        notFoundHttpContext.Request.Method = HttpMethods.Get;
+        var notFoundActionContext = new ActionContext(notFoundHttpContext, new RouteData(), new ActionDescriptor());
+        var notFoundContext = new ResultExecutingContext(notFoundActionContext, new List<IFilterMetadata>(), new ObjectResult(payload) { StatusCode = StatusCodes.Status404NotFound }, null);
+        await sut.OnResultExecutionAsync(notFoundContext, () => Task.FromResult<ResultExecutedContext>(null));
+
+        Assert.Equal(0, providerCalls);
+    }
+
     private static IWebHostTest CreateHost(ResultExecutionTracker tracker = null, Action<HttpCacheableOptions> configureCacheable = null)
     {
         return WebHostTestFactory.Create(services =>
@@ -1271,6 +1731,86 @@ public class HttpCacheableFilterTest : Test
         public Stream Body { get; set; } = Stream.Null;
 
         public bool HasStarted => true;
+
+        public void OnStarting(Func<object, Task> callback, object state)
+        {
+        }
+
+        public void OnCompleted(Func<object, Task> callback, object state)
+        {
+        }
+    }
+
+    private sealed class ThrowOnSecondStatusSetHttpResponseFeature : IHttpResponseFeature
+    {
+        private int _statusCode = StatusCodes.Status200OK;
+
+        public int SetAttempts { get; private set; }
+
+        public int StatusCode
+        {
+            get => _statusCode;
+            set
+            {
+                SetAttempts++;
+                if (SetAttempts >= 2)
+                {
+                    throw new InvalidOperationException("Status restoration failure.");
+                }
+                _statusCode = value;
+            }
+        }
+
+        public string ReasonPhrase { get; set; }
+
+        public IHeaderDictionary Headers { get; set; } = new HeaderDictionary();
+
+        public Stream Body { get; set; } = Stream.Null;
+
+        public bool HasStarted => false;
+
+        public void OnStarting(Func<object, Task> callback, object state)
+        {
+        }
+
+        public void OnCompleted(Func<object, Task> callback, object state)
+        {
+        }
+    }
+
+    private sealed class StartableHttpResponseFeature : IHttpResponseFeature
+    {
+        private int _statusCode = StatusCodes.Status200OK;
+        private bool _hasStarted;
+
+        public int SetAttempts { get; private set; }
+
+        public int StatusCode
+        {
+            get => _statusCode;
+            set
+            {
+                SetAttempts++;
+                if (_hasStarted)
+                {
+                    throw new InvalidOperationException("Cannot mutate started response.");
+                }
+                _statusCode = value;
+            }
+        }
+
+        public string ReasonPhrase { get; set; }
+
+        public IHeaderDictionary Headers { get; set; } = new HeaderDictionary();
+
+        public Stream Body { get; set; } = Stream.Null;
+
+        public bool HasStarted => _hasStarted;
+
+        public void Start()
+        {
+            _hasStarted = true;
+        }
 
         public void OnStarting(Func<object, Task> callback, object state)
         {

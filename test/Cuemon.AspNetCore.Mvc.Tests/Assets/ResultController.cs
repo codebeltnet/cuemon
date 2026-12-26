@@ -62,10 +62,49 @@ public class ResultController : Controller
         return new TrackedObjectResult("Unit Test".WithEntityTagHeader(o => o.ChecksumProvider = s => Convertible.GetBytes(Generate.HashCode32(s))), _tracker, StatusCodes.Status200OK);
     }
 
+    [HttpGet("etag-provider/{statusCode:int}")]
+    [HttpHead("etag-provider/{statusCode:int}")]
+    public IActionResult GetEntityTagProviderWithStatus(int statusCode)
+    {
+        var value = statusCode == StatusCodes.Status204NoContent
+            ? CacheableFactory.CreateHttpEntityTag<string>(null, o => o.ChecksumProvider = _ => Convertible.GetBytes(Generate.HashCode32("Unit Test")))
+            : "Unit Test".WithEntityTagHeader(o => o.ChecksumProvider = s => Convertible.GetBytes(Generate.HashCode32(s)));
+        return new TrackedObjectResult(value, _tracker, statusCode);
+    }
+
     [HttpGet("last-modified")]
     public IActionResult GetLastModified()
     {
         return new TrackedObjectResult("Unit Test".WithLastModifiedHeader(o => o.TimestampProvider = _ => DateTime.UnixEpoch), _tracker, StatusCodes.Status200OK);
+    }
+
+    [HttpGet("last-modified/{statusCode:int}")]
+    [HttpHead("last-modified/{statusCode:int}")]
+    public IActionResult GetLastModifiedWithStatus(int statusCode)
+    {
+        var value = statusCode == StatusCodes.Status204NoContent
+            ? CacheableFactory.CreateHttpLastModified<string>(null, o => o.TimestampProvider = _ => DateTime.UnixEpoch)
+            : "Unit Test".WithLastModifiedHeader(o => o.TimestampProvider = _ => DateTime.UnixEpoch);
+        return new TrackedObjectResult(value, _tracker, statusCode);
+    }
+
+    [HttpGet("status/{statusCode:int}")]
+    [HttpHead("status/{statusCode:int}")]
+    public IActionResult GetObjectResultWithStatus(int statusCode)
+    {
+        object value = statusCode == StatusCodes.Status204NoContent ? null : "Unit Test";
+        return new TrackedObjectResult(value, _tracker, statusCode);
+    }
+
+    [HttpGet("cacheable/{statusCode:int}")]
+    public IActionResult GetCacheableWithStatus(int statusCode)
+    {
+        var value = CacheableFactory.Create("Unit Test", o =>
+        {
+            o.TimestampProvider = _ => DateTime.UnixEpoch;
+            o.ChecksumProvider = s => Convertible.GetBytes(Generate.HashCode32(s));
+        });
+        return new TrackedObjectResult(value, _tracker, statusCode);
     }
 
     [HttpPost("post")]

@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
-using Microsoft.AspNetCore.Mvc.Infrastructure;
 
 namespace Cuemon.AspNetCore.Mvc.Filters.Cacheable;
 /// <summary>
@@ -34,7 +33,7 @@ public class HttpEntityTagHeaderFilter : IConfigurable<HttpEntityTagHeaderOption
     /// <returns>A <see cref="Task" /> that on completion indicates the filter has executed.</returns>
     public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
     {
-        if (context.HttpContext.Response.HasStarted || context.Cancel || !Decorator.Enclose(context.HttpContext.Request).IsGetOrHeadMethod() || !IsEligibleForEntityTag(context))
+        if (context.HttpContext.Response.HasStarted || context.Cancel || !Decorator.Enclose(context.HttpContext.Request).IsGetOrHeadMethod() || !CacheableResultStatus.IsEligible(context, true))
         {
             return;
         }
@@ -43,7 +42,7 @@ public class HttpEntityTagHeaderFilter : IConfigurable<HttpEntityTagHeaderOption
         if (Options.HasEntityTagProvider && context.Result is ObjectResult objectResult && objectResult.Value is IEntityDataIntegrity integrity && integrity.Checksum.HasValue)
         {
             useFallbackToEntityTagResponseParser = false;
-            Options.EntityTagProvider.Invoke(integrity, context.HttpContext);
+            CacheableResultStatus.InvokeWithPendingStatusCode(context.HttpContext.Response, objectResult.StatusCode, () => Options.EntityTagProvider.Invoke(integrity, context.HttpContext));
         }
 
         if (useFallbackToEntityTagResponseParser && Options.HasEntityTagResponseParser && Options.UseEntityTagResponseParser)
@@ -67,21 +66,6 @@ public class HttpEntityTagHeaderFilter : IConfigurable<HttpEntityTagHeaderOption
                 await InvokeEntityTagResponseParser(context, next, statusCodeBeforeBodyRead).ConfigureAwait(false);
             }
         }
-    }
-
-    private static bool IsEligibleForEntityTag(ResultExecutingContext context)
-    {
-        if (!IsCacheableStatusCode(context.HttpContext.Response.StatusCode)) { return false; }
-        if (context.Result is IStatusCodeActionResult { StatusCode: { } resultStatusCode })
-        {
-            return IsCacheableStatusCode(resultStatusCode);
-        }
-        return true;
-    }
-
-    private static bool IsCacheableStatusCode(int statusCode)
-    {
-        return Decorator.Enclose(statusCode).IsSuccessStatusCode() || Decorator.Enclose(statusCode).IsNotModifiedStatusCode();
     }
 
     private async Task InvokeEntityTagResponseParser(ResultExecutingContext context, ResultExecutionDelegate next, int statusCodeBeforeBodyRead)
@@ -114,7 +98,7 @@ public class HttpEntityTagHeaderFilter : IConfigurable<HttpEntityTagHeaderOption
                 context.HttpContext.Response.StatusCode = statusCodeBeforeBodyRead;
             }
 
-            if (executedContext is not { Canceled: true } && IsCacheableStatusCode(context.HttpContext.Response.StatusCode))
+            if (executedContext is not { Canceled: true } && CacheableResultStatus.IsCacheableStatusCode(context.HttpContext.Response.StatusCode))
             {
                 ms.Seek(0, SeekOrigin.Begin);
                 Options.EntityTagResponseParser.Invoke(ms, context.HttpContext.Request, context.HttpContext.Response);

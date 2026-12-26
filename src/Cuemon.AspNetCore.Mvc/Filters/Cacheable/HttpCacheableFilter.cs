@@ -91,25 +91,19 @@ public class HttpCacheableFilter : ConfigurableAsyncResultFilter<HttpCacheableOp
 
         executionException?.Throw();
 
-        if (executed)
+        if (!executed && !context.Cancel && (responseAlreadyStarted || (!context.HttpContext.Response.HasStarted && context.HttpContext.Response.StatusCode != StatusCodes.Status304NotModified)))
         {
-            if (executedContext is not { Canceled: true } &&
-                executedContext is not { Exception: not null, ExceptionHandled: false } &&
-                context.Result is ObjectResult result &&
-                result.Value is ICacheableObjectResult cacheableObjectResult)
-            {
-                result.Value = cacheableObjectResult.Value;
-                cacheableObjectResult.Value = null;
-            }
-        }
-        else if (!context.Cancel && (responseAlreadyStarted || (!context.HttpContext.Response.HasStarted && context.HttpContext.Response.StatusCode != StatusCodes.Status304NotModified)))
-        {
-            if (context.Result is ObjectResult result && result.Value is ICacheableObjectResult cacheableObjectResult)
-            {
-                result.Value = cacheableObjectResult.Value;
-                cacheableObjectResult.Value = null;
-            }
             await nextOnce().ConfigureAwait(false);
+        }
+
+        if (executed &&
+            executedContext is not { Canceled: true } &&
+            executedContext is not { Exception: not null, ExceptionHandled: false } &&
+            context.Result is ObjectResult result &&
+            result.Value is ICacheableObjectResult cacheableObjectResult)
+        {
+            result.Value = cacheableObjectResult.Value;
+            cacheableObjectResult.Value = null;
         }
     }
 }

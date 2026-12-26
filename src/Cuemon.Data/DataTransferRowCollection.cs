@@ -24,7 +24,6 @@ public sealed class DataTransferRowCollection : IEnumerable<DataTransferRow>
         Validator.ThrowIfTrue(reader.IsClosed, nameof(reader), "Reader was closed.");
 
         var columns = new DataTransferColumnCollection(reader);
-        var hasDeclaredSchema = columns.Count > 0;
         var hasVariableColumns = false;
         var lastColumns = columns;
 
@@ -32,7 +31,7 @@ public sealed class DataTransferRowCollection : IEnumerable<DataTransferRow>
         while (reader.Read())
         {
             var fieldCount = reader.FieldCount;
-            var rowColumns = ResolveRowColumns(reader, fieldCount, hasDeclaredSchema, ref columns, ref lastColumns, ref hasVariableColumns);
+            var rowColumns = ResolveRowColumns(reader, fieldCount, rowNumber == 1, ref columns, ref lastColumns, ref hasVariableColumns);
 
             var values = fieldCount <= 0 ? Array.Empty<object>() : new object[fieldCount];
             if (fieldCount > 0)
@@ -55,34 +54,28 @@ public sealed class DataTransferRowCollection : IEnumerable<DataTransferRow>
     private static DataTransferColumnCollection ResolveRowColumns(
         IDataReader reader,
         int fieldCount,
-        bool hasDeclaredSchema,
+        bool isFirstRow,
         ref DataTransferColumnCollection columns,
         ref DataTransferColumnCollection lastColumns,
         ref bool hasVariableColumns)
     {
-        if (columns.Count == 0 && fieldCount > 0)
+        if (isFirstRow && columns.Count == 0 && fieldCount > 0)
         {
             columns = new DataTransferColumnCollection(reader);
             lastColumns = columns;
             return columns;
         }
 
-        if (hasDeclaredSchema)
+        if (HasMatchingColumns(columns, reader, fieldCount, out var namesMatch)) { return columns; }
+        if (isFirstRow && namesMatch)
         {
-            if (columns.Count == fieldCount) { return columns; }
-            hasVariableColumns = true;
-            if (!ReferenceEquals(lastColumns, columns) && HasMatchingColumns(lastColumns, reader, fieldCount, false, out _))
-            {
-                return lastColumns;
-            }
-
-            lastColumns = new DataTransferColumnCollection(reader);
-            return lastColumns;
+            columns = new DataTransferColumnCollection(reader);
+            lastColumns = columns;
+            return columns;
         }
 
-        if (HasMatchingColumns(columns, reader, fieldCount, true, out var namesMatch)) { return columns; }
         if (!namesMatch) { hasVariableColumns = true; }
-        if (!ReferenceEquals(lastColumns, columns) && HasMatchingColumns(lastColumns, reader, fieldCount, true, out _))
+        if (!ReferenceEquals(lastColumns, columns) && HasMatchingColumns(lastColumns, reader, fieldCount, out _))
         {
             return lastColumns;
         }
@@ -91,7 +84,7 @@ public sealed class DataTransferRowCollection : IEnumerable<DataTransferRow>
         return lastColumns;
     }
 
-    private static bool HasMatchingColumns(DataTransferColumnCollection columns, IDataReader reader, int fieldCount, bool compareDataTypes, out bool namesMatch)
+    private static bool HasMatchingColumns(DataTransferColumnCollection columns, IDataReader reader, int fieldCount, out bool namesMatch)
     {
         if (columns.Count != fieldCount)
         {
@@ -109,8 +102,6 @@ public sealed class DataTransferRowCollection : IEnumerable<DataTransferRow>
         }
 
         namesMatch = true;
-        if (!compareDataTypes) { return true; }
-
         for (var i = 0; i < fieldCount; i++)
         {
             if (columns[i].DataType != reader.GetFieldType(i)) { return false; }
@@ -133,18 +124,10 @@ public sealed class DataTransferRowCollection : IEnumerable<DataTransferRow>
 
         var names = new List<string>(Columns.Count);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var column in Columns)
-        {
-            if (seen.Add(column.Name))
-            {
-                names.Add(column.Name);
-            }
-        }
-
-        var previousColumns = Columns;
+        DataTransferColumnCollection previousColumns = null;
         foreach (var row in DataTransferRows)
         {
-            if (ReferenceEquals(row.Columns, Columns) || ReferenceEquals(row.Columns, previousColumns)) { continue; }
+            if (ReferenceEquals(row.Columns, previousColumns)) { continue; }
             previousColumns = row.Columns;
             foreach (var column in row.Columns)
             {

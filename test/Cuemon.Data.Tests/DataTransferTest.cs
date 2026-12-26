@@ -612,12 +612,12 @@ public class DataTransferTest : Test
         Assert.Equal(2, rows.Count);
         Assert.Equal(new[] { "Year", "Make" }, rows.ColumnNames.ToArray());
         Assert.Same(rows[0].Columns, rows[1].Columns);
-        Assert.Equal(typeof(string), rows[0].Columns["Year"].DataType);
+        Assert.Equal(typeof(int), rows[0].Columns["Year"].DataType);
         Assert.Equal(typeof(string), rows[0].Columns["Make"].DataType);
-        Assert.Equal(1997, rows[0]["Year"]);
-        Assert.Equal("Ford", rows[0]["Make"]);
-        Assert.Equal(1999, rows[1]["Year"]);
-        Assert.Equal("Chevy", rows[1]["Make"]);
+        Assert.Equal(1997, rows[0].As<int>("Year"));
+        Assert.Equal("Ford", rows[0].As<string>("Make"));
+        Assert.Equal(1999, rows[1].As<int>("Year"));
+        Assert.Equal("Chevy", rows[1].As<string>("Make"));
     }
 
     [Fact]
@@ -703,7 +703,7 @@ public class DataTransferTest : Test
     }
 
     [Fact]
-    public void GetRows_ShouldAvoidPerRowMetadataLookups_WhenReaderExposesDeclaredSchema()
+    public void GetRows_ShouldReuseColumnCollection_WhenReaderExposesConsistentDeclaredSchema()
     {
         using var reader = new PositionalDataReader(
             new[] { ("Id", typeof(int)), ("Name", typeof(string)) },
@@ -716,8 +716,85 @@ public class DataTransferTest : Test
         Assert.Equal(3, rows.Count);
         Assert.Same(rows[0].Columns, rows[1].Columns);
         Assert.Same(rows[0].Columns, rows[2].Columns);
-        Assert.Equal(2, reader.GetNameCallCount);
-        Assert.Equal(2, reader.GetFieldTypeCallCount);
+        Assert.Equal(new[] { "Id", "Name" }, rows.ColumnNames.ToArray());
+    }
+
+    [Fact]
+    public void GetRows_ShouldTrackColumnNamesAndTypes_WhenSchemaBearingReaderChangesSameWidthNamesOrNarrowRowTypes()
+    {
+        using (var changedNames = new PositionalDataReader(
+            new[] { ("A", typeof(string)), ("B", typeof(string)) },
+            new[] { ("B", (object)"b-value"), ("C", (object)"c-value") }))
+        {
+            var rows = DataTransfer.GetRows(changedNames);
+
+            Assert.Single(rows);
+            Assert.Equal(new[] { "B", "C" }, rows.ColumnNames.ToArray());
+            Assert.Null(rows[0]["A"]);
+            Assert.Equal("b-value", rows[0]["B"]);
+            Assert.Equal("c-value", rows[0]["C"]);
+        }
+
+        using (var changedTypes = new PositionalDataReader(
+            new[] { ("A", typeof(object)), ("B", typeof(object)) },
+            new[] { ("A", (object)1) },
+            new[] { ("A", (object)"text") }))
+        {
+            var rows = DataTransfer.GetRows(changedTypes);
+
+            Assert.Equal(2, rows.Count);
+            Assert.Equal(new[] { "A" }, rows.ColumnNames.ToArray());
+            Assert.Equal(1, rows[0].As<int>("A"));
+            Assert.Equal("text", rows[1].As<string>("A"));
+            Assert.Throws<TypeArgumentOutOfRangeException>(() => rows[1].As<int>("A"));
+        }
+
+        using (var unusedSchemaColumn = new PositionalDataReader(
+            new[] { ("A", typeof(string)), ("B", typeof(string)) },
+            new[] { ("B", (object)"only-b") }))
+        {
+            var rows = DataTransfer.GetRows(unusedSchemaColumn);
+
+            Assert.Single(rows);
+            Assert.Equal(new[] { "B" }, rows.ColumnNames.ToArray());
+            Assert.Equal("only-b", rows[0]["B"]);
+            Assert.Null(rows[0]["A"]);
+        }
+    }
+
+    [Fact]
+    public void GetRows_ShouldDeduplicateColumnNames_WhenEmptyRowPrecedesDuplicateNamedColumns()
+    {
+        using var reader = new PositionalDataReader(
+            null,
+            Array.Empty<(string Name, object Value)>(),
+            new[] { ("Id", (object)1), ("Id", (object)2) });
+
+        var rows = DataTransfer.GetRows(reader);
+
+        Assert.Equal(2, rows.Count);
+        Assert.Empty(rows[0].Columns);
+        Assert.Equal(2, rows[1].Columns.Count);
+        Assert.Equal(new[] { "Id" }, rows.ColumnNames.ToArray());
+        Assert.Equal(1, rows[1][0]);
+        Assert.Equal(2, rows[1][1]);
+    }
+
+    [Fact]
+    public void GetRows_ShouldReadRemainingRows_WhenXmlDataReaderWasAlreadyAdvanced()
+    {
+        using var reader = CreateXmlDataReader("<r><a x=\"1\" y=\"2\"/><b y=\"3\" z=\"4\"/></r>");
+
+        Assert.True(reader.Read());
+        Assert.Equal(2, reader.FieldCount);
+
+        var rows = DataTransfer.GetRows(reader);
+
+        Assert.Single(rows);
+        Assert.Equal(new[] { "y", "z" }, rows.ColumnNames.ToArray());
+        Assert.Null(rows[0]["x"]);
+        Assert.Equal((byte)3, rows[0]["y"]);
+        Assert.Equal((byte)4, rows[0]["z"]);
     }
 
     private sealed class PositionalDataReader : IDataReader

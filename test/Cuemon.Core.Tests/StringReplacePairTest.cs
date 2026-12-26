@@ -352,5 +352,19 @@ public class StringReplacePairTest : Test
 
         var unchanged = "Alpha Beta";
         Assert.Same(unchanged, StringReplacePair.ReplaceAll(unchanged, "Gamma", "Delta", StringComparison.InvariantCultureIgnoreCase));
+        Assert.Same("abc", StringReplacePair.ReplaceAll("abc", "\u00AD", "X", StringComparison.InvariantCulture));
+        Assert.Equal("abc", StringReplacePair.ReplaceAll("abc", new[] { new StringReplacePair("\u00AD", "X"), new StringReplacePair("z", "Y") }, StringComparison.InvariantCulture));
+
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("cs-CZ");
+            var czechPairs = new[] { new StringReplacePair("h", "X"), new StringReplacePair("", "|") };
+            Assert.Equal("|cXX|", StringReplacePair.ReplaceAll("chh", czechPairs, StringComparison.CurrentCulture));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
     }
 }

@@ -26,10 +26,10 @@ namespace Cuemon.AspNetCore.Mvc.Filters.Diagnostics;
 /// <seealso cref="IActionFilter" />
 public class ServerTimingFilter : ConfigurableActionFilter<ServerTimingOptions>
 {
-    private static readonly Action<ILogger, string, Type, Exception> LogParameterConversionFailure = LoggerMessage.Define<string, Type>(
+    private static readonly Action<ILogger, string, Type, Type, Exception> LogParameterConversionFailure = LoggerMessage.Define<string, Type, Type>(
         LogLevel.Debug,
         new EventId(1, nameof(ParseRuntimeParameter)),
-        "Unable to convert runtime parameter '{ParameterName}' to {ParameterType}; keeping raw value for server timing diagnostics.");
+        "Unable to convert runtime parameter '{ParameterName}' to {ParameterType} ({ExceptionType}); keeping raw value for server timing diagnostics.");
     /// <summary>
     /// Initializes a new instance of the <see cref="ServerTimingFilter" /> class.
     /// </summary>
@@ -192,11 +192,16 @@ public class ServerTimingFilter : ConfigurableActionFilter<ServerTimingOptions>
         }
         catch (AggregateException ex)
         {
-            if (Logger != null && Logger.IsEnabled(LogLevel.Debug))
-            {
-                LogParameterConversionFailure(Logger, parameterName, parameterType, ex);
-            }
+            LogConversionFallback(parameterName, parameterType, ex.InnerException?.GetType() ?? ex.GetType());
             return value; // an invalid value is a concern of model validation; here it is merely described
+        }
+    }
+
+    private void LogConversionFallback(string parameterName, Type parameterType, Type exceptionType)
+    {
+        if (Logger != null && Logger.IsEnabled(LogLevel.Debug))
+        {
+            LogParameterConversionFailure(Logger, parameterName, parameterType, exceptionType, null);
         }
     }
 }

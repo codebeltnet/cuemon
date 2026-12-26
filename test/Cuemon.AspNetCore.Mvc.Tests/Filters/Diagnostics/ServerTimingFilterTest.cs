@@ -711,7 +711,9 @@ public class ServerTimingFilterTest : Test
             var response = await filter.Host.GetTestClient().GetAsync("/server-timing-validation/query?id=abc");
 
             Assert.Equal("Invalid.", await response.Content.ReadAsStringAsync());
-            Assert.Contains(logger.GetTestStore().Query(), entry => entry.Severity == LogLevel.Debug && entry.Message.Contains("Unable to convert runtime parameter 'id'", StringComparison.Ordinal));
+            var entry = Assert.Single(logger.GetTestStore().Query(e => e.Severity == LogLevel.Debug && e.Message.Contains("Unable to convert runtime parameter 'id'", StringComparison.Ordinal)));
+            Assert.DoesNotContain("abc", entry.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("abc", entry.ToString(), StringComparison.Ordinal);
         }
     }
 }

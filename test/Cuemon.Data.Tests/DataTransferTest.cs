@@ -781,20 +781,88 @@ public class DataTransferTest : Test
     }
 
     [Fact]
+    public void GetRows_ShouldAdoptFirstRowLayout_WhenPreReadSchemaDiffersFromUniformRows()
+    {
+        using (var uniformReader = new PositionalDataReader(
+            new[] { ("Id", typeof(int)), ("Name", typeof(string)), ("Id", typeof(int)) },
+            new[] { ("Id", (object)1), ("Id", (object)2), ("Name", (object)"Alice") },
+            new[] { ("Id", (object)3), ("Id", (object)4), ("Name", (object)"Bob") }))
+        {
+            var rows = DataTransfer.GetRows(uniformReader);
+
+            Assert.Equal(2, rows.Count);
+            Assert.Same(rows[0].Columns, rows[1].Columns);
+            Assert.Equal(new[] { "Id", "Id", "Name" }, rows.ColumnNames.ToArray());
+            Assert.Equal(1, rows[0][0]);
+            Assert.Equal(2, rows[0][1]);
+            Assert.Equal("Alice", rows[0][2]);
+            Assert.Equal(3, rows[1][0]);
+            Assert.Equal(4, rows[1][1]);
+            Assert.Equal("Bob", rows[1][2]);
+            Assert.Equal(11, uniformReader.GetNameCallCount);
+        }
+
+        using (var singleRowReader = new PositionalDataReader(
+            new[] { ("Id", typeof(int)), ("Name", typeof(string)), ("Id", typeof(int)) },
+            new[] { ("Id", (object)10), ("Id", (object)20), ("Name", (object)"Solo") }))
+        {
+            var rows = DataTransfer.GetRows(singleRowReader);
+
+            Assert.Single(rows);
+            Assert.Equal(new[] { "Id", "Id", "Name" }, rows.ColumnNames.ToArray());
+            Assert.Equal(10, rows[0][0]);
+            Assert.Equal(20, rows[0][1]);
+            Assert.Equal("Solo", rows[0][2]);
+        }
+
+        using (var singleRowDuplicateReader = new PositionalDataReader(
+            new[] { ("A", typeof(string)), ("B", typeof(string)) },
+            new[] { ("Id", (object)100), ("Id", (object)200) }))
+        {
+            var rows = DataTransfer.GetRows(singleRowDuplicateReader);
+
+            Assert.Single(rows);
+            Assert.Equal(new[] { "Id", "Id" }, rows.ColumnNames.ToArray());
+            Assert.Equal(100, rows[0][0]);
+            Assert.Equal(200, rows[0][1]);
+            Assert.Null(rows[0]["A"]);
+        }
+    }
+
+    [Fact]
     public void GetRows_ShouldReadRemainingRows_WhenXmlDataReaderWasAlreadyAdvanced()
     {
-        using var reader = CreateXmlDataReader("<r><a x=\"1\" y=\"2\"/><b y=\"3\" z=\"4\"/></r>");
+        using (var reader = CreateXmlDataReader("<r><a x=\"1\" y=\"2\"/><b y=\"3\" z=\"4\"/></r>"))
+        {
+            Assert.True(reader.Read());
+            Assert.Equal(2, reader.FieldCount);
 
-        Assert.True(reader.Read());
-        Assert.Equal(2, reader.FieldCount);
+            var rows = DataTransfer.GetRows(reader);
 
-        var rows = DataTransfer.GetRows(reader);
+            Assert.Single(rows);
+            Assert.Equal(new[] { "y", "z" }, rows.ColumnNames.ToArray());
+            Assert.Null(rows[0]["x"]);
+            Assert.Equal((byte)3, rows[0]["y"]);
+            Assert.Equal((byte)4, rows[0]["z"]);
+        }
 
-        Assert.Single(rows);
-        Assert.Equal(new[] { "y", "z" }, rows.ColumnNames.ToArray());
-        Assert.Null(rows[0]["x"]);
-        Assert.Equal((byte)3, rows[0]["y"]);
-        Assert.Equal((byte)4, rows[0]["z"]);
+        using (var uniformRemaining = CreateXmlDataReader("<r><a x=\"1\" y=\"2\"/><b y=\"3\" z=\"4\"/><c y=\"5\" z=\"6\"/></r>"))
+        {
+            Assert.True(uniformRemaining.Read());
+            Assert.Equal(2, uniformRemaining.FieldCount);
+
+            var rows = DataTransfer.GetRows(uniformRemaining);
+
+            Assert.Equal(2, rows.Count);
+            Assert.Same(rows[0].Columns, rows[1].Columns);
+            Assert.Equal(new[] { "y", "z" }, rows.ColumnNames.ToArray());
+            Assert.Null(rows[0]["x"]);
+            Assert.Equal((byte)3, rows[0]["y"]);
+            Assert.Equal((byte)4, rows[0]["z"]);
+            Assert.Null(rows[1]["x"]);
+            Assert.Equal((byte)5, rows[1]["y"]);
+            Assert.Equal((byte)6, rows[1]["z"]);
+        }
     }
 
     private sealed class PositionalDataReader : IDataReader

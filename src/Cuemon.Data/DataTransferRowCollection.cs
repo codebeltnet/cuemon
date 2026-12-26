@@ -59,15 +59,8 @@ public sealed class DataTransferRowCollection : IEnumerable<DataTransferRow>
         ref DataTransferColumnCollection lastColumns,
         ref bool hasVariableColumns)
     {
-        if (isFirstRow && columns.Count == 0 && fieldCount > 0)
-        {
-            columns = new DataTransferColumnCollection(reader);
-            lastColumns = columns;
-            return columns;
-        }
-
         if (HasMatchingColumns(columns, reader, fieldCount, out var namesMatch)) { return columns; }
-        if (isFirstRow && namesMatch)
+        if (isFirstRow)
         {
             columns = new DataTransferColumnCollection(reader);
             lastColumns = columns;

@@ -93,7 +93,10 @@ public class HttpCacheableFilter : ConfigurableAsyncResultFilter<HttpCacheableOp
 
         if (executed)
         {
-            if (context.Result is ObjectResult result && result.Value is ICacheableObjectResult cacheableObjectResult)
+            if (executedContext is not { Canceled: true } &&
+                executedContext is not { Exception: not null, ExceptionHandled: false } &&
+                context.Result is ObjectResult result &&
+                result.Value is ICacheableObjectResult cacheableObjectResult)
             {
                 result.Value = cacheableObjectResult.Value;
                 cacheableObjectResult.Value = null;

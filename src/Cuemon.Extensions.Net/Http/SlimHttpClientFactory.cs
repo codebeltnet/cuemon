@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net.Http;
 using System.Threading;
@@ -36,6 +37,7 @@ public class SlimHttpClientFactory : IHttpClientFactory
     private readonly SlimHttpClientFactoryOptions _options;
     internal static readonly TimeSpan ExpirationTimerDueTime = TimeSpan.FromSeconds(15);
     private Timer _expirationTimer;
+    private int _cleanupInProgress;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SlimHttpClientFactory"/> class.
@@ -67,17 +69,31 @@ public class SlimHttpClientFactory : IHttpClientFactory
     /// <returns>A new <see cref="HttpMessageHandler" /> instance.</returns>
     public HttpMessageHandler CreateHandler(string name)
     {
-        StartExpirationTimer(name);
-        return _activeHandlers.GetOrAdd(name, new Lazy<ActiveHandler>(() => new ActiveHandler(name, DateTime.UtcNow.Add(_options.HandlerLifetime), new TrackingHttpMessageHandler(_handlerFactory.Invoke())), LazyThreadSafetyMode.ExecutionAndPublication)).Value.Handler;
+        StartExpirationTimer();
+        var lazyHandler = _activeHandlers.GetOrAdd(name, new Lazy<ActiveHandler>(() => new ActiveHandler(name, DateTime.UtcNow.Add(_options.HandlerLifetime), new TrackingHttpMessageHandler(_handlerFactory.Invoke())), LazyThreadSafetyMode.ExecutionAndPublication));
+        try
+        {
+            return lazyHandler.Value.Handler;
+        }
+        catch (Exception)
+        {
+            RemoveActiveHandler(name, lazyHandler); // a lazy instance remembers the exception; hence the factory would never be asked again
+            throw;
+        }
     }
 
-    private void StartExpirationTimer(string name)
+    private bool RemoveActiveHandler(string name, Lazy<ActiveHandler> lazyHandler)
+    {
+        return ((ICollection<KeyValuePair<string, Lazy<ActiveHandler>>>)_activeHandlers).Remove(new KeyValuePair<string, Lazy<ActiveHandler>>(name, lazyHandler));
+    }
+
+    private void StartExpirationTimer()
     {
         lock (_lock)
         {
             if (_expirationTimer == null)
             {
-                _expirationTimer = TimerFactory.CreateNonCapturingTimer(ExpirationTimerInvoking, name, ExpirationTimerDueTime, Timeout.InfiniteTimeSpan);
+                _expirationTimer = TimerFactory.CreateNonCapturingTimer(ExpirationTimerInvoking, null, ExpirationTimerDueTime, Timeout.InfiniteTimeSpan);
                 Debug.WriteLine($"{nameof(StartExpirationTimer)} initialized and started {nameof(_expirationTimer)} that is due in {ExpirationTimerDueTime}.");
             }
         }
@@ -95,46 +111,92 @@ public class SlimHttpClientFactory : IHttpClientFactory
 
     private void ExpirationTimerInvoking(object state)
     {
-        var name = (string)state;
-        SetActiveHandlerToExpiredHandler(name);
+        SetActiveHandlersToExpiredHandlers();
     }
 
-    private void SetActiveHandlerToExpiredHandler(string name)
+    private void SetActiveHandlersToExpiredHandlers()
     {
         StopExpirationTimer();
-        if (_activeHandlers.TryGetValue(name, out var lazyHandler) && DateTime.UtcNow >= lazyHandler.Value.Expires)
+        try
         {
-            _expiredHandlers.Enqueue(new ExpiredHandler(lazyHandler.Value));
-            _activeHandlers[name] = null;
-            _activeHandlers.TryRemove(name, out _);
-            Debug.WriteLine($"{nameof(SetActiveHandlerToExpiredHandler)} marked {name} as expired.");
+            var utcNow = DateTime.UtcNow;
+            foreach (var activeHandler in _activeHandlers)
+            {
+                var lazyHandler = activeHandler.Value;
+                if (lazyHandler.IsValueCreated && utcNow >= lazyHandler.Value.Expires && RemoveActiveHandler(activeHandler.Key, lazyHandler))
+                {
+                    _expiredHandlers.Enqueue(new ExpiredHandler(lazyHandler.Value));
+                    Debug.WriteLine($"{nameof(SetActiveHandlersToExpiredHandlers)} marked {activeHandler.Key} as expired.");
+                }
+            }
         }
-        ExpiredHandlersSweep();
-        StartExpirationTimer(name);
+        finally
+        {
+            StartExpirationTimer(); // reschedule before cleanup so a stalled disposal or trace listener does not delay expiry of other names
+        }
+        StartExpiredHandlersSweep();
+    }
+
+    private void StartExpiredHandlersSweep()
+    {
+        if (_expiredHandlers.IsEmpty || Interlocked.CompareExchange(ref _cleanupInProgress, 1, 0) != 0)
+        {
+            return;
+        }
+        try
+        {
+            ExpiredHandlersSweep();
+        }
+        finally
+        {
+            Volatile.Write(ref _cleanupInProgress, 0);
+        }
     }
 
     private void ExpiredHandlersSweep()
     {
-        lock (_lock)
+        var queueCount = _expiredHandlers.Count;
+        Debug.WriteLine($"{nameof(ExpiredHandlersSweep)} has {queueCount} expired handlers to sweep.");
+        for (var i = 0; i < queueCount; i++)
         {
-            var queueCount = _expiredHandlers.Count;
-            Debug.WriteLine($"{nameof(ExpiredHandlersSweep)} has {queueCount} expired handlers to sweep.");
-            for (var i = 0; i < queueCount; i++)
+            if (_expiredHandlers.TryDequeue(out var expiredHandler))
             {
-                if (_expiredHandlers.TryDequeue(out var expiredHandler))
+                if (expiredHandler.CanDispose)
                 {
-                    if (expiredHandler.CanDispose)
-                    {
-                        expiredHandler.InnerHandler.Dispose();
-                        Debug.WriteLine($"{nameof(ExpiredHandlersSweep)} finalized {expiredHandler.Name} with call to dispose.");
-                    }
-                    else
-                    {
-                        _expiredHandlers.Enqueue(expiredHandler);
-                        Debug.WriteLine($"{nameof(ExpiredHandlersSweep)} was unable to dispose expired handler {expiredHandler.Name}.");
-                    }
+                    DisposeExpiredHandler(expiredHandler);
+                }
+                else
+                {
+                    _expiredHandlers.Enqueue(expiredHandler);
+                    Debug.WriteLine($"{nameof(ExpiredHandlersSweep)} was unable to dispose expired handler {expiredHandler.Name}.");
                 }
             }
+        }
+    }
+
+    private static void DisposeExpiredHandler(ExpiredHandler expiredHandler)
+    {
+        try
+        {
+            expiredHandler.InnerHandler.Dispose();
+            Debug.WriteLine($"{nameof(DisposeExpiredHandler)} finalized {expiredHandler.Name} with call to dispose.");
+        }
+        catch (Exception ex)
+        {
+            // Invoked by a timer; hence there is no caller to propagate the exception to. Unhandled, it would terminate the process and leave the remaining handlers undisposed.
+            TraceDisposeFailure(expiredHandler.Name, ex);
+        }
+    }
+
+    private static void TraceDisposeFailure(string name, Exception exception)
+    {
+        try
+        {
+            Trace.TraceError($"{nameof(SlimHttpClientFactory)} failed to dispose the expired handler of '{name}': {exception}");
+        }
+        catch (Exception)
+        {
+            // Reporting is best-effort; a failing trace listener must not terminate the process either.
         }
     }
 }

@@ -19,7 +19,7 @@ public static class HttpRequestExtensions
     /// </summary>
     /// <param name="request">The <see cref="HttpRequest"/> to extend.</param>
     /// <returns>
-    /// A sequence of strings representing the MIME types from the HTTP Accept header of the <paramref name="request"/>, ordered by their quality values. A MIME type without a quality value has the default value of 1.
+    /// A sequence of strings representing the MIME types from the HTTP Accept header of the <paramref name="request"/>, ordered by their quality values. A MIME type without a quality value has the default value of 1; media ranges with a quality value of 0 are excluded.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="request"/> cannot be null.
@@ -32,16 +32,58 @@ public static class HttpRequestExtensions
             .SelectMany(accept => SplitUnquoted(accept, ','))
             .Select(range => SplitUnquoted(range, ';').Select(raw => raw.Trim()).ToList())
             .Where(range => range[0].Length > 0)
-            .OrderByDescending(ParseQuality)
-            .Select(range => range[0])
+            .Select(range => new { MediaType = range[0], Quality = ParseQuality(range) })
+            .Where(range => range.Quality > 0)
+            .OrderByDescending(range => range.Quality)
+            .Select(range => range.MediaType)
             .ToList();
     }
 
     private static double ParseQuality(IEnumerable<string> range)
     {
-        var quality = range.Skip(1).FirstOrDefault(parameter => parameter.StartsWith("q=", StringComparison.OrdinalIgnoreCase));
-        if (quality == null) { return 1; } // https://www.rfc-editor.org/rfc/rfc9110#name-quality-values
-        return double.TryParse(quality.Substring(2), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var result) && result >= 0 && result <= 1 ? result : 0;
+        foreach (var parameter in range.Skip(1))
+        {
+            var equalsIndex = parameter.IndexOf('=');
+            if (equalsIndex <= 0) { continue; }
+            if (!parameter.Substring(0, equalsIndex).Trim().Equals("q", StringComparison.OrdinalIgnoreCase)) { continue; }
+            if (equalsIndex != 1) { return 0; }
+            return TryParseQualityValue(parameter.Substring(2), out var result) ? result : 0;
+        }
+        return 1; // https://www.rfc-editor.org/rfc/rfc9110#name-quality-values
+    }
+
+    private static bool TryParseQualityValue(string value, out double result)
+    {
+        result = 0;
+        if (string.IsNullOrEmpty(value) || value.Length > 5) { return false; }
+
+        var first = value[0];
+        if (first != '0' && first != '1') { return false; }
+
+        if (value.Length == 1)
+        {
+            result = first == '1' ? 1 : 0;
+            return true;
+        }
+
+        if (value[1] != '.') { return false; }
+
+        if (first == '1')
+        {
+            for (var i = 2; i < value.Length; i++)
+            {
+                if (value[i] != '0') { return false; }
+            }
+            result = 1;
+            return true;
+        }
+
+        for (var i = 2; i < value.Length; i++)
+        {
+            if (value[i] < '0' || value[i] > '9') { return false; }
+        }
+
+        return double.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out result);
     }
 
     private static IEnumerable<string> SplitUnquoted(string value, char separator)

@@ -40,7 +40,23 @@ public class HttpCacheableFilter : ConfigurableAsyncResultFilter<HttpCacheableOp
                 executed = true;
                 try
                 {
-                    executedContext = await next().ConfigureAwait(false);
+                    if (context.Result is ObjectResult result && result.Value is ICacheableObjectResult cacheableObjectResult)
+                    {
+                        var originalValue = result.Value;
+                        result.Value = cacheableObjectResult.Value;
+                        try
+                        {
+                            executedContext = await next().ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            result.Value = originalValue;
+                        }
+                    }
+                    else
+                    {
+                        executedContext = await next().ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -75,7 +91,15 @@ public class HttpCacheableFilter : ConfigurableAsyncResultFilter<HttpCacheableOp
 
         executionException?.Throw();
 
-        if (!executed && !context.Cancel && (responseAlreadyStarted || (!context.HttpContext.Response.HasStarted && context.HttpContext.Response.StatusCode != StatusCodes.Status304NotModified)))
+        if (executed)
+        {
+            if (context.Result is ObjectResult result && result.Value is ICacheableObjectResult cacheableObjectResult)
+            {
+                result.Value = cacheableObjectResult.Value;
+                cacheableObjectResult.Value = null;
+            }
+        }
+        else if (!context.Cancel && (responseAlreadyStarted || (!context.HttpContext.Response.HasStarted && context.HttpContext.Response.StatusCode != StatusCodes.Status304NotModified)))
         {
             if (context.Result is ObjectResult result && result.Value is ICacheableObjectResult cacheableObjectResult)
             {

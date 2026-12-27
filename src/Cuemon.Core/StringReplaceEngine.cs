@@ -133,7 +133,7 @@ internal sealed class StringReplaceEngine
             var oldValue = pairs[i].OldValue;
             if (isIgnorable && oldValue[0] != Value[pos]) { continue; } // a match starts at a significant character unless the pattern literally starts with the ignorable one
             var endRank = rank + GetMaxSignificantLength(oldValue);
-            var endIndex = endRank < significantOffsets.Length ? significantOffsets[endRank] : Value.Length;
+            var endIndex = endRank < significantOffsets.Length ? significantOffsets[(int)endRank] : Value.Length;
             if (FindMatch(oldValue, pos, endIndex, out matchLength) == pos) { return i; }
         }
         matchLength = 0;
@@ -167,9 +167,9 @@ internal sealed class StringReplaceEngine
     /// The two additional characters expose the context that follows a match, e.g., a combining mark.
     /// Windows NLS may equate unusually long sequences of combining marks with far shorter ones; a match that depends on more marks than the window holds can be missed or misjudged.
     /// </remarks>
-    private static int GetMaxSignificantLength(string oldValue)
+    private static long GetMaxSignificantLength(string oldValue)
     {
-        var length = 2;
+        var length = 2L;
         foreach (var c in oldValue)
         {
             length += c < 0x80 ? 2 : 18;

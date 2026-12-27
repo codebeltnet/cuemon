@@ -84,7 +84,7 @@ public abstract class AuthorizationHeaderBuilder
     protected void MapRelation(string memberName, params string[] fieldNames)
     {
         Validator.ThrowIfNullOrWhitespace(memberName);
-        Validator.ThrowIfSequenceNullOrEmpty(fieldNames, nameof(fieldNames));
+        Validator.ThrowIfSequenceNullOrEmpty(fieldNames);
         foreach (var key in fieldNames) { Decorator.Enclose(Relation).AddOrUpdate(key, memberName); }
     }
 

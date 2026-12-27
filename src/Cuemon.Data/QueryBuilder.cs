@@ -123,7 +123,7 @@ public abstract class QueryBuilder
     /// </exception>
     public static string EncodeFragment(QueryFormat format, IEnumerable<string> values, bool distinct = false)
     {
-        Validator.ThrowIfSequenceNullOrEmpty(values, nameof(values));
+        Validator.ThrowIfSequenceNullOrEmpty(values);
         if (distinct) { values = new List<string>(values.Distinct()); }
         switch (format)
         {

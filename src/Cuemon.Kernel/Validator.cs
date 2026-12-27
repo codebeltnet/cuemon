@@ -88,7 +88,7 @@ public sealed class Validator
     /// <remarks><paramref name="message"/> will have the name of the <typeparamref name="TOptions"/> if possible; otherwise Options.</remarks>
     public static void ThrowIfInvalidOptions<TOptions>(TOptions argument, string message = "{0} are not in a valid state.", [CallerArgumentExpression(nameof(argument))] string paramName = null) where TOptions : class, IParameterObject, new()
     {
-        ThrowIfNull(argument, paramName);
+        ThrowIfNull(argument, paramName: paramName);
         try
         {
             if (argument is IPostConfigurableParameterObject postConfigurable) { postConfigurable.PostConfigureOptions(); }
@@ -700,7 +700,7 @@ public sealed class Validator
     /// <remarks>Use <see cref="Arguments.ToArrayOf{T}"/> to substitute earlier signature of <c>params Type[] types</c>.</remarks>
     public static void ThrowIfContainsInterface(Type argument, Type[] types, string message = "Specified argument is contained within at least one of the specified types.", [CallerArgumentExpression(nameof(argument))] string paramName = null)
     {
-        ThrowIfNull(argument);
+        ThrowIfNull(argument, paramName: paramName);
         if (ContainsInterfaceCore(argument, types))
         {
             throw new ArgumentOutOfRangeException(paramName, CreateTypeList(types), message);
@@ -771,7 +771,7 @@ public sealed class Validator
     /// <remarks>Use <see cref="Arguments.ToArrayOf{T}"/> to substitute earlier signature of <c>params Type[] types</c>.</remarks>
     public static void ThrowIfNotContainsInterface(Type argument, Type[] types, string message = "Specified argument is not contained within at least one of the specified types.", [CallerArgumentExpression(nameof(argument))] string paramName = null)
     {
-        ThrowIfNull(argument);
+        ThrowIfNull(argument, paramName: paramName);
         if (!ContainsInterfaceCore(argument, types))
         {
             throw new ArgumentOutOfRangeException(paramName, CreateTypeList(types), message);
@@ -813,7 +813,7 @@ public sealed class Validator
     /// <remarks>Use <see cref="Arguments.ToArrayOf{T}"/> to substitute earlier signature of <c>params Type[] types</c>.</remarks>
     public static void ThrowIfContainsType(Type argument, Type[] types, string message = "Specified argument is contained within at least one of the specified types.", [CallerArgumentExpression(nameof(argument))] string paramName = null)
     {
-        ThrowIfNull(argument);
+        ThrowIfNull(argument, paramName: paramName);
         if (ContainsTypeCore(argument, types))
         {
             throw new ArgumentOutOfRangeException(paramName, CreateTypeList(types), message);
@@ -875,7 +875,7 @@ public sealed class Validator
     /// <remarks>Use <see cref="Arguments.ToArrayOf{T}"/> to substitute earlier signature of <c>params Type[] types</c>.</remarks>
     public static void ThrowIfNotContainsType(Type argument, Type[] types, string message = "Specified argument is not contained within at least one of the specified types.", [CallerArgumentExpression(nameof(argument))] string paramName = null)
     {
-        ThrowIfNull(argument);
+        ThrowIfNull(argument, paramName: paramName);
         if (!ContainsTypeCore(argument, types))
         {
             throw new ArgumentOutOfRangeException(paramName, CreateTypeList(types), message);

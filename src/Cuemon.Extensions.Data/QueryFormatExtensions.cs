@@ -47,7 +47,7 @@ public static class QueryFormatExtensions
     /// </exception>
     public static string Embed(this QueryFormat format, IEnumerable<string> values, bool distinct = false)
     {
-        Validator.ThrowIfSequenceNullOrEmpty(values, nameof(values));
+        Validator.ThrowIfSequenceNullOrEmpty(values);
         return QueryBuilder.EncodeFragment(format, values, distinct);
     }
 }

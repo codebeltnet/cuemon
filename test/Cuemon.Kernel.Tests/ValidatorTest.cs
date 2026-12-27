@@ -1,6 +1,7 @@
 using Codebelt.Extensions.Xunit;
 using Cuemon.Assets;
 using Cuemon.Collections.Generic;
+using Cuemon.Text;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -1462,5 +1463,49 @@ public class ValidatorTest : Test
     public void ThrowIfNotContainsAny_ShouldThrow_WhenCandidateSetEmpty()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => Validator.ThrowIfNotContainsAny("Cuemon", Array.Empty<char>()));
+    }
+
+    [Fact]
+    public void ThrowIfContainsOrNotContains_ShouldNameTheArgumentOfTheCaller_WhenArgumentIsNull()
+    {
+        Type implementationType = null;
+        object instance = null;
+        var types = new[] { typeof(IDisposable) };
+
+        AssertNullArgument(nameof(implementationType), () => Validator.ThrowIfContainsInterface(implementationType, types));
+        AssertNullArgument(nameof(implementationType), () => Validator.ThrowIfNotContainsInterface(implementationType, types));
+        AssertNullArgument(nameof(implementationType), () => Validator.ThrowIfContainsType(implementationType, types));
+        AssertNullArgument(nameof(implementationType), () => Validator.ThrowIfNotContainsType(implementationType, types));
+        AssertNullArgument(nameof(instance), () => Validator.ThrowIfContainsType(instance, types));
+        AssertNullArgument(nameof(instance), () => Validator.ThrowIfNotContainsType(instance, types));
+        AssertNullArgument("custom", () => Validator.ThrowIfContainsType(implementationType, types, paramName: "custom"));
+    }
+
+    [Fact]
+    public void ThrowIfContainsOrNotContains_ShouldNameTypes_WhenTypesIsNull()
+    {
+        var implementationType = typeof(MemoryStream);
+
+        AssertNullArgument("types", () => Validator.ThrowIfContainsInterface(implementationType, null));
+        AssertNullArgument("types", () => Validator.ThrowIfNotContainsInterface(implementationType, null));
+        AssertNullArgument("types", () => Validator.ThrowIfContainsType(implementationType, null));
+        AssertNullArgument("types", () => Validator.ThrowIfNotContainsType(implementationType, null));
+    }
+
+    [Fact]
+    public void ThrowIfInvalidOptions_ShouldNameTheArgumentOfTheCaller_WhenOptionsIsNull()
+    {
+        EncodingOptions encodingOptions = null;
+
+        AssertNullArgument(nameof(encodingOptions), () => Validator.ThrowIfInvalidOptions(encodingOptions));
+        AssertNullArgument("custom", () => Validator.ThrowIfInvalidOptions(encodingOptions, paramName: "custom"));
+    }
+
+    private static void AssertNullArgument(string expectedParamName, Action validator)
+    {
+        var sut = Assert.Throws<ArgumentNullException>(validator);
+
+        Assert.Equal(expectedParamName, sut.ParamName);
+        Assert.StartsWith("Value cannot be null.", sut.Message); // the default message of Validator; not a localized resource
     }
 }

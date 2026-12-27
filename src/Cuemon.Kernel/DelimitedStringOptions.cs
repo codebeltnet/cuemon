@@ -84,14 +84,14 @@ public class DelimitedStringOptions<T> : IParameterObject
     ///     </item>
     ///     <item>
     ///         <term><see cref="StringConverter"/></term>
-    ///         <description><c>o => o.ToString()</c></description>
+    ///         <description><c>o => o?.ToString()</c></description>
     ///     </item>
     /// </list>
     /// </remarks>
     public DelimitedStringOptions()
     {
         Delimiter = ",";
-        StringConverter = o => o.ToString();
+        StringConverter = o => o?.ToString();
     }
 
     /// <summary>

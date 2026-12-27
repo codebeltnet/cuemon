@@ -51,6 +51,9 @@ public static class XmlReaderExtensions
     /// <param name="reader">The <see cref="XmlReader"/> to extend.</param>
     /// <param name="setup">The <see cref="XmlCopyOptions"/> which may be configured.</param>
     /// <returns>A <see cref="Stream"/> holding an exact copy of the source <paramref name="reader"/>.</returns>
+    /// <remarks>
+    /// When the source <paramref name="reader"/> has an XML declaration, the encoding that is declared in the copy is the <see cref="XmlWriterSettings.Encoding"/> of <see cref="XmlCopyOptions.WriterSettings"/>, not that of the source <paramref name="reader"/>.
+    /// </remarks>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="reader"/> is null.
     /// </exception>
@@ -100,8 +103,10 @@ public static class XmlReaderExtensions
                             w.WriteString(r.Value);
                             break;
                         case XmlNodeType.ProcessingInstruction:
-                        case XmlNodeType.XmlDeclaration:
                             w.WriteProcessingInstruction(r.Name, r.Value);
+                            break;
+                        case XmlNodeType.XmlDeclaration:
+                            WriteXmlDeclaration(w, r.GetAttribute("standalone"));
                             break;
                     }
                 }
@@ -147,5 +152,13 @@ public static class XmlReaderExtensions
     {
         Validator.ThrowIfNull(reader);
         return Decorator.Enclose(reader).MoveToFirstElement();
+    }
+
+    private static void WriteXmlDeclaration(XmlWriter writer, string standalone)
+    {
+        // WriteStartDocument is not an option; it turns ConformanceLevel.Auto into ConformanceLevel.Document and is not allowed for ConformanceLevel.Fragment
+        var declaration = $"version=\"1.0\" encoding=\"{writer.Settings.Encoding.WebName}\"";
+        if (!string.IsNullOrEmpty(standalone)) { declaration += $" standalone=\"{standalone}\""; } // XmlNodeReader reports an unspecified standalone as an empty string
+        writer.WriteProcessingInstruction("xml", declaration);
     }
 }

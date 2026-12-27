@@ -1,5 +1,7 @@
+using System.IO;
 using System.Linq;
 using System.Text;
+using System.Xml;
 using Cuemon.Extensions.IO;
 using Cuemon.Extensions.Reflection;
 using Codebelt.Extensions.Xunit;
@@ -94,6 +96,45 @@ public class StreamExtensionsTest : Test
             Assert.DoesNotContain("xmlns:xdc=\"http://www.xml.com/books\"", sanitized);
             Assert.DoesNotContain("h:body", sanitized);
             Assert.DoesNotContain("xdc:bookreview", sanitized);
+        }
+    }
+
+    [Fact]
+    public void RemoveXmlNamespaceDeclarations_ShouldKeepTextInItsPosition()
+    {
+        using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("<r xmlns=\"urn:a\">Dear <b>Jane</b>, welcome <i/>back.</r>")))
+        {
+            var sanitized = stream.RemoveXmlNamespaceDeclarations(o => o.OmitXmlDeclaration = true).ToEncodedString();
+
+            Assert.Equal("<r>Dear <b>Jane</b>, welcome <i />back.</r>", sanitized);
+        }
+    }
+
+    [Theory]
+    [InlineData("<root xmlns=\"urn:a\">before<child/>after</root>", "<root>before<child />after</root>")]
+    [InlineData("<a:r xmlns:a=\"urn:a\">1<a:x>2<b:y xmlns:b=\"urn:b\">3</b:y>4</a:x>5<a:x/>6</a:r>", "<r>1<x>2<y>3</y>4</x>5<x />6</r>")]
+    [InlineData("<r xmlns=\"urn:a\">a<![CDATA[<b>&]]>c<i/><![CDATA[d]]></r>", "<r>a&lt;b&gt;&amp;c<i />d</r>")]
+    [InlineData("<r xmlns=\"urn:a\" k=\"v\" xml:space=\"preserve\"> <i/> <i/> </r>", "<r k=\"v\" xml:space=\"preserve\"> <i /> <i /> </r>")]
+    [InlineData("<r xmlns=\"urn:a\"><i k=\"v\"/><i></i>a</r>", "<r><i k=\"v\" /><i />a</r>")]
+    public void RemoveXmlNamespaceDeclarations_ShouldKeepContentInDocumentOrder(string xml, string expected)
+    {
+        using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml)))
+        {
+            Assert.Equal(expected, stream.RemoveXmlNamespaceDeclarations(o => o.OmitXmlDeclaration = true).ToEncodedString());
+        }
+    }
+
+    [Theory]
+    [InlineData("<r xmlns=\"urn:a\">a<!-- comment -->b</r>")]
+    [InlineData("<r xmlns=\"urn:a\">a<?target data?>b</r>")]
+    public void RemoveXmlNamespaceDeclarations_ShouldKeepAllText_WhenTextIsSplitByAnotherNode(string xml)
+    {
+        using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml)))
+        {
+            var document = new XmlDocument();
+            document.Load(stream.RemoveXmlNamespaceDeclarations());
+
+            Assert.Equal("ab", document.DocumentElement.InnerText);
         }
     }
 }

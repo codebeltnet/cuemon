@@ -1,5 +1,7 @@
 ﻿using System;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Xml;
 using Cuemon.Extensions.IO;
 using Cuemon.Extensions.Xml.Assets;
@@ -237,5 +239,120 @@ public class XmlReaderExtensionsTest : Test
                 });
             });
         });
+    }
+
+    [Theory]
+    [InlineData("<?xml version=\"1.0\" encoding=\"utf-16\"?><r>bl\u00E5b\u00E6r</r>", "<?xml version=\"1.0\" encoding=\"utf-8\"?><r>bl\u00E5b\u00E6r</r>")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"utf-16\" standalone=\"yes\"?><r>bl\u00E5b\u00E6r</r>", "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><r>bl\u00E5b\u00E6r</r>")]
+    public void ToStream_ShouldDeclareEncodingOfStream_WhenReaderHasAnotherEncoding(string xml, string expected)
+    {
+        using (var reader = XmlReader.Create(new StringReader(xml)))
+        using (var stream = reader.ToStream())
+        using (var copy = new MemoryStream())
+        {
+            stream.CopyTo(copy);
+            var document = new XmlDocument();
+            document.Load(new MemoryStream(copy.ToArray()));
+
+            Assert.Equal(expected, new StreamReader(new MemoryStream(copy.ToArray())).ReadToEnd());
+            Assert.Equal("bl\u00E5b\u00E6r", document.DocumentElement.InnerText);
+        }
+    }
+
+    [Theory]
+    [InlineData("utf-8", "<?xml version=\"1.0\" encoding=\"utf-8\"?>")]
+    [InlineData("utf-16", "<?xml version=\"1.0\" encoding=\"utf-8\"?>")]
+    [InlineData("utf-16BE", "<?xml version=\"1.0\" encoding=\"utf-8\"?>")]
+    [InlineData("iso-8859-1", "<?xml version=\"1.0\" encoding=\"utf-8\"?>")]
+    [InlineData("iso-8859-1", "<?xml version=\"1.0\"?>")]
+    [InlineData("iso-8859-1", "")]
+    public void ToStream_ShouldDeclareEncodingOfWriterSettings(string encodingName, string declaration)
+    {
+        var encoding = Encoding.GetEncoding(encodingName);
+        var expected = $"<?xml version=\"1.0\" encoding=\"{encodingName}\"?><r>bl\u00E5b\u00E6r</r>";
+        using (var reader = XmlReader.Create(new StringReader(declaration + "<r>bl\u00E5b\u00E6r</r>")))
+        {
+            var bytes = ToBytes(reader, o => o.Encoding = encoding);
+            var document = new XmlDocument();
+            document.Load(new MemoryStream(bytes));
+
+            Assert.Equal(encoding.GetPreamble().Concat(encoding.GetBytes(expected)), bytes);
+            Assert.Equal("bl\u00E5b\u00E6r", document.DocumentElement.InnerText);
+        }
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData(" standalone=\"yes\"", " standalone=\"yes\"")]
+    [InlineData(" standalone=\"no\"", " standalone=\"no\"")]
+    public void ToStream_ShouldKeepStandaloneAsSpecified(string standalone, string expected)
+    {
+        var xml = $"<?xml version=\"1.0\" encoding=\"utf-16\"{standalone}?><r />";
+        var document = new XmlDocument();
+        document.LoadXml(xml);
+        using (var textReader = XmlReader.Create(new StringReader(xml)))
+        using (var nodeReader = new XmlNodeReader(document)) // reports an unspecified standalone as an empty string
+        {
+            Assert.Equal($"<?xml version=\"1.0\" encoding=\"utf-8\"{expected}?><r />", ToText(textReader));
+            Assert.Equal($"<?xml version=\"1.0\" encoding=\"utf-8\"{expected}?><r />", ToText(nodeReader));
+        }
+    }
+
+    [Theory]
+    [InlineData(ConformanceLevel.Auto, "<a /><b />")]
+    [InlineData(ConformanceLevel.Auto, "text<a />")]
+    [InlineData(ConformanceLevel.Fragment, "<a /><b />")]
+    [InlineData(ConformanceLevel.Fragment, "text<a />")]
+    public void ToStream_ShouldCopyFragmentWithDeclaration(ConformanceLevel conformanceLevel, string fragment)
+    {
+        const string declaration = "<?xml version=\"1.0\" encoding=\"utf-16\"?>";
+        var settings = new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Fragment };
+        using (var reader = XmlReader.Create(new StringReader(declaration + fragment), settings))
+        using (var omittingReader = XmlReader.Create(new StringReader(declaration + fragment), settings))
+        {
+            Assert.Equal("<?xml version=\"1.0\" encoding=\"utf-8\"?>" + fragment, ToText(reader, o => o.ConformanceLevel = conformanceLevel));
+            Assert.Equal(fragment, ToText(omittingReader, o =>
+            {
+                o.ConformanceLevel = conformanceLevel;
+                o.OmitXmlDeclaration = true;
+            }));
+        }
+    }
+
+    [Fact]
+    public void ToStream_ShouldOmitDeclaration_WhenOmitXmlDeclarationIsTrue()
+    {
+        using (var reader = XmlReader.Create(new StringReader("<?xml version=\"1.0\" encoding=\"utf-16\" standalone=\"yes\"?><r />")))
+        {
+            Assert.Equal("<r />", ToText(reader, o => o.OmitXmlDeclaration = true));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, ReadState.Closed)]
+    [InlineData(true, ReadState.EndOfFile)]
+    public void ToStream_ShouldHonorLeaveOpen_AndReturnStreamFromBeginning(bool leaveOpen, ReadState expected)
+    {
+        using (var reader = XmlReader.Create(new StringReader("<?xml version=\"1.0\" encoding=\"utf-16\"?><r />")))
+        using (var stream = reader.ToStream(o => o.LeaveOpen = leaveOpen))
+        {
+            Assert.Equal(expected, reader.ReadState);
+            Assert.Equal(0, stream.Position);
+        }
+    }
+
+    private static byte[] ToBytes(XmlReader reader, Action<XmlWriterSettings> setup = null)
+    {
+        using (var stream = reader.ToStream(o => o.WriterSettings = setup))
+        using (var copy = new MemoryStream())
+        {
+            stream.CopyTo(copy);
+            return copy.ToArray();
+        }
+    }
+
+    private static string ToText(XmlReader reader, Action<XmlWriterSettings> setup = null)
+    {
+        return new StreamReader(new MemoryStream(ToBytes(reader, setup))).ReadToEnd();
     }
 }

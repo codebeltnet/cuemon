@@ -28,4 +28,25 @@ public class NameValueCollectionDecoratorExtensionsTest : Test
         Assert.Throws<ArgumentNullException>(() => NameValueCollectionDecoratorExtensions.ToString(decorator, FieldValueSeparator.Ampersand, false));
         Assert.Throws<System.ComponentModel.InvalidEnumArgumentException>(() => Decorator.Enclose(values).ToString((FieldValueSeparator)99, false));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ToString_ShouldWriteEmptyValue_WhenValueIsMissing(bool urlEncode)
+    {
+        var sut = new NameValueCollection { { "a", null }, { "b", "2" } };
+
+        Assert.Equal("?a=&b=2", Decorator.Enclose(sut).ToString(FieldValueSeparator.Ampersand, urlEncode));
+    }
+
+    [Theory]
+    [InlineData(FieldValueSeparator.Ampersand, true, "?a=&b=&c=+&d=1&d=&d=2&d=3")]
+    [InlineData(FieldValueSeparator.Ampersand, false, "?a=&b=&c= &d=1&d=&d=2&d=3")]
+    [InlineData(FieldValueSeparator.Semicolon, false, "a=;b=;c= ;d=1;d=;d=2;d=3;")]
+    public void ToString_ShouldWriteEveryValue_WhenMissingAndBlankValuesAreCombined(FieldValueSeparator separator, bool urlEncode, string expected)
+    {
+        var sut = new NameValueCollection { { "a", null }, { "b", "" }, { "c", " " }, { "d", "1" }, { "d", "" }, { "d", "2,3" } };
+
+        Assert.Equal(expected, Decorator.Enclose(sut).ToString(separator, urlEncode));
+    }
 }

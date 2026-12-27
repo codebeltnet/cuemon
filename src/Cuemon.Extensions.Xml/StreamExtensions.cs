@@ -126,6 +126,7 @@ public static class StreamExtensions
             }
             writer.WriteStartElement(childrenIterator.Current.LocalName);
             WriteAttributes(childrenIterator.Current, writer);
+            if (childrenIterator.Current.SelectSingleNode("text()") != null) { writer.WriteString(string.Empty); } // tells the writer about mixed content before the first child is written; otherwise indentation becomes part of the text
             WriteElements(childrenIterator.Current, writer);
             writer.WriteEndElement();
         }

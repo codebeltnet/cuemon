@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -135,6 +136,72 @@ public class StreamExtensionsTest : Test
             document.Load(stream.RemoveXmlNamespaceDeclarations());
 
             Assert.Equal("ab", document.DocumentElement.InnerText);
+        }
+    }
+
+    [Theory]
+    [InlineData("<r xmlns=\"urn:a\" xml:space=\"preserve\"><i/>tail</r>", "<r xml:space=\"preserve\"><i />tail</r>", "tail")]
+    [InlineData("<r xmlns=\"urn:a\" xml:space=\"default\"><i/>tail</r>", "<r xml:space=\"default\"><i />tail</r>", "tail")]
+    [InlineData("<r xmlns=\"urn:a\"><i/>tail</r>", "<r><i />tail</r>", "tail")]
+    [InlineData("<r xmlns=\"urn:a\"><i/><j/><k/>tail</r>", "<r><i /><j /><k />tail</r>", "tail")]
+    [InlineData("<r xmlns=\"urn:a\">head<i/>tail</r>", "<r>head<i />tail</r>", "headtail")]
+    [InlineData("<r xmlns=\"urn:a\"><i/><![CDATA[tail]]></r>", "<r><i />tail</r>", "tail")]
+    [InlineData("<r xmlns=\"urn:a\"><i><j/><k/></i>tail</r>", "<r><i><j /><k /></i>tail</r>", "tail")]
+    [InlineData("<r xmlns=\"urn:a\"><p><i/>1</p>2<p><i/>3</p></r>", "<r><p><i />1</p>2<p><i />3</p></r>", "123")]
+    [InlineData("<r xmlns=\"urn:a\" xml:space=\"preserve\"><p><i/>1</p>2</r>", "<r xml:space=\"preserve\"><p><i />1</p>2</r>", "12")]
+    [InlineData("<r xmlns=\"urn:a\" xml:space=\"preserve\"> <i/> </r>", "<r xml:space=\"preserve\"> <i /> </r>", "  ")]
+    public void RemoveXmlNamespaceDeclarations_ShouldNotAddWhitespaceToMixedContent(string xml, string expected, string expectedText)
+    {
+        foreach (var encoding in new[] { Encoding.UTF8, Iso88591 }) // XmlWriter has a dedicated implementation for UTF-8
+        {
+            foreach (var indent in new[] { true, false })
+            {
+                var actual = RemoveXmlNamespaceDeclarations(xml, encoding, o => o.Indent = indent);
+                var document = new XmlDocument { PreserveWhitespace = true };
+                document.LoadXml(actual);
+
+                Assert.Equal(expected, actual);
+                Assert.Equal(expectedText, document.DocumentElement.InnerText);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("<r xmlns=\"urn:a\"><i><j/></i><k/></r>", "<r>\n\t<i>\n\t\t<j />\n\t</i>\n\t<k />\n</r>")]
+    [InlineData("<r xmlns=\"urn:a\"><p><i/>tail</p><q><i/></q></r>", "<r>\n\t<p><i />tail</p>\n\t<q>\n\t\t<i />\n\t</q>\n</r>")]
+    public void RemoveXmlNamespaceDeclarations_ShouldIndentElementOnlyContent(string xml, string expected)
+    {
+        foreach (var encoding in new[] { Encoding.UTF8, Iso88591 })
+        {
+            Assert.Equal(expected, RemoveXmlNamespaceDeclarations(xml, encoding, o =>
+            {
+                o.Indent = true;
+                o.IndentChars = "\t";
+                o.NewLineChars = "\n";
+            }));
+        }
+    }
+
+    [Fact]
+    public void RemoveXmlNamespaceDeclarations_ShouldNotAddWhitespaceToMixedContent_WhenXmlSpaceIsInherited()
+    {
+        var document = new XmlDocument { PreserveWhitespace = true };
+        document.LoadXml(RemoveXmlNamespaceDeclarations("<r xmlns=\"urn:a\" xml:space=\"preserve\"><p><i/>tail</p></r>", Encoding.UTF8, o => o.Indent = true));
+
+        Assert.Equal("<i />tail", document.SelectSingleNode("/r/p").InnerXml);
+    }
+
+    private static string RemoveXmlNamespaceDeclarations(string xml, Encoding encoding, Action<XmlWriterSettings> setup)
+    {
+        using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml)))
+        using (var reader = new StreamReader(stream.RemoveXmlNamespaceDeclarations(o =>
+        {
+            o.OmitXmlDeclaration = true;
+            o.Encoding = encoding;
+            setup(o);
+        }), encoding))
+        {
+            return reader.ReadToEnd();
         }
     }
 }

@@ -260,25 +260,55 @@ public class XmlReaderExtensionsTest : Test
     }
 
     [Theory]
-    [InlineData("utf-8", "<?xml version=\"1.0\" encoding=\"utf-8\"?>")]
-    [InlineData("utf-16", "<?xml version=\"1.0\" encoding=\"utf-8\"?>")]
-    [InlineData("utf-16BE", "<?xml version=\"1.0\" encoding=\"utf-8\"?>")]
-    [InlineData("iso-8859-1", "<?xml version=\"1.0\" encoding=\"utf-8\"?>")]
-    [InlineData("iso-8859-1", "<?xml version=\"1.0\"?>")]
-    [InlineData("iso-8859-1", "")]
-    public void ToStream_ShouldDeclareEncodingOfWriterSettings(string encodingName, string declaration)
+    [InlineData(false, true, "utf-16", "FF-FE", "3C-00", "E5-00")]
+    [InlineData(true, true, "utf-16", "FE-FF", "00-3C", "00-E5")]
+    [InlineData(false, false, "utf-16LE", "", "3C-00", "E5-00")]
+    [InlineData(true, false, "utf-16BE", "", "00-3C", "00-E5")]
+    public void ToStream_ShouldDeclareUtf16AccordingToByteOrderMark(bool bigEndian, bool byteOrderMark, string expectedName, string expectedMark, string expectedFirstCharacter, string expectedNonAsciiCharacter)
     {
-        var encoding = Encoding.GetEncoding(encodingName);
-        var expected = $"<?xml version=\"1.0\" encoding=\"{encodingName}\"?><r>bl\u00E5b\u00E6r</r>";
-        using (var reader = XmlReader.Create(new StringReader(declaration + "<r>bl\u00E5b\u00E6r</r>")))
+        var expected = $"<?xml version=\"1.0\" encoding=\"{expectedName}\"?><r>\u00E5</r>";
+        foreach (var declaration in new[] { "<?xml version=\"1.0\" encoding=\"utf-16\"?>", "<?xml version=\"1.0\" encoding=\"utf-16LE\"?>", "<?xml version=\"1.0\" encoding=\"utf-16BE\"?>", "<?xml version=\"1.0\" encoding=\"utf-8\"?>", "<?xml version=\"1.0\"?>", "" })
         {
-            var bytes = ToBytes(reader, o => o.Encoding = encoding);
-            var document = new XmlDocument();
-            document.Load(new MemoryStream(bytes));
+            using (var reader = XmlReader.Create(new StringReader(declaration + "<r>\u00E5</r>")))
+            {
+                var bytes = ToBytes(reader, o => o.Encoding = new UnicodeEncoding(bigEndian, byteOrderMark));
+                var markLength = byteOrderMark ? 2 : 0;
 
-            Assert.Equal(encoding.GetPreamble().Concat(encoding.GetBytes(expected)), bytes);
-            Assert.Equal("bl\u00E5b\u00E6r", document.DocumentElement.InnerText);
+                Assert.Equal(markLength + expected.Length * 2, bytes.Length);
+                Assert.Equal(expectedMark, BitConverter.ToString(bytes, 0, markLength));
+                Assert.Equal(expectedFirstCharacter, BitConverter.ToString(bytes, markLength, 2));
+                Assert.Equal(expectedNonAsciiCharacter, BitConverter.ToString(bytes, bytes.Length - 10, 2)); // precedes the four characters of </r>
+                Assert.Equal(expected, DecodeUtf16(bytes, markLength, bigEndian));
+                Assert.Equal("\u00E5", ReadInnerText(bytes));
+            }
         }
+    }
+
+    [Fact]
+    public void ToStream_ShouldDeclareUtf16LE_WhenSourceIsUtf16LEWithoutByteOrderMark()
+    {
+        var encoding = new UnicodeEncoding(false, false);
+        var source = encoding.GetBytes("<?xml version=\"1.0\" encoding=\"utf-16LE\"?><r>bl\u00E5b\u00E6r</r>");
+        using (var reader = XmlReader.Create(new MemoryStream(source)))
+        {
+            Assert.Equal(source, ToBytes(reader, o => o.Encoding = encoding));
+        }
+    }
+
+    [Theory]
+    [InlineData("<?xml version=\"1.0\" encoding=\"utf-8\"?>")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"utf-16\"?>")]
+    [InlineData("<?xml version=\"1.0\"?>")]
+    [InlineData("")]
+    public void ToStream_ShouldDeclareEncodingOfWriterSettings(string declaration)
+    {
+        AssertDeclaration(declaration, new UTF8Encoding(true), "utf-8", "EF-BB-BF-3C", "C3-A5");
+        AssertDeclaration(declaration, new UTF8Encoding(false), "utf-8", "3C-3F-78-6D", "C3-A5");
+        AssertDeclaration(declaration, Encoding.GetEncoding("iso-8859-1"), "iso-8859-1", "3C-3F-78-6D", "E5");
+        AssertDeclaration(declaration, new UTF32Encoding(false, true), "utf-32", "FF-FE-00-00-3C-00-00-00", "E5-00-00-00");
+        AssertDeclaration(declaration, new UTF32Encoding(true, true), "utf-32BE", "00-00-FE-FF-00-00-00-3C", "00-00-00-E5");
+        AssertDeclaration(declaration, new UTF32Encoding(false, false), "utf-32", "3C-00-00-00-3F-00-00-00", "E5-00-00-00");
+        AssertDeclaration(declaration, new UTF32Encoding(true, false), "utf-32BE", "00-00-00-3C-00-00-00-3F", "00-00-00-E5");
     }
 
     [Theory]
@@ -339,6 +369,38 @@ public class XmlReaderExtensionsTest : Test
             Assert.Equal(expected, reader.ReadState);
             Assert.Equal(0, stream.Position);
         }
+    }
+
+    private static void AssertDeclaration(string declaration, Encoding encoding, string expectedName, string expectedStart, string expectedNonAsciiCharacter)
+    {
+        using (var reader = XmlReader.Create(new StringReader(declaration + "<r>\u00E5</r>")))
+        {
+            var bytes = ToBytes(reader, o => o.Encoding = encoding);
+            var text = new StreamReader(new MemoryStream(bytes), encoding).ReadToEnd();
+            var hex = BitConverter.ToString(bytes);
+
+            Assert.Equal($"<?xml version=\"1.0\" encoding=\"{expectedName}\"?><r>\u00E5</r>", text);
+            Assert.StartsWith(expectedStart, hex);
+            Assert.Contains(expectedNonAsciiCharacter, hex);
+            Assert.Equal("\u00E5", ReadInnerText(bytes));
+        }
+    }
+
+    private static string DecodeUtf16(byte[] bytes, int offset, bool bigEndian)
+    {
+        var text = new StringBuilder();
+        for (var i = offset; i < bytes.Length; i += 2)
+        {
+            text.Append((char)(bigEndian ? (bytes[i] << 8) | bytes[i + 1] : (bytes[i + 1] << 8) | bytes[i]));
+        }
+        return text.ToString();
+    }
+
+    private static string ReadInnerText(byte[] bytes)
+    {
+        var document = new XmlDocument();
+        document.Load(new MemoryStream(bytes));
+        return document.DocumentElement.InnerText;
     }
 
     private static byte[] ToBytes(XmlReader reader, Action<XmlWriterSettings> setup = null)

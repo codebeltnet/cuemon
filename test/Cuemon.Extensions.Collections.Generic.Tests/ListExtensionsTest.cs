@@ -179,4 +179,59 @@ public class ListExtensionsTest : Test
 
         Assert.Throws<ArgumentNullException>(() => sut.TryAdd(1));
     }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(int.MinValue, false)]
+    [InlineData(0, true)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    [InlineData(int.MaxValue, false)]
+    public void HasIndex_ShouldOnlyAcceptIndexesOfList(int index, bool expected)
+    {
+        Assert.Equal(expected, new List<int> { 1, 2, 3 }.HasIndex(index));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(int.MaxValue)]
+    public void HasIndex_ShouldReturnFalse_WhenListIsEmpty(int index)
+    {
+        Assert.False(new List<int>().HasIndex(index));
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void HasIndex_ShouldHandleSingleElementList(int index, bool expected)
+    {
+        Assert.Equal(expected, new List<int> { 42 }.HasIndex(index));
+    }
+
+    [Fact]
+    public void Next_ShouldReturnDefault_WhenIndexIsMaxValue()
+    {
+        var sut = new List<int?> { 1, 2, 3 };
+
+        Assert.Null(sut.Next(int.MaxValue));
+        Assert.Equal(0, new List<int> { 1, 2, 3 }.Next(int.MaxValue));
+    }
+
+    [Fact]
+    public void NextAndPrevious_ShouldReturnDefault_WhenListIsEmptyOrSingleElement()
+    {
+        var empty = new List<int?>();
+        var single = new List<int?> { 42 };
+
+        Assert.Null(empty.Next(0));
+        Assert.Null(empty.Previous(0));
+        Assert.Null(single.Next(0));
+        Assert.Null(single.Previous(0));
+        Assert.Equal(42, single.Previous(1));
+        Assert.Null(single.Previous(int.MaxValue));
+    }
 }

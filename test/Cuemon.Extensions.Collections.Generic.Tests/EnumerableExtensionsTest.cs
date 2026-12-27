@@ -388,4 +388,249 @@ public class EnumerableExtensionsTest : Test
 
         Assert.Throws<ArgumentNullException>(() => sut.ToDictionary(null));
     }
+
+    [Theory]
+    [InlineData(1073741825, 4)] // the offset is 2^32
+    [InlineData(536870913, 5)]
+    [InlineData(3, int.MaxValue)]
+    [InlineData(int.MaxValue, int.MaxValue)]
+    [InlineData(4, 3)]
+    public void ToPagination_ShouldBeEmpty_WhenPageIsBeyondSequence(int pageNumber, int pageSize)
+    {
+        var sut = Enumerable.Range(1, 9).ToPagination(() => 9, o =>
+        {
+            o.PageNumber = pageNumber;
+            o.PageSize = pageSize;
+        });
+
+        Assert.Empty(sut);
+        Assert.False(sut.FirstPage);
+        Assert.False(sut.LastPage);
+        Assert.False(sut.HasPreviousPage);
+        Assert.False(sut.HasNextPage);
+    }
+
+    [Fact]
+    public void ToPagination_ShouldHaveNoPages_WhenPageSizeIsZero()
+    {
+        var enumerated = false;
+        IEnumerable<int> Tracked()
+        {
+            enumerated = true;
+            yield return 1;
+        }
+
+        var sut = Tracked().ToPagination(() => 9, o => o.PageSize = 0);
+
+        Assert.Empty(sut);
+        Assert.False(enumerated);
+        Assert.Equal(0, sut.PageCount);
+        Assert.True(sut.FirstPage);
+        Assert.False(sut.LastPage);
+        Assert.False(sut.HasPreviousPage);
+        Assert.False(sut.HasNextPage);
+    }
+
+    [Fact]
+    public void ToPagination_ShouldHandleEmptyAndSingleElementSequences()
+    {
+        var empty = Array.Empty<int>().ToPagination(() => 0);
+        Assert.Empty(empty);
+        Assert.Equal(0, empty.PageCount);
+        Assert.Equal(0, empty.TotalElementCount);
+        Assert.True(empty.FirstPage);
+        Assert.False(empty.LastPage);
+        Assert.False(empty.HasPreviousPage);
+        Assert.False(empty.HasNextPage);
+
+        var singlePageOne = new[] { 42 }.ToPagination(() => 1, o => o.PageSize = 1);
+        Assert.Equal(new[] { 42 }, singlePageOne);
+        Assert.Equal(1, singlePageOne.PageCount);
+        Assert.True(singlePageOne.FirstPage);
+        Assert.True(singlePageOne.LastPage);
+        Assert.False(singlePageOne.HasPreviousPage);
+        Assert.False(singlePageOne.HasNextPage);
+
+        var singlePageTwo = new[] { 42 }.ToPagination(() => 1, o =>
+        {
+            o.PageSize = 1;
+            o.PageNumber = 2;
+        });
+        Assert.Empty(singlePageTwo);
+        Assert.Equal(1, singlePageTwo.PageCount);
+        Assert.False(singlePageTwo.FirstPage);
+        Assert.False(singlePageTwo.LastPage);
+        Assert.False(singlePageTwo.HasPreviousPage);
+        Assert.False(singlePageTwo.HasNextPage);
+    }
+
+    [Fact]
+    public void ToPagination_ShouldHandleExactMultipleAndPartiallyPopulatedFinalPages()
+    {
+        var exactMiddle = Enumerable.Range(1, 9).ToPagination(() => 9, o =>
+        {
+            o.PageSize = 3;
+            o.PageNumber = 2;
+        });
+        Assert.Equal(3, exactMiddle.PageCount);
+        Assert.Equal(new[] { 4, 5, 6 }, exactMiddle);
+        Assert.False(exactMiddle.FirstPage);
+        Assert.False(exactMiddle.LastPage);
+        Assert.True(exactMiddle.HasPreviousPage);
+        Assert.True(exactMiddle.HasNextPage);
+
+        var exactLast = Enumerable.Range(1, 9).ToPagination(() => 9, o =>
+        {
+            o.PageSize = 3;
+            o.PageNumber = 3;
+        });
+        Assert.Equal(new[] { 7, 8, 9 }, exactLast);
+        Assert.False(exactLast.FirstPage);
+        Assert.True(exactLast.LastPage);
+        Assert.True(exactLast.HasPreviousPage);
+        Assert.False(exactLast.HasNextPage);
+
+        var partialLast = Enumerable.Range(1, 10).ToPagination(() => 10, o =>
+        {
+            o.PageSize = 3;
+            o.PageNumber = 4;
+        });
+        Assert.Equal(4, partialLast.PageCount);
+        Assert.Equal(new[] { 10 }, partialLast);
+        Assert.False(partialLast.FirstPage);
+        Assert.True(partialLast.LastPage);
+        Assert.True(partialLast.HasPreviousPage);
+        Assert.False(partialLast.HasNextPage);
+    }
+
+    [Theory]
+    [InlineData(0, -1)]
+    [InlineData(-1, int.MinValue)]
+    [InlineData(int.MinValue, 0)]
+    public void ToPagination_ShouldClampInvalidPageArguments_AccordingToOptionsContract(int pageNumber, int pageSize)
+    {
+        var sut = Enumerable.Range(1, 5).ToPagination(() => 5, o =>
+        {
+            o.PageNumber = pageNumber;
+            o.PageSize = pageSize;
+        });
+
+        Assert.Empty(sut);
+        Assert.Equal(0, sut.PageCount);
+        Assert.True(sut.FirstPage);
+        Assert.False(sut.LastPage);
+        Assert.False(sut.HasPreviousPage);
+        Assert.False(sut.HasNextPage);
+    }
+
+    [Fact]
+    public void ToPagination_ShouldClampNegativePageNumberToFirstPage_WhenPageSizeIsPositive()
+    {
+        var sut = Enumerable.Range(1, 5).ToPagination(() => 5, o =>
+        {
+            o.PageNumber = -3;
+            o.PageSize = 2;
+        });
+
+        Assert.Equal(3, sut.PageCount);
+        Assert.Equal(new[] { 1, 2 }, sut);
+        Assert.True(sut.FirstPage);
+        Assert.False(sut.LastPage);
+        Assert.False(sut.HasPreviousPage);
+        Assert.True(sut.HasNextPage);
+    }
+
+    [Fact]
+    public void ToPagination_ShouldReturnZeroPages_WhenTotalElementCountIsNegative()
+    {
+        var sut = Enumerable.Range(1, 5).ToPagination(() => -5, o => o.PageSize = 2);
+
+        Assert.Equal(0, sut.PageCount);
+        Assert.False(sut.HasNextPage);
+        Assert.False(sut.HasPreviousPage);
+        Assert.False(sut.LastPage);
+    }
+
+    [Fact]
+    public void ToPagination_ShouldDeferAndAvoidEnumeratingSource_WhenOffsetOverflowsInt32()
+    {
+        var yieldCount = 0;
+        IEnumerable<int> SinglePass()
+        {
+            for (var i = 1; i <= 9; i++)
+            {
+                yieldCount++;
+                yield return i;
+            }
+        }
+
+        var overflow = SinglePass().ToPagination(() => 9, o =>
+        {
+            o.PageNumber = 1073741825;
+            o.PageSize = 4;
+        });
+
+        Assert.Empty(overflow);
+        Assert.Equal(0, yieldCount);
+
+        var firstPage = SinglePass().ToPagination(() => 9, o =>
+        {
+            o.PageNumber = 1;
+            o.PageSize = 3;
+        });
+
+        Assert.Equal(0, yieldCount);
+        Assert.Equal(new[] { 1, 2, 3 }, firstPage);
+        Assert.Equal(3, yieldCount);
+    }
+
+    [Fact]
+    public void ToPagination_ShouldValidateArgumentsAndHandleNullSource()
+    {
+        var ex = Assert.Throws<ArgumentNullException>(() => Enumerable.Range(1, 3).ToPagination(null));
+        Assert.Equal("totalElementCounter", ex.ParamName);
+
+        var nullSource = ((IEnumerable<int>)null).ToPagination(() => 0);
+        Assert.Empty(nullSource);
+        Assert.Equal(0, nullSource.PageCount);
+    }
+
+    [Fact]
+    public void ToPaginationList_ShouldMaterializeEmptyOnOverflowAndThrowOnOutOfBoundsIndexer()
+    {
+        var yieldCount = 0;
+        IEnumerable<int> SinglePass()
+        {
+            for (var i = 1; i <= 5; i++)
+            {
+                yieldCount++;
+                yield return i;
+            }
+        }
+
+        var page = SinglePass().ToPaginationList(() => 5, o => o.PageSize = 2);
+        Assert.Equal(2, yieldCount);
+        Assert.Equal(2, page.Count);
+        Assert.Equal(1, page[0]);
+        Assert.Equal(2, page[1]);
+        Assert.Equal(2, yieldCount);
+        Assert.Throws<ArgumentOutOfRangeException>(() => page[-1]);
+        Assert.Throws<ArgumentOutOfRangeException>(() => page[2]);
+
+        var overflowList = Enumerable.Range(1, 9).ToPaginationList(() => 9, o =>
+        {
+            o.PageNumber = int.MaxValue;
+            o.PageSize = int.MaxValue;
+        });
+        Assert.Empty(overflowList);
+        Assert.Equal(0, overflowList.Count);
+        Assert.Throws<ArgumentOutOfRangeException>(() => overflowList[0]);
+
+        var zeroSizeList = SinglePass().ToPaginationList(() => 5, o => o.PageSize = 0);
+        Assert.Empty(zeroSizeList);
+        Assert.Equal(0, zeroSizeList.Count);
+        Assert.Equal(0, zeroSizeList.PageCount);
+        Assert.Equal(2, yieldCount);
+        Assert.Throws<ArgumentOutOfRangeException>(() => zeroSizeList[0]);
+    }
 }

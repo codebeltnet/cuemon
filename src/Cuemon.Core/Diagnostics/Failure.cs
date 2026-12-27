@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 
 namespace Cuemon.Diagnostics;
 /// <summary>
@@ -9,6 +10,11 @@ namespace Cuemon.Diagnostics;
 /// </summary>
 public record Failure : IReadOnlyDictionary<string, object>
 {
+    private static readonly HashSet<(string Name, string PropertyTypeName)> ExcludedProperties = new HashSet<(string Name, string PropertyTypeName)>(
+        typeof(AggregateException)
+            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .Select(property => (property.Name, property.PropertyType.Name)));
+
     private readonly Exception _exception;
     private readonly Type _exceptionType;
     private readonly IDictionary<string, object> _properties = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
@@ -28,25 +34,60 @@ public record Failure : IReadOnlyDictionary<string, object>
         _exceptionType = exception.GetType();
         _sensitivity = sensitivity;
 
-        if (exception.Data.Count > 0 && sensitivity.HasFlag(FaultSensitivityDetails.Data))
-        {
-            foreach (DictionaryEntry entry in exception.Data)
-            {
-                Data.Add(entry.Key.ToString()!, entry.Value);
-            }
-        }
+        PopulateData(exception, sensitivity);
 
         if (exception.StackTrace != null && sensitivity.HasFlag(FaultSensitivityDetails.StackTrace))
         {
             Stack = exception.StackTrace.Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim());
         }
 
-        var properties = Decorator.Enclose(exception.GetType()).GetRuntimePropertiesExceptOf<AggregateException>();
-        foreach (var property in properties)
+        PopulateProperties();
+    }
+
+    private void PopulateData(Exception exception, FaultSensitivityDetails sensitivity)
+    {
+        if (exception.Data.Count == 0 || !sensitivity.HasFlag(FaultSensitivityDetails.Data)) { return; }
+        foreach (DictionaryEntry entry in exception.Data)
         {
-            var value = property.GetValue(_exception);
-            if (value == null) { continue; }
-            _properties.Add(property.Name, value);
+            var key = entry.Key?.ToString();
+            if (key != null && !Data.ContainsKey(key)) { Data.Add(key, entry.Value); } // keys of an exception are case-sensitive
+        }
+    }
+
+    private void PopulateProperties()
+    {
+        var seenProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var type = _exceptionType; type != null && type != typeof(Exception); type = type.BaseType)
+        {
+            foreach (var property in type.GetProperties(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public))
+            {
+                if (IsReadableExceptionProperty(property) && seenProperties.Add(property.Name) && TryReadPropertyValue(property, out var value))
+                {
+                    _properties.Add(property.Name, value);
+                }
+            }
+        }
+    }
+
+    private static bool IsReadableExceptionProperty(PropertyInfo property)
+    {
+        if (ExcludedProperties.Contains((property.Name, property.PropertyType.Name))) { return false; }
+        if (property.GetIndexParameters().Length > 0) { return false; }
+        var getter = property.GetMethod;
+        return getter != null && getter.IsPublic;
+    }
+
+    private bool TryReadPropertyValue(PropertyInfo property, out object value)
+    {
+        try
+        {
+            value = property.GetValue(_exception);
+            return value != null;
+        }
+        catch (TargetInvocationException ex) when (Patterns.IsRecoverableException(ex.InnerException))
+        {
+            value = null;
+            return false;
         }
     }
 

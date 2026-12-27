@@ -33,9 +33,20 @@ public class PaginationEnumerable<T> : IEnumerable<T>
         Validator.ThrowIfNull(totalElementCounter);
         source ??= Enumerable.Empty<T>();
         var options = Patterns.Configure(setup);
-        var pageSource = options.PageNumber == 1
-            ? source.Take(options.PageSize)
-            : source.Skip((options.PageNumber - 1) * options.PageSize).Take(options.PageSize);
+        var offset = (options.PageNumber - 1L) * options.PageSize;
+        IEnumerable<T> pageSource;
+        if (options.PageSize == 0 || offset > int.MaxValue)
+        {
+            pageSource = Enumerable.Empty<T>();
+        }
+        else if (offset == 0)
+        {
+            pageSource = source.Take(options.PageSize);
+        }
+        else
+        {
+            pageSource = source.Skip((int)offset).Take(options.PageSize);
+        }
         _pageSize = options.PageSize;
         _pageNumber = options.PageNumber;
         _totalElementCount = totalElementCounter();
@@ -58,7 +69,7 @@ public class PaginationEnumerable<T> : IEnumerable<T>
         {
             if (_pageCount < 0)
             {
-                if (_totalElementCount == 0) { return 0; }
+                if (_totalElementCount <= 0 || _pageSize == 0) { return 0; }
                 var intermediateResult = _totalElementCount / Decorator.Enclose<object>(_pageSize).ChangeTypeOrDefault<double>();
                 _pageCount = Decorator.Enclose<object>(Math.Ceiling(intermediateResult)).ChangeType<int>();
             }

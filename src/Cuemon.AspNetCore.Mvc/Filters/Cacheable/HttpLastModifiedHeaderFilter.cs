@@ -30,11 +30,16 @@ public class HttpLastModifiedHeaderFilter : IConfigurable<HttpLastModifiedHeader
     /// <returns>A <see cref="Task" /> that on completion indicates the filter has executed.</returns>
     public Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
     {
-        if (Options.HasLastModifiedProvider &&
+        if (!context.HttpContext.Response.HasStarted &&
+            !context.Cancel &&
+            Options.HasLastModifiedProvider &&
             Decorator.Enclose(context.HttpContext.Request).IsGetOrHeadMethod() &&
-            Decorator.Enclose(context.HttpContext.Response.StatusCode).IsSuccessStatusCode())
+            CacheableResultStatus.IsEligible(context, false))
         {
-            if (context.Result is ObjectResult result && result.Value is IEntityDataTimestamp timestamp) { Options.LastModifiedProvider.Invoke(timestamp, context.HttpContext); }
+            if (context.Result is ObjectResult result && result.Value is IEntityDataTimestamp timestamp)
+            {
+                CacheableResultStatus.InvokeWithPendingStatusCode(context.HttpContext.Response, result.StatusCode, () => Options.LastModifiedProvider.Invoke(timestamp, context.HttpContext));
+            }
         }
         return Task.CompletedTask;
     }

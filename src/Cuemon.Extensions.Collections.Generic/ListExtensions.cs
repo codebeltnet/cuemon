@@ -40,7 +40,7 @@ public static class ListExtensions
     public static bool HasIndex<T>(this IList<T> list, int index)
     {
         Validator.ThrowIfNull(list);
-        return ((list.Count - 1) >= index);
+        return index >= 0 && index < list.Count;
     }
 
     /// <summary>
@@ -60,9 +60,9 @@ public static class ListExtensions
     {
         Validator.ThrowIfNull(list);
         Validator.ThrowIfLowerThan(index, 0, nameof(index));
-        var nextIndex = index + 1;
+        var nextIndex = index + 1L;
         if (nextIndex >= list.Count) { return default; }
-        return list[nextIndex];
+        return list[(int)nextIndex];
     }
 
     /// <summary>

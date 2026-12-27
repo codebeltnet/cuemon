@@ -9,11 +9,30 @@ namespace Cuemon.Text;
 /// </summary>
 public static class ByteOrderMark
 {
-    private const int Utf8CodePage = 65001;
-    private const int Utf16CodePage = 1200;
-    private const int Utf16BigEndianCodePage = 1201;
-    private const int Utf32CodePage = 12000;
-    private const int Utf32BigEndianCodePage = 12001;
+    /// <summary>
+    /// The code page identifier of the UTF-8 encoding (65001).
+    /// </summary>
+    public const int Utf8CodePage = 65001;
+
+    /// <summary>
+    /// The code page identifier of the UTF-16 little endian encoding (1200).
+    /// </summary>
+    public const int Utf16CodePage = 1200;
+
+    /// <summary>
+    /// The code page identifier of the UTF-16 big endian encoding (1201).
+    /// </summary>
+    public const int Utf16BigEndianCodePage = 1201;
+
+    /// <summary>
+    /// The code page identifier of the UTF-32 little endian encoding (12000).
+    /// </summary>
+    public const int Utf32CodePage = 12000;
+
+    /// <summary>
+    /// The code page identifier of the UTF-32 big endian encoding (12001).
+    /// </summary>
+    public const int Utf32BigEndianCodePage = 12001;
 
     /// <summary>
     /// Decodes the byte order mark (BOM) in the specified byte array to its corresponding <see cref="Encoding"/>.

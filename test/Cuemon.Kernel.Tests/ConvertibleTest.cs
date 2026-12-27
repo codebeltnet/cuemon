@@ -253,6 +253,22 @@ public class ConvertibleTest : Test
     }
 
     [Fact]
+    public void ToString_ShouldRemovePreamble_WhenEncodingIsConfiguredToNotEmitPreamble()
+    {
+        const string expected = "Cuemon æøå";
+        var strict = new UTF8Encoding(false, true);
+        var bytes = Encoding.UTF8.GetPreamble().Concat(strict.GetBytes(expected)).ToArray();
+
+        Assert.Equal(expected, Convertible.ToString(bytes, o => o.Encoding = strict));
+        Assert.Equal('\uFEFF' + expected, Convertible.ToString(bytes, o =>
+        {
+            o.Encoding = strict;
+            o.Preamble = PreambleSequence.Keep;
+        }));
+        Assert.Throws<DecoderFallbackException>(() => Convertible.ToString(bytes.Concat(new byte[] { 0xFF }).ToArray(), o => o.Encoding = strict));
+    }
+
+    [Fact]
     public void ToString_ShouldRespectPreambleConfiguration()
     {
         const string expected = "payload";

@@ -136,7 +136,7 @@ public static class Convertible
         if (input == null) { return BitConverter.GetBytes(NullValue); }
         var options = Patterns.Configure(setup);
 
-        if (options.Converters.Count > 0)
+        if (options.HasConverters)
         {
             var localConverter = options.Converters[input.GetType()];
             if (localConverter != null) { return localConverter(input); }

@@ -19,13 +19,15 @@ public static class DictionaryDecoratorExtensions
     /// <exception cref="ArgumentNullException">
     /// <paramref name="decorator"/> cannot be null.
     /// </exception>
+    /// <remarks>An empty array is converted to a key without a value (<c>null</c>), whereas an array with one empty string is converted to an empty value.</remarks>
     public static NameValueCollection ToNameValueCollection(this IDecorator<IDictionary<string, string[]>> decorator, Action<DelimitedStringOptions<string>> setup = null)
     {
         Validator.ThrowIfNull(decorator);
         var result = new NameValueCollection();
         foreach (var item in decorator.Inner)
         {
-            result.Add(item.Key, DelimitedString.Create(item.Value, setup));
+            var value = DelimitedString.Create(item.Value, setup);
+            result.Add(item.Key, item.Value.Length == 0 ? null : value); // no values is not the same as one empty value
         }
         return result;
     }

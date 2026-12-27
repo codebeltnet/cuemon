@@ -61,6 +61,58 @@ public class NameValueCollectionExtensionsTest : Test
         Assert.Equal(sut, sut.ToNameValueCollection().ToDictionary());
     }
 
+    [Theory]
+    [InlineData(null, new string[0])]
+    [InlineData("", new[] { "" })]
+    [InlineData("  ", new[] { "  " })]
+    [InlineData("1,2", new[] { "1", "2" })]
+    [InlineData("1,, ", new[] { "1", "", " " })]
+    public void ToDictionary_ShouldBeReversible_InBothDirections(string value, string[] values)
+    {
+        var nvc = new NameValueCollection { { "a", value } };
+        var dictionary = new Dictionary<string, string[]> { { "a", values } };
+
+        var actualDictionary = nvc.ToDictionary();
+        var actualNvc = dictionary.ToNameValueCollection();
+
+        Assert.Equal(dictionary, actualDictionary);
+        Assert.Equal(new[] { "a" }, actualNvc.AllKeys);
+        Assert.Equal(value, actualNvc["a"]);
+        Assert.Equal(value, actualDictionary.ToNameValueCollection()["a"]);
+        Assert.Equal(dictionary, actualNvc.ToDictionary());
+    }
+
+    [Theory]
+    [InlineData(",")]
+    [InlineData(";")]
+    public void ToDictionary_ShouldBeReversible_WhenMissingAndBlankValuesAreCombined(string delimiter)
+    {
+        var sut = new NameValueCollection { { "missing", null }, { "empty", "" }, { "blank", " " }, { "many", $"1{delimiter}2" } };
+
+        var dictionary = sut.ToDictionary(o => o.Delimiter = delimiter);
+        var actual = dictionary.ToNameValueCollection(o => o.Delimiter = delimiter);
+
+        Assert.Equal(4, dictionary.Count);
+        Assert.Empty(dictionary["missing"]);
+        Assert.Equal(new[] { "" }, dictionary["empty"]);
+        Assert.Equal(new[] { " " }, dictionary["blank"]);
+        Assert.Equal(new[] { "1", "2" }, dictionary["many"]);
+        Assert.False(dictionary.ContainsKey("absent"));
+
+        Assert.Equal(sut.AllKeys, actual.AllKeys);
+        Assert.All(sut.AllKeys, key => Assert.Equal(sut[key], actual[key]));
+        Assert.True(actual.ContainsKey("missing"));
+        Assert.False(actual.ContainsKey("absent"));
+        Assert.Equal(dictionary, actual.ToDictionary(o => o.Delimiter = delimiter));
+    }
+
+    [Fact]
+    public void ToNameValueCollection_ShouldValidate_WhenArrayIsNullOrEmpty()
+    {
+        Assert.Throws<ArgumentNullException>(() => new Dictionary<string, string[]> { { "a", null } }.ToNameValueCollection());
+        Assert.Throws<ArgumentException>(() => new Dictionary<string, string[]> { { "a", new string[0] } }.ToNameValueCollection(o => o.Delimiter = ""));
+    }
+
     [Fact]
     public void ContainsKey_ShouldFindName_WhenValueIsMissing()
     {

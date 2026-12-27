@@ -36,63 +36,41 @@ internal sealed class StringReplaceEngine
 
     private string RenderMultiReplacement(IReadOnlyList<StringReplacePair> pairs)
     {
-        var pairCount = pairs.Count;
-        var nextMatches = new int[pairCount];
-        var nextLengths = new int[pairCount];
-        var hasEmptyPattern = false;
-        for (var i = 0; i < pairCount; i++)
+        var emptyPair = IndexOfEmptyPattern(pairs);
+        var nextMatches = new int[pairs.Count];
+        var nextLengths = new int[pairs.Count];
+
+        // An empty pattern matches at every position, including positions inside a collation element, so a match found from an earlier position may not apply to the current one.
+        var significantOffsets = !IsOrdinal && emptyPair > 0 ? GetSignificantOffsets() : null;
+        if (significantOffsets == null)
         {
-            var oldValue = pairs[i].OldValue;
-            if (oldValue.Length == 0) { hasEmptyPattern = true; }
-            nextMatches[i] = FindMatch(oldValue, 0, out nextLengths[i]);
+            for (var i = 0; i < pairs.Count; i++)
+            {
+                nextMatches[i] = FindMatch(pairs[i].OldValue, 0, Value.Length, out nextLengths[i]);
+            }
         }
 
         StringBuilder builder = null;
         var pos = 0;
         var lastAppend = 0;
-        var limit = hasEmptyPattern ? Value.Length : Value.Length - 1;
+        var limit = emptyPair >= 0 ? Value.Length : Value.Length - 1;
 
         while (pos <= limit)
         {
-            var bestIndex = int.MaxValue;
-            var bestLength = 0;
-            var bestPair = -1;
+            int matchIndex;
+            int matchLength;
+            var matchPair = significantOffsets == null
+                ? FindEarliestPair(pairs, nextMatches, nextLengths, pos, out matchIndex, out matchLength)
+                : FindPairAt(pairs, emptyPair, significantOffsets, pos, out matchIndex, out matchLength);
 
-            for (var i = 0; i < pairCount; i++)
-            {
-                var oldValue = pairs[i].OldValue;
-                var matchIndex = nextMatches[i];
-                var matchLength = nextLengths[i];
-
-                if (matchIndex >= 0 && matchIndex < pos)
-                {
-                    matchIndex = FindMatch(oldValue, pos, out matchLength);
-                    nextMatches[i] = matchIndex;
-                    nextLengths[i] = matchLength;
-                }
-                else if (!IsOrdinal && pos > 0 && oldValue.Length > 0 && matchIndex != pos && TryMatchCulturePrefix(oldValue, pos, out var prefixLength))
-                {
-                    matchIndex = pos;
-                    matchLength = prefixLength;
-                }
-
-                if (matchIndex >= 0 && matchIndex < bestIndex)
-                {
-                    bestIndex = matchIndex;
-                    bestLength = matchLength;
-                    bestPair = i;
-                    if (bestIndex == pos) { break; }
-                }
-            }
-
-            if (bestPair < 0) { break; }
+            if (matchPair < 0) { break; }
 
             builder ??= new StringBuilder(Value.Length);
-            builder.Append(Value, lastAppend, bestIndex - lastAppend);
-            builder.Append(pairs[bestPair].NewValue);
+            builder.Append(Value, lastAppend, matchIndex - lastAppend);
+            builder.Append(pairs[matchPair].NewValue);
 
-            lastAppend = bestIndex + bestLength;
-            pos = bestLength > 0 ? lastAppend : bestIndex + 1;
+            lastAppend = matchIndex + matchLength;
+            pos = matchLength > 0 ? lastAppend : matchIndex + 1;
         }
 
         if (builder == null) { return Value; }
@@ -103,6 +81,102 @@ internal sealed class StringReplaceEngine
         return builder.ToString();
     }
 
+    private static int IndexOfEmptyPattern(IReadOnlyList<StringReplacePair> pairs)
+    {
+        for (var i = 0; i < pairs.Count; i++)
+        {
+            if (pairs[i].OldValue.Length == 0) { return i; }
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// Finds the pair with the earliest match at or after <paramref name="pos"/>; the first pair wins a tie.
+    /// </summary>
+    /// <remarks>
+    /// Without a culture-aware empty pattern, <paramref name="pos"/> is either zero or the end of a match, which the runtime is expected to report on the boundary of a collation element.
+    /// A match (or miss) found from an earlier position is therefore reused until it has been passed. This was verified empirically for ICU and Windows NLS; it is not a documented guarantee of either.
+    /// </remarks>
+    private int FindEarliestPair(IReadOnlyList<StringReplacePair> pairs, int[] nextMatches, int[] nextLengths, int pos, out int matchIndex, out int matchLength)
+    {
+        var matchPair = -1;
+        matchIndex = int.MaxValue;
+        matchLength = 0;
+        for (var i = 0; i < pairs.Count && matchIndex != pos; i++)
+        {
+            if (nextMatches[i] >= 0 && nextMatches[i] < pos)
+            {
+                nextMatches[i] = FindMatch(pairs[i].OldValue, pos, Value.Length, out nextLengths[i]);
+            }
+
+            if (nextMatches[i] >= 0 && nextMatches[i] < matchIndex)
+            {
+                matchIndex = nextMatches[i];
+                matchLength = nextLengths[i];
+                matchPair = i;
+            }
+        }
+        return matchPair;
+    }
+
+    /// <summary>
+    /// Finds the first pair that matches exactly at <paramref name="pos"/>, which is the empty pattern unless a preceding pair matches.
+    /// </summary>
+    private int FindPairAt(IReadOnlyList<StringReplacePair> pairs, int emptyPair, int[] significantOffsets, int pos, out int matchIndex, out int matchLength)
+    {
+        matchIndex = pos;
+        var rank = Array.BinarySearch(significantOffsets, pos);
+        var isIgnorable = rank < 0;
+        if (isIgnorable) { rank = ~rank; }
+        for (var i = 0; i < emptyPair && pos < Value.Length; i++)
+        {
+            var oldValue = pairs[i].OldValue;
+            if (isIgnorable && oldValue[0] != Value[pos]) { continue; } // a match starts at a significant character unless the pattern literally starts with the ignorable one
+            var endRank = rank + GetMaxSignificantLength(oldValue);
+            var endIndex = endRank < significantOffsets.Length ? significantOffsets[endRank] : Value.Length;
+            if (FindMatch(oldValue, pos, endIndex, out matchLength) == pos) { return i; }
+        }
+        matchLength = 0;
+        return emptyPair;
+    }
+
+    /// <summary>
+    /// Gets the offsets of all characters that, on their own, carry weight in a culture-aware comparison.
+    /// </summary>
+    private int[] GetSignificantOffsets()
+    {
+        var offsets = new List<int>(Value.Length);
+        for (var i = 0; i < Value.Length; i++)
+        {
+            if (!IsIgnorable(i)) { offsets.Add(i); }
+        }
+        return offsets.ToArray();
+    }
+
+    private bool IsIgnorable(int index)
+    {
+        return CompareInfo.Compare(Value, index, 1, string.Empty, 0, 0, CompareOptions) == 0;
+    }
+
+    /// <summary>
+    /// Gets the number of significant characters to search when deciding whether <paramref name="oldValue"/> matches at a given position.
+    /// </summary>
+    /// <remarks>
+    /// This is an empirically derived search window, not a guaranteed upper bound for every globalization implementation.
+    /// It allows 18 characters per non-ASCII character, the longest compatibility decomposition (U+FDFA; https://www.unicode.org/reports/tr15/), and two per ASCII character to cover compressed contractions (e.g., Hungarian "zzs" equals "zszs").
+    /// The two additional characters expose the context that follows a match, e.g., a combining mark.
+    /// Windows NLS may equate unusually long sequences of combining marks with far shorter ones; a match that depends on more marks than the window holds can be missed or misjudged.
+    /// </remarks>
+    private static int GetMaxSignificantLength(string oldValue)
+    {
+        var length = 2;
+        foreach (var c in oldValue)
+        {
+            length += c < 0x80 ? 2 : 18;
+        }
+        return length;
+    }
+
     private string RenderSingleReplacement(string oldValue, string newValue)
     {
         if (oldValue.Length == 0)
@@ -110,7 +184,7 @@ internal sealed class StringReplaceEngine
             return RenderEmptyPatternReplacement(newValue);
         }
 
-        var index = FindMatch(oldValue, 0, out var matchLength);
+        var index = FindMatch(oldValue, 0, Value.Length, out var matchLength);
         if (index < 0) { return Value; }
 
         var builder = new StringBuilder(Value.Length);
@@ -120,7 +194,7 @@ internal sealed class StringReplaceEngine
             builder.Append(Value, lastAppend, index - lastAppend);
             builder.Append(newValue);
             lastAppend = index + matchLength;
-            index = FindMatch(oldValue, lastAppend, out matchLength);
+            index = FindMatch(oldValue, lastAppend, Value.Length, out matchLength);
         }
 
         if (lastAppend < Value.Length)
@@ -130,7 +204,7 @@ internal sealed class StringReplaceEngine
         return builder.ToString();
     }
 
-    private int FindMatch(string oldValue, int startIndex, out int matchLength)
+    private int FindMatch(string oldValue, int startIndex, int endIndex, out int matchLength)
     {
         if (oldValue.Length == 0)
         {
@@ -144,84 +218,53 @@ internal sealed class StringReplaceEngine
             return Value.IndexOf(oldValue, startIndex, Comparison);
         }
 
-        if (startIndex >= Value.Length)
-        {
-            matchLength = 0;
-            return -1;
-        }
-
-#if NET5_0_OR_GREATER
-        var relativeIndex = CompareInfo.IndexOf(Value.AsSpan(startIndex), oldValue.AsSpan(), CompareOptions, out matchLength);
-        if (relativeIndex < 0 || matchLength == 0)
-        {
-            matchLength = 0;
-            return -1;
-        }
-        return startIndex + relativeIndex;
-#else
-        var index = CompareInfo.IndexOf(Value, oldValue, startIndex, Value.Length - startIndex, CompareOptions);
-        if (index < 0)
-        {
-            matchLength = 0;
-            return -1;
-        }
-
-        matchLength = ResolveCultureMatchLength(index, oldValue);
-        if (matchLength == 0)
-        {
-            return -1;
-        }
-        return index;
-#endif
+        return FindCultureMatch(oldValue, startIndex, endIndex, out matchLength);
     }
 
-    private bool TryMatchCulturePrefix(string oldValue, int startIndex, out int matchLength)
-    {
-        if (startIndex >= Value.Length)
-        {
-            matchLength = 0;
-            return false;
-        }
-
 #if NET5_0_OR_GREATER
-        if (CompareInfo.IsPrefix(Value.AsSpan(startIndex), oldValue.AsSpan(), CompareOptions, out matchLength) && matchLength > 0)
+    private int FindCultureMatch(string oldValue, int startIndex, int endIndex, out int matchLength)
+    {
+        var index = CompareInfo.IndexOf(Value.AsSpan(startIndex, endIndex - startIndex), oldValue.AsSpan(), CompareOptions, out matchLength);
+        return index < 0 || matchLength == 0 ? -1 : startIndex + index;
+    }
+#else
+    private int FindCultureMatch(string oldValue, int startIndex, int endIndex, out int matchLength)
+    {
+        matchLength = 0;
+        while (startIndex < endIndex)
         {
-            return true;
+            var index = CompareInfo.IndexOf(Value, oldValue, startIndex, endIndex - startIndex, CompareOptions);
+            if (index < 0 || IsIgnorablePattern(oldValue)) { break; }
+            if (TryResolveMatchLength(oldValue, index, endIndex, out matchLength)) { return index; }
+            startIndex = index + 1; // the match is a fraction of a collation element, hence no source range can be replaced
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="oldValue"/> carries no weight at all, in which case it is found in any text without consuming any of it.
+    /// </summary>
+    private bool IsIgnorablePattern(string oldValue)
+    {
+        return CompareInfo.Compare(oldValue, string.Empty, CompareOptions) == 0 && CompareInfo.IndexOf(" ", oldValue, CompareOptions) == 0; // NLS compares, but does not search, U+0000 as ignorable
+    }
+
+    /// <summary>
+    /// Resolves the source range at <paramref name="index"/> that equals <paramref name="oldValue"/>, which is either a literal occurrence or the shortest equivalent.
+    /// </summary>
+    private bool TryResolveMatchLength(string oldValue, int index, int endIndex, out int matchLength)
+    {
+        matchLength = oldValue.Length;
+        if (string.CompareOrdinal(Value, index, oldValue, 0, oldValue.Length) == 0) { return true; }
+
+        var significantLength = GetMaxSignificantLength(oldValue);
+        for (matchLength = 1; matchLength <= endIndex - index && significantLength > 0; matchLength++)
+        {
+            if (CompareInfo.Compare(Value, index, matchLength, oldValue, 0, oldValue.Length, CompareOptions) == 0) { return true; }
+            if (!IsIgnorable(index + matchLength - 1)) { significantLength--; }
         }
         matchLength = 0;
         return false;
-#else
-        if (CompareInfo.IsPrefix(Value.Substring(startIndex), oldValue, CompareOptions))
-        {
-            matchLength = ResolveCultureMatchLength(startIndex, oldValue);
-            return matchLength > 0;
-        }
-        matchLength = 0;
-        return false;
-#endif
-    }
-
-#if !NET5_0_OR_GREATER
-    private int ResolveCultureMatchLength(int index, string oldValue)
-    {
-        var maxLength = Value.Length - index;
-        var candidateLength = oldValue.Length;
-        if (candidateLength > 0 && candidateLength <= maxLength &&
-            CompareInfo.Compare(Value, index, candidateLength, oldValue, 0, oldValue.Length, CompareOptions) == 0 &&
-            (candidateLength == 1 || CompareInfo.Compare(Value, index, candidateLength - 1, oldValue, 0, oldValue.Length, CompareOptions) != 0))
-        {
-            return candidateLength;
-        }
-
-        for (var length = 0; length <= maxLength; length++)
-        {
-            if (CompareInfo.Compare(Value, index, length, oldValue, 0, oldValue.Length, CompareOptions) == 0)
-            {
-                return length;
-            }
-        }
-
-        return Math.Min(oldValue.Length, maxLength);
     }
 #endif
 

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Cuemon.Extensions;
 using Cuemon.Extensions.IO;
@@ -361,6 +362,93 @@ public class StringReplacePairTest : Test
             CultureInfo.CurrentCulture = new CultureInfo("cs-CZ");
             var czechPairs = new[] { new StringReplacePair("h", "X"), new StringReplacePair("", "|") };
             Assert.Equal("|cXX|", StringReplacePair.ReplaceAll("chh", czechPairs, StringComparison.CurrentCulture));
+            Assert.Equal("|cX|", StringReplacePair.ReplaceAll("ch", czechPairs, StringComparison.CurrentCulture));
+
+            CultureInfo.CurrentCulture = new CultureInfo("hu-HU");
+            var hungarianPairs = new[] { new StringReplacePair("s", "X"), new StringReplacePair("", "|") };
+            Assert.Equal("|d|zX|", StringReplacePair.ReplaceAll("dzs", hungarianPairs, StringComparison.CurrentCulture));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldPreserveSoftHyphenOutsideMatch_InCultureAwareMultiPairModes()
+    {
+        var withEmpty = new[]
+        {
+            new StringReplacePair("b", "B"),
+            new StringReplacePair("", "|")
+        };
+        Assert.Equal("|a|\u00ADB|", StringReplacePair.ReplaceAll("a\u00ADb", withEmpty, StringComparison.InvariantCulture));
+
+        var nonEmpty = new[]
+        {
+            new StringReplacePair("a", "A"),
+            new StringReplacePair("b", "B")
+        };
+        Assert.Equal("A\u00ADB", StringReplacePair.ReplaceAll("a\u00ADb", nonEmpty, StringComparison.InvariantCulture));
+        Assert.Equal("\u00ADA\u00ADB\u00AD", StringReplacePair.ReplaceAll("\u00ADa\u00ADb\u00AD", nonEmpty, StringComparison.InvariantCulture));
+
+        var spanningSoftHyphen = new[]
+        {
+            new StringReplacePair("ab", "X"),
+            new StringReplacePair("c", "Y")
+        };
+        Assert.Equal("XY", StringReplacePair.ReplaceAll("a\u00ADbc", spanningSoftHyphen, StringComparison.InvariantCulture));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReplaceAll_ShouldNotCopyRemainingText_WhenPatternIsAbsentInCultureAwareMode(bool includeEmptyPattern)
+    {
+        var input = string.Join(",", Enumerable.Repeat("a", 5000));
+        var pairs = new List<StringReplacePair> { new StringReplacePair(";", " "), new StringReplacePair(",", " ") };
+        if (includeEmptyPattern) { pairs.Add(new StringReplacePair("", "")); }
+        StringReplacePair.ReplaceAll("a,b", pairs, StringComparison.InvariantCulture); // exclude one-time initialization
+
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        var sut = StringReplacePair.ReplaceAll(input, pairs, StringComparison.InvariantCulture);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        TestOutput.WriteLine($"{allocated} bytes allocated for {input.Length} characters.");
+        Assert.Equal(input.Replace(',', ' '), sut);
+        Assert.InRange(allocated, 0, input.Length * 64L); // copying the remaining text at every match allocates 50 MB or more
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldPreserveIgnorableCharacters_WhenMatchIsPrecededByIgnorableRun()
+    {
+        var run = new string('\u00AD', 200);
+        var pairs = new[] { new StringReplacePair("b", "B"), new StringReplacePair("", "") };
+
+        Assert.Equal("a" + run + "B", StringReplacePair.ReplaceAll("a" + run + "b", pairs, StringComparison.InvariantCulture));
+        Assert.Equal("a\u00ADb", StringReplacePair.ReplaceAll("a\u00ADb", "\u00AD", "X", StringComparison.InvariantCulture)); // ignorable pattern has no source range of its own
+        Assert.Equal("a\u00ADb", StringReplacePair.ReplaceAll("a\u00ADb", new[] { new StringReplacePair("\u00AD", "X"), new StringReplacePair("", "") }, StringComparison.InvariantCulture));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldFollowRuntimeSearch_WhenPatternIsNullCharacter()
+    {
+        var expected = CultureInfo.InvariantCulture.CompareInfo.IndexOf("a\0\0b", "\0\0", CompareOptions.None) == 1 ? "aXb" : "a\0\0b"; // NLS finds U+0000 whereas ICU ignores it
+
+        Assert.Equal(expected, StringReplacePair.ReplaceAll("a\0\0b", "\0\0", "X", StringComparison.InvariantCulture));
+    }
+
+    [Fact]
+    public void ReplaceAll_ShouldOnlyReplaceWholeSourceRange_WhenMatchIsFractionOfCollationElement()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("hu-HU"); // "zzs" is the compressed form of "zszs"
+            var expected = CultureInfo.CurrentCulture.CompareInfo.IndexOf("zzs", "zs", CompareOptions.None) < 0 ? "zzs" : "zX";
+
+            Assert.Equal(expected, StringReplacePair.ReplaceAll("zzs", "zs", "X", StringComparison.CurrentCulture));
+            Assert.Equal("|zX|", StringReplacePair.ReplaceAll("zzs", new[] { new StringReplacePair("zs", "X"), new StringReplacePair("", "|") }, StringComparison.CurrentCulture));
         }
         finally
         {

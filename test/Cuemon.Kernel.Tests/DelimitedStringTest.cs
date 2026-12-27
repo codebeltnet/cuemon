@@ -1,3 +1,4 @@
+using System;
 using Codebelt.Extensions.Xunit;
 using Xunit;
 
@@ -52,5 +53,47 @@ public class DelimitedStringTest : Test
 
         Assert.True(ds1.Length == 5);
         Assert.True(ds2.Length == 3);
+    }
+
+    [Theory]
+    [InlineData(new string[0], "")]
+    [InlineData(new string[] { null }, "")]
+    [InlineData(new string[] { null, null }, ",")]
+    [InlineData(new[] { "a", null, "b" }, "a,,b")]
+    [InlineData(new[] { null, "a", null }, ",a,")]
+    [InlineData(new[] { "a", "", " ", "b" }, "a,, ,b")]
+    public void Create_ShouldRenderNullAsEmpty_AndKeepEveryDelimiter(string[] source, string expected)
+    {
+        Assert.Equal(expected, DelimitedString.Create(source));
+    }
+
+    [Fact]
+    public void Create_ShouldRenderNullAsEmpty_RegardlessOfElementType()
+    {
+        var version = new Version(1, 2);
+
+        Assert.Equal("1.2,,1.2", DelimitedString.Create(new[] { version, null, version }));
+        Assert.Equal("1,,2", DelimitedString.Create(new int?[] { 1, null, 2 }));
+    }
+
+    [Fact]
+    public void Create_ShouldPassNullToCustomStringConverter()
+    {
+        var source = new[] { "a", null, "b" };
+
+        Assert.Equal("a|null|b", DelimitedString.Create(source, o =>
+        {
+            o.Delimiter = "|";
+            o.StringConverter = s => s ?? "null";
+        }));
+        Assert.Equal("a,,b", DelimitedString.Create(source, o => o.StringConverter = s => s));
+    }
+
+    [Fact]
+    public void Create_ShouldThrowArgumentNullException_WhenSourceIsNull()
+    {
+        var sut = Assert.Throws<ArgumentNullException>(() => DelimitedString.Create<string>(null));
+
+        Assert.Equal("source", sut.ParamName);
     }
 }

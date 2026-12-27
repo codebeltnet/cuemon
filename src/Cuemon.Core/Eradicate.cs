@@ -42,7 +42,8 @@ public static class Eradicate
         Validator.ThrowIfNull(trailingBytes);
         Validator.ThrowIfLowerThanOrEqual(bytes.Length, 1, nameof(bytes), "The byte array must have a length larger than 1.");
 
-        Array.Reverse(trailingBytes);
+        if (trailingBytes.Length == 0) { return bytes; }
+
         var hasTrailingBytes = false;
         var marker = bytes.Length - 1;
         var size = trailingBytes.Length - 1;
@@ -63,7 +64,7 @@ public static class Eradicate
         var match = true;
         for (var i = 0; i < trailingBytes.Length; i++)
         {
-            match &= trailingBytes[i] == bytes[index - i];
+            match &= trailingBytes[trailingBytes.Length - 1 - i] == bytes[index - i];
         }
         return match;
     }

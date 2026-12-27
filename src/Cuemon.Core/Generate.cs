@@ -157,7 +157,7 @@ public static class Generate
     /// </exception>
     public static string RandomString(int length, params string[] values)
     {
-        Validator.ThrowIfSequenceNullOrEmpty(values, nameof(values));
+        Validator.ThrowIfSequenceNullOrEmpty(values);
         if (length <= 0) { return string.Empty; }
 
         var random = LocalRandomizer.Value;

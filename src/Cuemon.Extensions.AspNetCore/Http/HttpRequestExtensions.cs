@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Cuemon.AspNetCore.Http;
 using Cuemon.Data.Integrity;
@@ -18,18 +19,103 @@ public static class HttpRequestExtensions
     /// </summary>
     /// <param name="request">The <see cref="HttpRequest"/> to extend.</param>
     /// <returns>
-    /// A sequence of strings representing the MIME types from the HTTP Accept header of the <paramref name="request"/>, ordered by their quality values.
+    /// A sequence of strings representing the MIME types from the HTTP Accept header of the <paramref name="request"/>, ordered by their quality values. A MIME type without a quality value has the default value of 1; media ranges with a quality value of 0 are excluded.
     /// </returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="request"/> cannot be null.
+    /// </exception>
     public static IEnumerable<string> AcceptMimeTypesOrderedByQuality(this HttpRequest request)
     {
+        Validator.ThrowIfNull(request);
         return request.Headers[HttpHeaderNames.Accept]
-            .OrderByDescending(accept =>
-            {
-                var values = accept.Split(';').Select(raw => raw.Trim());
-                return values.FirstOrDefault(quality => quality.StartsWith("q=", StringComparison.OrdinalIgnoreCase)) ?? "q=0.0";
-            })
-            .Select(accept => accept.Split(';')[0])
+            .Where(accept => accept != null)
+            .SelectMany(accept => SplitUnquoted(accept, ','))
+            .Select(range => SplitUnquoted(range, ';').Select(raw => raw.Trim()).ToList())
+            .Where(range => range[0].Length > 0)
+            .Select(range => new { MediaType = range[0], Quality = ParseQuality(range) })
+            .Where(range => range.Quality > 0)
+            .OrderByDescending(range => range.Quality)
+            .Select(range => range.MediaType)
             .ToList();
+    }
+
+    private static double ParseQuality(IEnumerable<string> range)
+    {
+        foreach (var parameter in range.Skip(1))
+        {
+            var equalsIndex = parameter.IndexOf('=');
+            if (equalsIndex <= 0) { continue; }
+            if (!parameter.Substring(0, equalsIndex).Trim().Equals("q", StringComparison.OrdinalIgnoreCase)) { continue; }
+            if (equalsIndex != 1) { return 0; }
+            return TryParseQualityValue(parameter.Substring(2), out var result) ? result : 0;
+        }
+        return 1; // https://www.rfc-editor.org/rfc/rfc9110#name-quality-values
+    }
+
+    private static bool TryParseQualityValue(string value, out double result)
+    {
+        result = 0;
+        if (string.IsNullOrEmpty(value) || value.Length > 5) { return false; }
+
+        var first = value[0];
+        if (first != '0' && first != '1') { return false; }
+
+        if (value.Length == 1)
+        {
+            result = first == '1' ? 1 : 0;
+            return true;
+        }
+
+        if (value[1] != '.') { return false; }
+
+        if (first == '1')
+        {
+            for (var i = 2; i < value.Length; i++)
+            {
+                if (value[i] != '0') { return false; }
+            }
+            result = 1;
+            return true;
+        }
+
+        for (var i = 2; i < value.Length; i++)
+        {
+            if (value[i] < '0' || value[i] > '9') { return false; }
+        }
+
+        return double.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out result);
+    }
+
+    private static IEnumerable<string> SplitUnquoted(string value, char separator)
+    {
+        var start = 0;
+        var inQuotes = false;
+        var escaped = false;
+        for (var i = 0; i < value.Length; i++)
+        {
+            var current = value[i];
+            if (escaped)
+            {
+                escaped = false;
+                continue;
+            }
+            if (inQuotes && current == '\\')
+            {
+                escaped = true;
+                continue;
+            }
+            if (current == '"')
+            {
+                inQuotes = !inQuotes;
+                continue;
+            }
+            if (!inQuotes && current == separator)
+            {
+                yield return value.Substring(start, i - start);
+                start = i + 1;
+            }
+        }
+        yield return value.Substring(start);
     }
 
     /// <summary>

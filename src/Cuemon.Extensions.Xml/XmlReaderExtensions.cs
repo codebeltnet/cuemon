@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Xml;
 using Cuemon.Extensions.Runtime;
 using Cuemon.Xml;
@@ -51,6 +52,10 @@ public static class XmlReaderExtensions
     /// <param name="reader">The <see cref="XmlReader"/> to extend.</param>
     /// <param name="setup">The <see cref="XmlCopyOptions"/> which may be configured.</param>
     /// <returns>A <see cref="Stream"/> holding an exact copy of the source <paramref name="reader"/>.</returns>
+    /// <remarks>
+    /// The encoding that is declared in the copy is the <see cref="XmlWriterSettings.Encoding"/> of <see cref="XmlCopyOptions.WriterSettings"/>, not that of the source <paramref name="reader"/>.
+    /// UTF-16 is declared as <c>utf-16</c> when the encoding provides a byte order mark; otherwise as <c>utf-16LE</c> or <c>utf-16BE</c>.
+    /// </remarks>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="reader"/> is null.
     /// </exception>
@@ -62,6 +67,7 @@ public static class XmlReaderExtensions
             {
                 while (r.Read())
                 {
+                    if (r.NodeType != XmlNodeType.XmlDeclaration && w.WriteState == WriteState.Start && w.Settings.ConformanceLevel == ConformanceLevel.Document) { WriteXmlDeclaration(w, null); } // otherwise the writer adds the declaration by itself from Encoding.WebName
                     switch (r.NodeType)
                     {
                         case XmlNodeType.CDATA:
@@ -100,8 +106,10 @@ public static class XmlReaderExtensions
                             w.WriteString(r.Value);
                             break;
                         case XmlNodeType.ProcessingInstruction:
-                        case XmlNodeType.XmlDeclaration:
                             w.WriteProcessingInstruction(r.Name, r.Value);
+                            break;
+                        case XmlNodeType.XmlDeclaration:
+                            WriteXmlDeclaration(w, r.GetAttribute("standalone"));
                             break;
                     }
                 }
@@ -147,5 +155,28 @@ public static class XmlReaderExtensions
     {
         Validator.ThrowIfNull(reader);
         return Decorator.Enclose(reader).MoveToFirstElement();
+    }
+
+    private static void WriteXmlDeclaration(XmlWriter writer, string standalone)
+    {
+        // WriteStartDocument is not an option; it turns ConformanceLevel.Auto into ConformanceLevel.Document and is not allowed for ConformanceLevel.Fragment
+        var declaration = $"version=\"1.0\" encoding=\"{GetDeclaredEncodingName(writer.Settings.Encoding)}\"";
+        if (!string.IsNullOrEmpty(standalone)) { declaration += $" standalone=\"{standalone}\""; } // XmlNodeReader reports an unspecified standalone as an empty string
+        writer.WriteProcessingInstruction("xml", declaration);
+    }
+
+    private static string GetDeclaredEncodingName(Encoding encoding)
+    {
+        // XML 1.0 (4.3.3) requires a byte order mark for UTF-16, whereas RFC 2781 (3.3) forbids it for UTF-16LE and UTF-16BE; Encoding.WebName does not consider the preamble
+        var hasByteOrderMark = encoding.GetPreamble().Length > 0;
+        switch (encoding.CodePage)
+        {
+            case 1200:
+                return hasByteOrderMark ? "utf-16" : "utf-16LE";
+            case 1201:
+                return hasByteOrderMark ? "utf-16" : "utf-16BE";
+            default:
+                return encoding.WebName;
+        }
     }
 }

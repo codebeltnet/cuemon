@@ -116,12 +116,17 @@ public static class StreamExtensions
 
     private static void WriteElements(XPathNavigator navigator, XmlWriter writer)
     {
-        var childrenIterator = navigator.Select("*");
+        var childrenIterator = navigator.Select("*|text()");
         while (childrenIterator.MoveNext())
         {
+            if (childrenIterator.Current.NodeType != XPathNodeType.Element)
+            {
+                writer.WriteString(childrenIterator.Current.Value);
+                continue;
+            }
             writer.WriteStartElement(childrenIterator.Current.LocalName);
             WriteAttributes(childrenIterator.Current, writer);
-            if (childrenIterator.Current.SelectSingleNode("text()") != null) { writer.WriteString(childrenIterator.Current.SelectSingleNode("text()").Value); }
+            if (childrenIterator.Current.SelectSingleNode("text()") != null) { writer.WriteString(string.Empty); } // tells the writer about mixed content before the first child is written; otherwise indentation becomes part of the text
             WriteElements(childrenIterator.Current, writer);
             writer.WriteEndElement();
         }

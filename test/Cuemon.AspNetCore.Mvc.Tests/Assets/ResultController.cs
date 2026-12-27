@@ -82,7 +82,7 @@ public class ResultController : Controller
     [HttpHead("last-modified/{statusCode:int}")]
     public IActionResult GetLastModifiedWithStatus(int statusCode)
     {
-        var value = statusCode == StatusCodes.Status204NoContent
+        var value = statusCode is StatusCodes.Status204NoContent or StatusCodes.Status304NotModified
             ? CacheableFactory.CreateHttpLastModified<string>(null, o => o.TimestampProvider = _ => DateTime.UnixEpoch)
             : "Unit Test".WithLastModifiedHeader(o => o.TimestampProvider = _ => DateTime.UnixEpoch);
         return new TrackedObjectResult(value, _tracker, statusCode);
@@ -97,13 +97,20 @@ public class ResultController : Controller
     }
 
     [HttpGet("cacheable/{statusCode:int}")]
+    [HttpHead("cacheable/{statusCode:int}")]
     public IActionResult GetCacheableWithStatus(int statusCode)
     {
-        var value = CacheableFactory.Create("Unit Test", o =>
-        {
-            o.TimestampProvider = _ => DateTime.UnixEpoch;
-            o.ChecksumProvider = s => Convertible.GetBytes(Generate.HashCode32(s));
-        });
+        var value = statusCode is StatusCodes.Status204NoContent or StatusCodes.Status304NotModified
+            ? CacheableFactory.Create<string>(null, o =>
+            {
+                o.TimestampProvider = _ => DateTime.UnixEpoch;
+                o.ChecksumProvider = _ => Convertible.GetBytes(Generate.HashCode32("Unit Test"));
+            })
+            : CacheableFactory.Create("Unit Test", o =>
+            {
+                o.TimestampProvider = _ => DateTime.UnixEpoch;
+                o.ChecksumProvider = s => Convertible.GetBytes(Generate.HashCode32(s));
+            });
         return new TrackedObjectResult(value, _tracker, statusCode);
     }
 

@@ -1613,6 +1613,99 @@ public class HttpCacheableFilterTest : Test
         Assert.Equal(0, providerCalls);
     }
 
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("HEAD")]
+    public async Task OnResultExecutionAsync_ShouldEmitLastModifiedAndPreserve304WithoutBody_WhenPendingObjectResultStatusIs304(string method)
+    {
+        var tracker = new ResultExecutionTracker();
+        using (var filter = CreateHost(tracker, configureCacheable: o => o.Filters.AddLastModifiedHeader()))
+        {
+            var client = filter.Host.GetTestClient();
+            var baseline = await client.GetAsync("/result/last-modified/200");
+            var expectedLastModified = baseline.Content.Headers.LastModified.Value;
+
+            tracker.Reset();
+            using (var request = new HttpRequestMessage(new HttpMethod(method), "/result/last-modified/304"))
+            {
+                var response = await client.SendAsync(request);
+                var body = await response.Content.ReadAsStringAsync();
+
+                Assert.Equal(StatusCodes.Status304NotModified, (int)response.StatusCode);
+                Assert.Equal(string.Empty, body);
+                Assert.Equal(expectedLastModified, response.Content.Headers.LastModified);
+                Assert.Equal(1, tracker.Executions);
+            }
+
+            tracker.Reset();
+            using (var conditionalRequest = new HttpRequestMessage(new HttpMethod(method), "/result/last-modified/304"))
+            {
+                conditionalRequest.Headers.TryAddWithoutValidation(HeaderNames.IfModifiedSince, expectedLastModified.ToString("R"));
+                var response = await client.SendAsync(conditionalRequest);
+                var body = await response.Content.ReadAsStringAsync();
+
+                Assert.Equal(StatusCodes.Status304NotModified, (int)response.StatusCode);
+                Assert.Equal(string.Empty, body);
+                Assert.Equal(expectedLastModified, response.Content.Headers.LastModified);
+                Assert.Equal(1, tracker.Executions);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task HttpLastModifiedHeaderFilter_ShouldPreserveHistoricalBehavior_WhenLiveResponseStatusIs304()
+    {
+        var providerCalls = 0;
+        var sut = new HttpLastModifiedHeaderFilter(o => o.LastModifiedProvider = (_, _) => providerCalls++);
+        var payload = CacheableFactory.CreateHttpLastModified("payload", o => o.TimestampProvider = _ => DateTime.UnixEpoch);
+
+        var live304WithPending200 = new DefaultHttpContext();
+        live304WithPending200.Request.Method = HttpMethods.Get;
+        live304WithPending200.Response.StatusCode = StatusCodes.Status304NotModified;
+        var ctx1 = new ResultExecutingContext(new ActionContext(live304WithPending200, new RouteData(), new ActionDescriptor()), new List<IFilterMetadata>(), new ObjectResult(payload) { StatusCode = StatusCodes.Status200OK }, null);
+        await sut.OnResultExecutionAsync(ctx1, () => Task.FromResult<ResultExecutedContext>(null));
+
+        var live304WithPending304 = new DefaultHttpContext();
+        live304WithPending304.Request.Method = HttpMethods.Get;
+        live304WithPending304.Response.StatusCode = StatusCodes.Status304NotModified;
+        var ctx2 = new ResultExecutingContext(new ActionContext(live304WithPending304, new RouteData(), new ActionDescriptor()), new List<IFilterMetadata>(), new ObjectResult(payload) { StatusCode = StatusCodes.Status304NotModified }, null);
+        await sut.OnResultExecutionAsync(ctx2, () => Task.FromResult<ResultExecutedContext>(null));
+
+        Assert.Equal(0, providerCalls);
+    }
+
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("HEAD")]
+    public async Task OnResultExecutionAsync_ShouldEmitBothEntityTagAndLastModified_WhenPendingObjectResultStatusIs304(string method)
+    {
+        var tracker = new ResultExecutionTracker();
+        using (var filter = CreateHost(tracker, configureCacheable: o =>
+        {
+            o.Filters.AddLastModifiedHeader();
+            o.Filters.AddEntityTagHeader();
+        }))
+        {
+            var client = filter.Host.GetTestClient();
+            var baseline = await client.GetAsync("/result/cacheable/200");
+            var expectedEtag = baseline.Headers.ETag.ToString();
+            var expectedLastModified = baseline.Content.Headers.LastModified.Value;
+
+            tracker.Reset();
+            using (var request = new HttpRequestMessage(new HttpMethod(method), "/result/cacheable/304"))
+            {
+                var response = await client.SendAsync(request);
+                var body = await response.Content.ReadAsStringAsync();
+
+                Assert.Equal(StatusCodes.Status304NotModified, (int)response.StatusCode);
+                Assert.Equal(string.Empty, body);
+                Assert.Equal(expectedEtag, response.Headers.ETag.ToString());
+                Assert.Equal(expectedLastModified, response.Content.Headers.LastModified);
+                Assert.Equal(1, tracker.Executions);
+            }
+        }
+    }
+
     private static IWebHostTest CreateHost(ResultExecutionTracker tracker = null, Action<HttpCacheableOptions> configureCacheable = null)
     {
         return WebHostTestFactory.Create(services =>

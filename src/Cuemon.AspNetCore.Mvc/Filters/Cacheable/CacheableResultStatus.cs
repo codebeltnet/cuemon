@@ -17,7 +17,7 @@ internal static class CacheableResultStatus
 
         if (context.Result is IStatusCodeActionResult { StatusCode: { } resultStatusCode })
         {
-            return IsEligibleStatusCode(resultStatusCode, allowNotModified);
+            return IsCacheableStatusCode(resultStatusCode);
         }
 
         return true;

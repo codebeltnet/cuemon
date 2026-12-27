@@ -158,7 +158,7 @@ public readonly struct StringReplacePair
     /// </returns>
     public override int GetHashCode()
     {
-        return OldValue.GetHashCode() ^ NewValue.GetHashCode();
+        return (OldValue?.GetHashCode() ?? 0) ^ (NewValue?.GetHashCode() ?? 0);
     }
 
     /// <summary>

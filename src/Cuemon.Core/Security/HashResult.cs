@@ -96,10 +96,11 @@ public class HashResult : IEquatable<HashResult>
     /// </summary>
     /// <param name="other">An object to compare with this object.</param>
     /// <returns><c>true</c> if the current object is equal to the other parameter; otherwise, <c>false</c>. </returns>
+    /// <remarks>Two instances are equal when they share the same underlying array. The content is not considered, hence this method is not suitable for comparing checksums that are computed independently of each other; compare the bytes returned by <see cref="GetBytes"/> instead.</remarks>
     public virtual bool Equals(HashResult other)
     {
         if (other == null) { return false; }
-        return GetHashCode() == other.GetHashCode();
+        return ReferenceEquals(_input, other._input);
     }
 
     /// <summary>

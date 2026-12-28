@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Codebelt.Extensions.Xunit;
 using Xunit;
 
@@ -125,9 +127,77 @@ public class HashResultTest : Test
     {
         var a = new HashResult(new byte[] { 2, 3, 4 });
         var b = new HashResult(new byte[] { 2, 3, 4 }); // different instance
-        // HashResult.Equals compares GetHashCode which is reference-based on the array,
+        // HashResult.Equals compares the reference of the array,
         // so different array instances with equal content will not be considered equal.
         Assert.False(a.Equals(b));
+        Assert.False(a.Equals((object)b));
+        Assert.Equal(a.GetBytes(), b.GetBytes());
+    }
+
+    [Fact]
+    public void Equals_ShouldReturnFalse_WhenDifferentArraysHaveTheSameHashCode()
+    {
+        var first = new ConstantHashCodeResult(new byte[] { 1, 2, 3 });
+        var second = new ConstantHashCodeResult(new byte[] { 4, 5, 6 });
+
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+        Assert.False(first.Equals(second));
+        Assert.False(second.Equals(first));
+        Assert.False(first.Equals((object)second));
+        Assert.False(EqualityComparer<HashResult>.Default.Equals(first, second));
+    }
+
+    [Fact]
+    public void Equals_ShouldBeReflexiveSymmetricAndTransitive_WhenArrayIsShared()
+    {
+        var bytes = new byte[] { 1, 2, 3 };
+        var first = new HashResult(bytes);
+        var second = new DerivedHashResult(bytes);
+        var third = new HashResult(bytes);
+
+        Assert.True(first.Equals(first));
+        Assert.True(first.Equals(second));
+        Assert.True(second.Equals(first));
+        Assert.True(second.Equals(third));
+        Assert.True(first.Equals(third));
+        Assert.True(first.Equals((object)third));
+        Assert.True(EqualityComparer<HashResult>.Default.Equals(first, second));
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+        Assert.Equal(first.GetHashCode(), third.GetHashCode());
+    }
+
+    [Fact]
+    public void Equals_ShouldReturnFalse_WhenComparedToNull()
+    {
+        var sut = new HashResult(null);
+
+        Assert.False(sut.Equals((HashResult)null));
+        Assert.False(sut.Equals((object)null));
+    }
+
+    [Fact]
+    public void Equals_ShouldReturnTrue_WhenBothInstancesAreWithoutValue()
+    {
+        var sut1 = new HashResult(null);
+        var sut2 = new HashResult(null);
+
+        Assert.True(sut1.Equals(sut2));
+        Assert.Equal(sut1.GetHashCode(), sut2.GetHashCode());
+    }
+
+    [Fact]
+    public void Equals_ShouldKeepEveryDistinctArray_WhenUsedByCollections()
+    {
+        var shared = new byte[] { 1, 2, 3 };
+        var sut = Enumerable.Range(0, 100).Select(i => (HashResult)new ConstantHashCodeResult(BitConverter.GetBytes(i))).ToList();
+        sut.Add(new ConstantHashCodeResult(shared));
+        sut.Add(new ConstantHashCodeResult(shared));
+
+        Assert.Equal(101, new HashSet<HashResult>(sut).Count);
+        Assert.Equal(101, sut.Distinct().Count());
+        Assert.Equal(42, sut.IndexOf(sut[42]));
+        Assert.Equal(100, sut.IndexOf(new ConstantHashCodeResult(shared)));
+        Assert.DoesNotContain(new ConstantHashCodeResult(BitConverter.GetBytes(42)), sut);
     }
 
     [Fact]
@@ -140,5 +210,24 @@ public class HashResultTest : Test
         var convertedViaMethod = hr.ToBase64String();
 
         Assert.Equal(convertedViaMethod, convertedViaTo);
+    }
+
+    private sealed class DerivedHashResult : HashResult
+    {
+        public DerivedHashResult(byte[] input) : base(input)
+        {
+        }
+    }
+
+    private sealed class ConstantHashCodeResult : HashResult
+    {
+        public ConstantHashCodeResult(byte[] input) : base(input)
+        {
+        }
+
+        public override int GetHashCode()
+        {
+            return 42;
+        }
     }
 }

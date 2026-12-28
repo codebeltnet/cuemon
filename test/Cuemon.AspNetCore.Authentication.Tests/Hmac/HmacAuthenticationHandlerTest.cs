@@ -191,4 +191,60 @@ public class HmacAuthenticationHandlerTest : Test
             Assert.Equal(StatusCodes.Status200OK, (int)result.StatusCode);
         }
     }
+
+    [Theory]
+    [InlineData(Tampering.None, StatusCodes.Status200OK)]
+    [InlineData(Tampering.FirstCharacter, StatusCodes.Status401Unauthorized)]
+    [InlineData(Tampering.LastCharacter, StatusCodes.Status401Unauthorized)]
+    [InlineData(Tampering.UpperCase, StatusCodes.Status401Unauthorized)] // a signature is case-sensitive
+    public async Task HandleAuthenticateAsync_ShouldOnlyAuthenticate_WhenSignatureIsIdentical(Tampering tampering, int expected)
+    {
+        using (var webApp = WebHostTestFactory.Create(services =>
+               {
+                   services.AddControllers().AddApplicationPart(typeof(FakeController).Assembly);
+                   services
+                       .AddAuthentication(AuthenticationScheme)
+                       .AddHmac(o =>
+                       {
+                           o.Authenticator = (string clientId, out string clientSecret) =>
+                           {
+                               clientSecret = "Test";
+                               return new ClaimsPrincipal(new ClaimsIdentity(Arguments.Yield(new Claim("Name", "Test Agent")), AuthenticationScheme));
+                           };
+                           o.AuthenticationScheme = AuthenticationScheme;
+                           o.RequireSecureConnection = false;
+                       });
+               }, app =>
+               {
+                   app.UseAuthentication();
+
+                   app.UseRouting();
+
+                   app.UseAuthorization();
+
+                   app.UseEndpoints(routes => { routes.MapControllers(); });
+               }))
+        {
+            var client = webApp.Host.GetTestClient();
+
+            client.DefaultRequestHeaders.Add(HeaderNames.Date, DateTime.UtcNow.ToString("R"));
+            client.DefaultRequestHeaders.Add(HeaderNames.Host, "www.cuemon.net");
+            client.DefaultRequestHeaders.Add(HeaderNames.Accept, "text/plain");
+
+            var result = await client.GetAsync("/fake?test=unit");
+
+            var header = (HmacAuthorizationHeader)new HmacAuthorizationHeaderBuilder(AuthenticationScheme)
+                .AddFromRequest(result.RequestMessage)
+                .AddClientId("Agent-Api")
+                .AddClientSecret("Test")
+                .AddCredentialScope("20150830/us-east-1/iam/aws4_request")
+                .Build();
+
+            client.DefaultRequestHeaders.TryAddWithoutValidation(HeaderNames.Authorization, header.ToString().Replace(header.Signature, TamperingFactory.Create(header.Signature, tampering)));
+
+            result = await client.GetAsync("/fake?test=unit");
+
+            Assert.Equal(expected, (int)result.StatusCode);
+        }
+    }
 }

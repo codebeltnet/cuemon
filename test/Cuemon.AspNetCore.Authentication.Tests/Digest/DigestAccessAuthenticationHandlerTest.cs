@@ -353,4 +353,61 @@ public class DigestAccessAuthenticationHandlerTest : Test
             Assert.Equal(StatusCodes.Status200OK, (int)result.StatusCode);
         }
     }
+
+    [Theory]
+    [InlineData(Tampering.None, StatusCodes.Status200OK)]
+    [InlineData(Tampering.UpperCase, StatusCodes.Status200OK)] // hexadecimal digits of a response are not case-sensitive
+    [InlineData(Tampering.FirstCharacter, StatusCodes.Status401Unauthorized)]
+    [InlineData(Tampering.LastCharacter, StatusCodes.Status401Unauthorized)]
+    public async Task HandleAuthenticateAsync_ShouldOnlyAuthenticate_WhenResponseIsIdentical(Tampering tampering, int expected)
+    {
+        using (var webApp = WebHostTestFactory.Create(services =>
+               {
+                   services.AddInMemoryDigestAuthenticationNonceTracker();
+                   services.AddControllers().AddApplicationPart(typeof(FakeController).Assembly);
+                   services
+                       .AddAuthentication(DigestAuthorizationHeader.Scheme)
+                       .AddDigestAccess(o =>
+                       {
+                           o.Authenticator = (string username, out string password) =>
+                           {
+                               password = "Test";
+                               return new ClaimsPrincipal(new ClaimsIdentity(Arguments.Yield(new Claim("Name", "Test Agent")), DigestAuthorizationHeader.Scheme));
+                           };
+                           o.RequireSecureConnection = false;
+                       });
+               }, app =>
+               {
+                   app.UseAuthentication();
+
+                   app.UseRouting();
+
+                   app.UseAuthorization();
+
+                   app.UseEndpoints(routes => { routes.MapControllers(); });
+               }))
+        {
+            var options = webApp.Host.Services.GetRequiredScopedService<IOptionsSnapshot<DigestAuthenticationOptions>>().Get(DigestAuthorizationHeader.Scheme);
+            var client = webApp.Host.GetTestClient();
+
+            var result = await client.GetAsync("/fake");
+
+            var header = (DigestAuthorizationHeader)new DigestAuthorizationHeaderBuilder(options.DigestAlgorithm)
+                .AddRealm(options.Realm)
+                .AddUserName("Agent")
+                .AddUri("/")
+                .AddNc(1)
+                .AddCnonce()
+                .AddQopAuthentication()
+                .AddFromWwwAuthenticateHeader(result.Headers)
+                .AddResponse("Test", "GET")
+                .Build();
+
+            client.DefaultRequestHeaders.Add(HeaderNames.Authorization, header.ToString().Replace(header.Response, TamperingFactory.Create(header.Response, tampering)));
+
+            result = await client.GetAsync("/fake");
+
+            Assert.Equal(expected, (int)result.StatusCode);
+        }
+    }
 }

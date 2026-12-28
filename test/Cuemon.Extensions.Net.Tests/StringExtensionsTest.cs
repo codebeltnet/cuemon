@@ -38,4 +38,19 @@ public class StringExtensionsTest : Test
         Assert.Throws<ArgumentNullException>(() => DictionaryExtensions.ToQueryString(null));
         Assert.Throws<ArgumentNullException>(() => NameValueCollectionExtensions.ToQueryString(null));
     }
+
+    [Theory]
+    [InlineData(true, "?none=&empty=&tag=one&tag=two+three")]
+    [InlineData(false, "?none=&empty=&tag=one&tag=two three")]
+    public void ToQueryString_ShouldWriteEmptyValue_WhenArrayIsEmpty(bool urlEncode, string expected)
+    {
+        var sut = new Dictionary<string, string[]>
+        {
+            { "none", new string[0] },
+            { "empty", new[] { "" } },
+            { "tag", new[] { "one", "two three" } }
+        };
+
+        Assert.Equal(expected, sut.ToQueryString(urlEncode));
+    }
 }

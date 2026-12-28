@@ -22,6 +22,7 @@ public static class NameValueCollectionDecoratorExtensions
     /// <exception cref="ArgumentNullException">
     /// <paramref name="decorator"/> cannot be null.
     /// </exception>
+    /// <remarks>A key that is present without a value (<c>null</c>) is written with an empty value, e.g., <c>key=</c>.</remarks>
     public static string ToString(this IDecorator<NameValueCollection> decorator, FieldValueSeparator separator, bool urlEncode)
     {
         Validator.ThrowIfNull(decorator, out var fieldValuePairs);
@@ -29,7 +30,7 @@ public static class NameValueCollectionDecoratorExtensions
         var builder = new StringBuilder(separator == FieldValueSeparator.Ampersand ? "?" : "");
         foreach (string item in fieldValuePairs)
         {
-            var values = fieldValuePairs[item].Split(',');
+            var values = (fieldValuePairs[item] ?? string.Empty).Split(',');
             foreach (var value in values)
             {
                 builder.AppendFormat(CultureInfo.InvariantCulture, "{0}={1}", item, urlEncode ? Decorator.Enclose(Decorator.Enclose(value).UrlDecode()).UrlEncode() : value);

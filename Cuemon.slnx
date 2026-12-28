@@ -68,6 +68,7 @@
     <Project Path="test/Cuemon.Extensions.AspNetCore.Mvc.Tests/Cuemon.Extensions.AspNetCore.Mvc.Tests.csproj" />
     <Project Path="test/Cuemon.Extensions.AspNetCore.Tests/Cuemon.Extensions.AspNetCore.Tests.csproj" />
     <Project Path="test/Cuemon.Extensions.Collections.Generic.Tests/Cuemon.Extensions.Collections.Generic.Tests.csproj" />
+    <Project Path="test/Cuemon.Extensions.Collections.Specialized.Tests/Cuemon.Extensions.Collections.Specialized.Tests.csproj" />
     <Project Path="test/Cuemon.Extensions.Core.Tests/Cuemon.Extensions.Core.Tests.csproj" />
     <Project Path="test/Cuemon.Extensions.Data.Integrity.Tests/Cuemon.Extensions.Data.Integrity.Tests.csproj" />
     <Project Path="test/Cuemon.Extensions.Data.Tests/Cuemon.Extensions.Data.Tests.csproj" />

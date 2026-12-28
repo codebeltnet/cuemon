@@ -68,6 +68,7 @@ public class ChecksumBuilder : IDataIntegrity, IEquatable<ChecksumBuilder>
     /// Returns a hash code for this instance.
     /// </summary>
     /// <returns>A hash code for this instance, suitable for use in hashing algorithms and data structures like a hash table.</returns>
+    /// <remarks>The hash code is derived from the content of <see cref="Checksum"/> and changes when <see cref="CombineWith"/> is invoked; hence an instance must not be altered while it serves as a key in a hash-based collection.</remarks>
     public override int GetHashCode()
     {
         return Generate.HashCode32(Checksum.ToHexadecimalString());
@@ -89,10 +90,11 @@ public class ChecksumBuilder : IDataIntegrity, IEquatable<ChecksumBuilder>
     /// </summary>
     /// <param name="other">An object to compare with this object.</param>
     /// <returns><c>true</c> if the current object is equal to the other parameter; otherwise, <c>false</c>. </returns>
+    /// <remarks>Two instances are equal when <see cref="HashResult.Equals(HashResult)"/> considers their <see cref="Checksum"/> equal, e.g., an instance and a copy that was made after the checksum was computed. Instances that are built independently of each other are not equal, even when the content of their checksums is identical; compare the bytes returned by <see cref="HashResult.GetBytes"/> on <see cref="Checksum"/> instead.</remarks>
     public virtual bool Equals(ChecksumBuilder other)
     {
         if (other == null) { return false; }
-        return Checksum.GetHashCode() == other.Checksum.GetHashCode();
+        return Checksum.Equals(other.Checksum);
     }
 
     /// <summary>

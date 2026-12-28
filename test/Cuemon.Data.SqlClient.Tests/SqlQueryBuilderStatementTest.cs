@@ -69,8 +69,13 @@ public class SqlQueryBuilderStatementTest : Test
         var single = new SqlQueryBuilder("Product", Column("Id", "@id"), Column("Name", value));
         var trailing = new SqlQueryBuilder("Product", Column("Id", "@id"), new Dictionary<string, string> { { "Color", "@color" }, { "Name", value } });
 
-        Assert.Contains("'Name'", Assert.Throws<InvalidOperationException>(() => single.GetQuery(type)).Message);
-        Assert.Contains("'Name'", Assert.Throws<InvalidOperationException>(() => trailing.GetQuery(type)).Message);
+        foreach (var sut in new[] { single, trailing })
+        {
+            var message = Assert.Throws<InvalidOperationException>(() => sut.GetQuery(type)).Message;
+            Assert.Contains("Name", message);
+            Assert.Contains(nameof(QueryBuilder.Columns), message);
+            Assert.DoesNotContain(nameof(QueryBuilder.KeyColumns), message);
+        }
         Assert.Equal(string.Empty, single.ToString());
         Assert.Equal(string.Empty, trailing.ToString());
     }
@@ -107,8 +112,10 @@ public class SqlQueryBuilderStatementTest : Test
     [InlineData(QueryType.Exists)]
     public void GetQuery_ShouldThrowInvalidOperationException_WhenKeyColumnsAreInvalid(QueryType type)
     {
-        Assert.Contains("'Id'", Assert.Throws<InvalidOperationException>(() => new SqlQueryBuilder("Product", Column("Id", ""), Column("Name", "@name")).GetQuery(type)).Message);
-        Assert.Contains("without a name", Assert.Throws<InvalidOperationException>(() => new SqlQueryBuilder("Product", Column("", "@id"), Column("Name", "@name")).GetQuery(type)).Message);
+        var withoutValue = Assert.Throws<InvalidOperationException>(() => new SqlQueryBuilder("Product", Column("Id", ""), Column("Name", "@name")).GetQuery(type)).Message;
+        Assert.Contains("Id", withoutValue);
+        Assert.Contains(nameof(QueryBuilder.KeyColumns), withoutValue);
+        Assert.Contains(nameof(QueryBuilder.KeyColumns), Assert.Throws<InvalidOperationException>(() => new SqlQueryBuilder("Product", Column("", "@id"), Column("Name", "@name")).GetQuery(type)).Message);
 
         var missing = new SqlQueryBuilder("Product", null, Column("Name", "@name"));
         Assert.Contains(nameof(QueryBuilder.KeyColumns), Assert.Throws<InvalidOperationException>(() => missing.GetQuery(type)).Message);
@@ -163,6 +170,49 @@ public class SqlQueryBuilderStatementTest : Test
         Assert.Equal("SET NOCOUNT ON; DELETE FROM Product WHERE Id=@idSET NOCOUNT ON; SELECT 1 FROM Product WHERE Id=@id", sut.ToString());
     }
 
+    [Theory]
+    [InlineData("{0};")]
+    [InlineData("-- {0}")]
+    [InlineData("Product")]
+    public void GetQuery_ShouldReturnEveryStatementInFull_WhenDerivedClassFormatsToString(string format)
+    {
+        var sut = new FormattedSqlQueryBuilder("Product", Column("Id", "@id"), format);
+        var expected = new[]
+        {
+            "SET NOCOUNT ON; DELETE FROM Product WHERE Id=@id",
+            "SET NOCOUNT ON; SELECT 1 FROM Product WHERE Id=@id",
+            "SET NOCOUNT ON; SELECT Id FROM Product WHERE Id=@id"
+        };
+
+        Assert.Equal(expected, new[] { sut.GetQuery(QueryType.Delete), sut.GetQuery(QueryType.Exists), sut.GetQuery(QueryType.Select) });
+        Assert.Equal(string.Format(format, string.Concat(expected)), sut.ToString());
+    }
+
+    [Theory]
+    [InlineData(QueryType.Select, "SELECT Name FROM Product")]
+    [InlineData(QueryType.Update, "UPDATE Product SET Name=@name")]
+    [InlineData(QueryType.Delete, "DELETE FROM Product")]
+    [InlineData(QueryType.Exists, "SELECT 1 FROM Product")]
+    public void GetQuery_ShouldOmitWhere_WhenKeyColumnsAreEmpty(QueryType type, string expected)
+    {
+        Assert.Equal(expected, new SqlQueryBuilder("Product", new Dictionary<string, string>(), Column("Name", "@name")).GetQuery(type));
+    }
+
+    [Fact]
+    public void GetQuery_ShouldIgnoreKeyColumns_WhenTypeIsInsert()
+    {
+        Assert.Equal("INSERT INTO Product (Name) VALUES (@name)", new SqlQueryBuilder("Product", null, Column("Name", "@name")).GetQuery(QueryType.Insert));
+    }
+
+    [Fact]
+    public void GetQuery_ShouldThrowArgumentException_WhenSelectHasNoColumns()
+    {
+        var sut = new SqlQueryBuilder("Product", new Dictionary<string, string>());
+
+        Assert.Throws<ArgumentException>(() => sut.GetQuery(QueryType.Select));
+        Assert.Equal(string.Empty, sut.ToString());
+    }
+
     [Fact]
     public void GetQuery_ShouldBeUsable_AfterFailure()
     {
@@ -173,7 +223,18 @@ public class SqlQueryBuilderStatementTest : Test
         Assert.Equal("SELECT Id FROM Product WHERE Id=@id", sut.GetQuery(QueryType.Select));
     }
 
-    private sealed class PrefixedSqlQueryBuilder : SqlQueryBuilder
+    [Fact]
+    public void GetQuery_ShouldKeepFragmentsOfDerivedClass_AfterFailure()
+    {
+        var sut = new PrefixedSqlQueryBuilder("Product", Column("Id", "@id"));
+
+        Assert.Throws<InvalidOperationException>(() => sut.GetQuery(QueryType.Update));
+        Assert.Equal("SET NOCOUNT ON; ", sut.ToString()); // only the fragment of the derived class; nothing of the failed statement
+        Assert.Equal("SET NOCOUNT ON; SET NOCOUNT ON; SELECT Id FROM Product WHERE Id=@id", sut.GetQuery(QueryType.Select));
+        Assert.Equal("SET NOCOUNT ON; SELECT 1 FROM Product WHERE Id=@id", sut.GetQuery(QueryType.Exists));
+    }
+
+    private class PrefixedSqlQueryBuilder : SqlQueryBuilder
     {
         public PrefixedSqlQueryBuilder(string tableName, IDictionary<string, string> keyColumns) : base(tableName, keyColumns)
         {
@@ -183,6 +244,21 @@ public class SqlQueryBuilderStatementTest : Test
         {
             Append("SET NOCOUNT ON; ");
             return base.GetQuery(queryType, tableName);
+        }
+    }
+
+    private sealed class FormattedSqlQueryBuilder : PrefixedSqlQueryBuilder
+    {
+        private readonly string _format;
+
+        public FormattedSqlQueryBuilder(string tableName, IDictionary<string, string> keyColumns, string format) : base(tableName, keyColumns)
+        {
+            _format = format;
+        }
+
+        public override string ToString()
+        {
+            return string.Format(_format, base.ToString());
         }
     }
 

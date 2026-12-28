@@ -149,19 +149,21 @@ public static partial class ParallelFactory
         var result = new ConcurrentDictionary<long, TResult>();
         long sorter = 0;
 
-        var partitioner = new PartitionerEnumerable<TSource>(source, options.PartitionSize);
-        while (partitioner.HasPartitions)
+        using (var partitioner = new PartitionerEnumerable<TSource>(source, options.PartitionSize))
         {
-            var queue = new Dictionary<long, Task<TResult>>();
-            foreach (var item in partitioner)
+            while (partitioner.HasPartitions)
             {
-                workerFactory.GenericArguments.Arg1 = item;
-                queue.Add(sorter, workerFactory.ExecuteMethodAsync(options.CancellationToken));
-                sorter++;
+                var queue = new Dictionary<long, Task<TResult>>();
+                foreach (var item in partitioner)
+                {
+                    workerFactory.GenericArguments.Arg1 = item;
+                    queue.Add(sorter, workerFactory.ExecuteMethodAsync(options.CancellationToken));
+                    sorter++;
+                }
+                if (queue.Count == 0) { break; }
+                await Task.WhenAll(queue.Values).ConfigureAwait(false);
+                foreach (var item in queue) { result.TryAdd(item.Key, item.Value.Result); }
             }
-            if (queue.Count == 0) { break; }
-            await Task.WhenAll(queue.Values).ConfigureAwait(false);
-            foreach (var item in queue) { result.TryAdd(item.Key, item.Value.Result); }
         }
         return new ReadOnlyCollection<TResult>(result.Values.ToList());
     }

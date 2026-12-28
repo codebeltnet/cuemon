@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -542,4 +543,203 @@ public class ParallelFactoryAsyncTest : Test
     }
 
     private static int MaxThreadCount => IsLinux ? 1024 : 4096;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForEachAsync_ShouldReleaseSourceOnce_WhenWorkerFails(bool synchronously)
+    {
+        var source = new TrackingEnumerable(10);
+        var expected = new FormatException();
+
+        var actual = await Assert.ThrowsAsync<FormatException>(() => ParallelFactory.ForEachAsync(source, (i, ct) => synchronously ? throw expected : Task.FromException(expected), o => o.PartitionSize = 3));
+
+        Assert.Same(expected, actual);
+        Assert.Equal(1, source.EnumeratorCount);
+        Assert.Equal(1, source.DisposedCount);
+    }
+
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(true, 1)]
+    public async Task ForEachAsync_ShouldNotReadFurther_WhenWorkerFails(bool synchronously, int expectedReadCount)
+    {
+        var source = new TrackingEnumerable(10);
+        var expected = new FormatException();
+
+        await Assert.ThrowsAsync<FormatException>(() => ParallelFactory.ForEachAsync(source, (i, ct) => synchronously ? throw expected : Task.FromException(expected), o => o.PartitionSize = 3));
+
+        Assert.Equal(expectedReadCount, source.ReadCount);
+    }
+
+    [Fact]
+    public async Task ForEachAsync_ShouldReleaseSourceOnce_WhenCanceled()
+    {
+        using (var cts = new CancellationTokenSource())
+        {
+            var source = new TrackingEnumerable(10);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ParallelFactory.ForEachAsync(source, (i, ct) =>
+            {
+                cts.Cancel();
+                return Task.FromCanceled(ct);
+            }, o =>
+            {
+                o.CancellationToken = cts.Token;
+                o.PartitionSize = 3;
+            }));
+
+            Assert.Equal(1, source.EnumeratorCount);
+            Assert.Equal(1, source.DisposedCount);
+        }
+    }
+
+    [Fact]
+    public async Task ForEachAsync_ShouldKeepSourceUntilWorkersHaveCompleted_AndReleaseItOnce()
+    {
+        var source = new TrackingEnumerable(5);
+        var gate = new TaskCompletionSource<bool>();
+
+        var sut = ParallelFactory.ForEachAsync(source, (i, ct) => gate.Task, o => o.PartitionSize = 3);
+
+        Assert.False(sut.IsCompleted);
+        Assert.Equal(3, source.ReadCount);
+        Assert.Equal(0, source.DisposedCount);
+
+        gate.SetResult(true);
+        await sut;
+
+        Assert.Equal(5, source.ReadCount);
+        Assert.Equal(1, source.EnumeratorCount);
+        Assert.Equal(1, source.DisposedCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForEachResultAsync_ShouldReleaseSourceOnce_WhenWorkerFails(bool synchronously)
+    {
+        var source = new TrackingEnumerable(10);
+        var expected = new FormatException();
+
+        var actual = await Assert.ThrowsAsync<FormatException>(() => ParallelFactory.ForEachResultAsync<int, int>(source, (i, ct) => synchronously ? throw expected : Task.FromException<int>(expected), o => o.PartitionSize = 3));
+
+        Assert.Same(expected, actual);
+        Assert.Equal(1, source.EnumeratorCount);
+        Assert.Equal(1, source.DisposedCount);
+    }
+
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(true, 1)]
+    public async Task ForEachResultAsync_ShouldNotReadFurther_WhenWorkerFails(bool synchronously, int expectedReadCount)
+    {
+        var source = new TrackingEnumerable(10);
+        var expected = new FormatException();
+
+        await Assert.ThrowsAsync<FormatException>(() => ParallelFactory.ForEachResultAsync<int, int>(source, (i, ct) => synchronously ? throw expected : Task.FromException<int>(expected), o => o.PartitionSize = 3));
+
+        Assert.Equal(expectedReadCount, source.ReadCount);
+    }
+
+    [Fact]
+    public async Task ForEachResultAsync_ShouldReleaseSourceOnce_WhenCanceled()
+    {
+        using (var cts = new CancellationTokenSource())
+        {
+            var source = new TrackingEnumerable(10);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ParallelFactory.ForEachResultAsync<int, int>(source, (i, ct) =>
+            {
+                cts.Cancel();
+                return Task.FromCanceled<int>(ct);
+            }, o =>
+            {
+                o.CancellationToken = cts.Token;
+                o.PartitionSize = 3;
+            }));
+
+            Assert.Equal(1, source.EnumeratorCount);
+            Assert.Equal(1, source.DisposedCount);
+        }
+    }
+
+    [Fact]
+    public async Task ForEachResultAsync_ShouldKeepSourceUntilWorkersHaveCompleted_AndReleaseItOnce()
+    {
+        var source = new TrackingEnumerable(5);
+        var gate = new TaskCompletionSource<int>();
+
+        var sut = ParallelFactory.ForEachResultAsync<int, int>(source, (i, ct) => gate.Task, o => o.PartitionSize = 3);
+
+        Assert.False(sut.IsCompleted);
+        Assert.Equal(3, source.ReadCount);
+        Assert.Equal(0, source.DisposedCount);
+
+        gate.SetResult(0);
+        await sut;
+
+        Assert.Equal(5, source.ReadCount);
+        Assert.Equal(1, source.EnumeratorCount);
+        Assert.Equal(1, source.DisposedCount);
+    }
+
+    private sealed class TrackingEnumerable : IEnumerable<int>
+    {
+        private readonly int _count;
+
+        public TrackingEnumerable(int count)
+        {
+            _count = count;
+        }
+
+        public int EnumeratorCount { get; private set; }
+
+        public int ReadCount { get; private set; }
+
+        public int DisposedCount { get; private set; }
+
+        public IEnumerator<int> GetEnumerator()
+        {
+            EnumeratorCount++;
+            return new TrackingEnumerator(this);
+        }
+
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
+
+        private sealed class TrackingEnumerator : IEnumerator<int>
+        {
+            private readonly TrackingEnumerable _owner;
+
+            public TrackingEnumerator(TrackingEnumerable owner)
+            {
+                _owner = owner;
+            }
+
+            public int Current { get; private set; } = -1;
+
+            object IEnumerator.Current => Current;
+
+            public bool MoveNext()
+            {
+                if (Current + 1 >= _owner._count) { return false; }
+                Current++;
+                _owner.ReadCount++;
+                return true;
+            }
+
+            public void Reset()
+            {
+                throw new NotSupportedException();
+            }
+
+            public void Dispose()
+            {
+                _owner.DisposedCount++;
+            }
+        }
+    }
 }

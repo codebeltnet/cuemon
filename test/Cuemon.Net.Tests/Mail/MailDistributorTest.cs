@@ -77,6 +77,65 @@ public class MailDistributorTest : Test
         }
     }
 
+    [Fact]
+    public async Task SendAsync_ShouldSendEveryMessage_WhenMailsCanOnlyBeEnumeratedOnce()
+    {
+        var pickupDirectory = Path.Combine(Environment.CurrentDirectory, "MailPickup", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(pickupDirectory);
+        try
+        {
+            var carrierInvocations = 0;
+            var sut = new MailDistributor(() =>
+            {
+                carrierInvocations++;
+                return new SmtpClient()
+                {
+                    DeliveryMethod = SmtpDeliveryMethod.SpecifiedPickupDirectory,
+                    PickupDirectoryLocation = pickupDirectory
+                };
+            }, 3);
+            var outbox = new Queue<MailMessage>(Enumerable.Range(1, 10).Select(CreateMailMessage));
+
+            await sut.SendAsync(Drain(outbox));
+
+            Assert.Equal(10, Directory.GetFiles(pickupDirectory).Length);
+            Assert.Equal(4, carrierInvocations);
+            Assert.Empty(outbox);
+        }
+        finally
+        {
+            Directory.Delete(pickupDirectory, true);
+        }
+    }
+
+    [Fact]
+    public async Task SendAsync_ShouldReleaseMails_WhenFilterFails()
+    {
+        var released = false;
+        var sut = new MailDistributor(() => new SmtpClient(), 3);
+
+        IEnumerable<MailMessage> Mails()
+        {
+            try
+            {
+                for (var i = 1; i <= 10; i++) { yield return CreateMailMessage(i); }
+            }
+            finally
+            {
+                released = true;
+            }
+        }
+
+        await Assert.ThrowsAsync<FormatException>(() => sut.SendAsync(Mails(), mail => mail.Subject == "5" ? throw new FormatException() : true));
+
+        Assert.True(released);
+    }
+
+    private static IEnumerable<MailMessage> Drain(Queue<MailMessage> outbox)
+    {
+        while (outbox.Count > 0) { yield return outbox.Dequeue(); }
+    }
+
     private static MailMessage CreateMailMessage(int id)
     {
         return new MailMessage("sender@example.com", $"receiver{id}@example.com", id.ToString(), $"body-{id}");

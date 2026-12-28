@@ -130,18 +130,19 @@ public static partial class ParallelFactory
     private static async Task ForEachCoreAsync<TSource, TWorker>(IEnumerable<TSource> source, AsyncActionFactory<TWorker> workerFactory, Action<AsyncWorkloadOptions> setup) where TWorker : MutableTuple<TSource>
     {
         var options = Patterns.Configure(setup);
-        var partitioner = new PartitionerEnumerable<TSource>(source, options.PartitionSize);
-
-        while (partitioner.HasPartitions)
+        using (var partitioner = new PartitionerEnumerable<TSource>(source, options.PartitionSize))
         {
-            var queue = new List<Task>();
-            foreach (var item in partitioner)
+            while (partitioner.HasPartitions)
             {
-                workerFactory.GenericArguments.Arg1 = item;
-                queue.Add(workerFactory.ExecuteMethodAsync(options.CancellationToken));
+                var queue = new List<Task>();
+                foreach (var item in partitioner)
+                {
+                    workerFactory.GenericArguments.Arg1 = item;
+                    queue.Add(workerFactory.ExecuteMethodAsync(options.CancellationToken));
+                }
+                if (queue.Count == 0) { break; }
+                await Task.WhenAll(queue).ConfigureAwait(false);
             }
-            if (queue.Count == 0) { break; }
-            await Task.WhenAll(queue).ConfigureAwait(false);
         }
     }
 }

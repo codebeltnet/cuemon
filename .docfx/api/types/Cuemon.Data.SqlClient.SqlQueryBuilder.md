@@ -67,7 +67,7 @@ var updateBuilder = new SqlQueryBuilder(
 
 string updateQuery = updateBuilder.GetQuery(QueryType.Update);
 Console.WriteLine(updateQuery);
-// UPDATE [Employees] SET[FirstName]=@FirstName,[LastName]=@LastName WHERE [EmployeeId]=@EmployeeId
+// UPDATE [Employees] SET [FirstName]=@FirstName,[LastName]=@LastName WHERE [EmployeeId]=@EmployeeId
 
 // Build a DELETE query
 var deleteBuilder = new SqlQueryBuilder(

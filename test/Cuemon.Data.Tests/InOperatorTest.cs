@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Data;
 using System.Linq;
@@ -46,5 +47,31 @@ public class InOperatorTest : Test
         {
             return new SqliteParameter(string.Concat(ParameterPrefix, index), expression);
         }
+    }
+
+    [Fact]
+    public void ToSafeResult_ShouldKeepArgumentsAndParametersInSync_WhenSourceIsChanged()
+    {
+        var source = new List<int> { 1, 2 };
+
+        var sut = new TestInOperator(() => "@id").ToSafeResult(source);
+        source.Add(3);
+
+        Assert.Equal(sut.Arguments, sut.Parameters.Select(parameter => parameter.ParameterName));
+        Assert.Equal(new object[] { 1, 2 }, sut.ToParametersArray().Select(parameter => parameter.Value));
+    }
+
+    [Fact]
+    public void ToParametersArray_ShouldReturnNewParameters_SoThatResultCanBeUsedByMoreThanOneCommand()
+    {
+        var sut = new TestInOperator(() => "@id").ToSafeResult(1, 2);
+
+        var first = sut.ToParametersArray();
+        var second = sut.ToParametersArray();
+
+        Assert.Equal(first.Select(parameter => parameter.ParameterName), second.Select(parameter => parameter.ParameterName));
+        Assert.Equal(first.Select(parameter => parameter.Value), second.Select(parameter => parameter.Value));
+        Assert.NotSame(first[0], second[0]);
+        Assert.NotSame(first[1], second[1]);
     }
 }

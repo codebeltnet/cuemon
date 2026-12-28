@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Globalization;
+using System.Data.SqlTypes;
 using System.Linq;
 using System.Reflection;
 using Cuemon.Collections.Generic;
@@ -14,6 +14,9 @@ namespace Cuemon.Data.SqlClient;
 /// </summary>
 public class SqlDataManager : DataManager
 {
+    private static readonly DateTime SmallDateTimeMinValue = new(1900, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
+    private static readonly DateTime SmallDateTimeMaxValue = new(2079, 6, 6, 23, 59, 0, DateTimeKind.Unspecified);
+
     /// <summary>
     /// Initializes a new instance of the <see cref="SqlDataManager"/> class.
     /// </summary>
@@ -85,6 +88,9 @@ public class SqlDataManager : DataManager
     /// <exception cref="ArgumentNullException">
     /// <paramref name="statement"/> cannot be null.
     /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="statement"/> is not of type <see cref="CommandType.Text"/>.
+    /// </exception>
     public int ExecuteIdentityInt32(DataStatement statement)
     {
         Validator.ThrowIfNull(statement);
@@ -104,6 +110,9 @@ public class SqlDataManager : DataManager
     /// <returns><see cref="long"/></returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="statement"/> cannot be null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="statement"/> is not of type <see cref="CommandType.Text"/>.
     /// </exception>
     public long ExecuteIdentityInt64(DataStatement statement)
     {
@@ -125,10 +134,12 @@ public class SqlDataManager : DataManager
     /// <exception cref="ArgumentNullException">
     /// <paramref name="statement"/> cannot be null.
     /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="statement"/> is not of type <see cref="CommandType.Text"/>.
+    /// </exception>
     public decimal ExecuteIdentityDecimal(DataStatement statement)
     {
         Validator.ThrowIfNull(statement);
-        Validator.ThrowIfInvalidState(statement.Type != CommandType.Text);
         if (statement.Type != CommandType.Text) { throw new ArgumentException("This method only supports CommandType.Text specifications.", nameof(statement)); }
         return ExecuteScalarAs<decimal>(new DataStatement(FormattableString.Invariant($"{statement.Text} SELECT CONVERT(NUMERIC, SCOPE_IDENTITY())"), o =>
         {
@@ -207,18 +218,28 @@ public class SqlDataManager : DataManager
 
     private static void HandleSqlDateTime(SqlParameter parameter)
     {
-        if (parameter.Value != null && DateTime.TryParse(parameter.Value.ToString(), out var dateTime))
+        if (TryGetDateTime(parameter.Value, out var dateTime))
         {
             if (dateTime == DateTime.MinValue)
             {
-                parameter.Value = parameter.SqlDbType == SqlDbType.DateTime ? DateTime.Parse("1753-01-01", CultureInfo.InvariantCulture) : DateTime.Parse("1900-01-01", CultureInfo.InvariantCulture);
+                parameter.Value = parameter.SqlDbType == SqlDbType.DateTime ? SqlDateTime.MinValue.Value : SmallDateTimeMinValue;
             }
-
-            if (dateTime == DateTime.MaxValue && parameter.SqlDbType == SqlDbType.SmallDateTime)
+            else if (dateTime == DateTime.MaxValue && parameter.SqlDbType == SqlDbType.SmallDateTime)
             {
-                parameter.Value = DateTime.Parse("2079-06-01", CultureInfo.InvariantCulture);
+                parameter.Value = SmallDateTimeMaxValue;
             }
         }
+    }
+
+    private static bool TryGetDateTime(object value, out DateTime result)
+    {
+        if (value is DateTime dateTime) // text has neither the fraction of a second that is part of DateTime.MaxValue, nor is it independent of culture
+        {
+            result = dateTime;
+            return true;
+        }
+        result = default;
+        return value != null && DateTime.TryParse(value.ToString(), out result);
     }
 
     private static SqlException ParseException(Exception exception)

@@ -30,6 +30,16 @@ public class SqlInOperatorTest : HostTest<UserSecretsHostFixture>
         }
     }
 
+    [Fact]
+    public void ToParametersArray_ShouldServeMoreThanOneCommand()
+    {
+        var sut = new SqlInOperator<int>().ToSafeResult(1, 2, 3);
+        var statement = $"SELECT COUNT(*) FROM [Production].[Product] WHERE ProductID IN ({sut})";
+
+        Assert.Equal(3, _manager.ExecuteScalarAs<int>(new DataStatement(statement, o => o.Parameters = sut.ToParametersArray())));
+        Assert.Equal(3, _manager.ExecuteScalarAs<int>(new DataStatement(statement, o => o.Parameters = sut.ToParametersArray())));
+    }
+
     public override void ConfigureServices(IServiceCollection services)
     {
         var cnn = Configuration.GetConnectionString("AdventureWorks");

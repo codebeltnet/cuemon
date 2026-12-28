@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Data;
 using Microsoft.Data.SqlClient;
 using System.Linq;
 using Cuemon.Collections.Generic;
@@ -113,6 +115,21 @@ VALUES
         Assert.Equal(296, before);
         Assert.Equal(21, affected);
         Assert.Equal(275, after);
+    }
+
+    public static IEnumerable<object[]> DateBoundaries()
+    {
+        yield return new object[] { SqlDbType.DateTime, DateTime.MinValue, new DateTime(1753, 1, 1) };
+        yield return new object[] { SqlDbType.SmallDateTime, DateTime.MinValue, new DateTime(1900, 1, 1) };
+        yield return new object[] { SqlDbType.SmallDateTime, DateTime.MaxValue, new DateTime(2079, 6, 6, 23, 59, 0) };
+        yield return new object[] { SqlDbType.SmallDateTime, new DateTime(2026, 2, 3, 4, 5, 0), new DateTime(2026, 2, 3, 4, 5, 0) };
+    }
+
+    [Theory]
+    [MemberData(nameof(DateBoundaries))]
+    public void ExecuteScalar_ShouldReturnDateWithinRangeOfSqlServer(SqlDbType type, DateTime value, DateTime expected)
+    {
+        Assert.Equal(expected, _manager.ExecuteScalar(new DataStatement("SELECT @value", o => o.Parameters = new IDataParameter[] { new SqlParameter("@value", type) { Value = value } })));
     }
 
     public override void ConfigureServices(IServiceCollection services)

@@ -66,7 +66,7 @@ public abstract class InOperator<T>
     public InOperatorResult ToSafeResult(IEnumerable<T> expressions, Func<IEnumerable<string>, string> argumentsStringConverter = null)
     {
         Validator.ThrowIfNull(expressions);
-        var elements = expressions as List<T> ?? new List<T>(expressions);
+        var elements = new List<T>(expressions); // a copy, as arguments and parameters are evaluated on demand and must stay in sync
         return new InOperatorResult(elements.Select(ArgumentsSelector), elements.Select(ParametersSelector), argumentsStringConverter);
     }
 }

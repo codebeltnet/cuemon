@@ -16,7 +16,7 @@ namespace Cuemon.Collections.Generic;
 /// Each iteration of this instance yields the next partition of the sequence, and each element of the sequence is yielded exactly once.<br/>
 /// A sequence that implements <see cref="IList{T}"/> is read by index and can change between partitions. Any other sequence is enumerated a single time, no matter the number of partitions, which makes it safe to partition a sequence that cannot be iterated more than once.<br/>
 /// An iteration never reads beyond its own partition. Enumerators obtained from this instance share the position in the sequence; disposing one of them does not affect the remaining partitions. This class is not thread-safe.<br/>
-/// The enumerator of the sequence is disposed once the sequence is known to have reached its end or has failed. Dispose this instance if the remaining partitions are abandoned and the sequence holds on to resources.
+/// The enumerator of the sequence is disposed once the sequence is known to have reached its end or has failed. Until then it remains open between partitions, including any lock or resource held by the sequence. Dispose this instance if the remaining partitions are abandoned and the sequence holds on to resources.
 /// </remarks>
 public class PartitionerEnumerable<T> : Disposable, IEnumerable<T>
 {
@@ -99,10 +99,23 @@ public class PartitionerEnumerable<T> : Disposable, IEnumerable<T>
             element = default;
             return false;
         }
-        element = _list == null ? _enumerator.Current : _list[_iteratedCount];
+        element = _list == null ? ReadCurrent() : _list[_iteratedCount];
         _hasUnreadElement = false;
         _iteratedCount++;
         return true;
+    }
+
+    private T ReadCurrent()
+    {
+        try
+        {
+            return _enumerator.Current;
+        }
+        catch
+        {
+            ReleaseEnumerator();
+            throw;
+        }
     }
 
     private bool HasUnreadElement()

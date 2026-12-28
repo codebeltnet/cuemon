@@ -25,6 +25,7 @@ public static class EnumerableExtensions
     /// <remarks>
     /// The original <paramref name="source"/> is reduced equivalent to the number of elements in the returned sequence.<br/>
     /// Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first chunk only.<br/>
+    /// Dispose the returned sequence if the remaining chunks are abandoned and <paramref name="source"/> holds on to resources, e.g., an open file.<br/>
     /// This is not equivalent to the method of the same name from <c>System.Linq</c> (.NET 6 and later), which returns a sequence of arrays. In contrast, this method provides the elements of a chunk one at a time without buffering them.<br/>
     /// When both namespaces are imported, a call that specifies <paramref name="size"/> is ambiguous to the compiler; <see cref="ToPartitioner{T}"/> provides the same partitions and does not have this limitation.
     /// </remarks>
@@ -198,7 +199,7 @@ public static class EnumerableExtensions
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="partitionSize" /> is lower than or equal to 0.
     /// </exception>
-    /// <remarks>Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first partition only.</remarks>
+    /// <remarks>Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first partition only. Dispose the returned sequence if the remaining partitions are abandoned and <paramref name="source"/> holds on to resources, e.g., an open file.</remarks>
     public static PartitionerEnumerable<T> ToPartitioner<T>(this IEnumerable<T> source, int partitionSize = 128)
     {
         return new PartitionerEnumerable<T>(source, partitionSize);

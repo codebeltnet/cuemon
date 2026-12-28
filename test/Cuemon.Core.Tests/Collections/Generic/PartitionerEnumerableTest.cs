@@ -438,6 +438,23 @@ public class PartitionerEnumerableTest : Test
     }
 
     [Fact]
+    public void GetEnumerator_ShouldSurfaceExceptionAndReleaseSource_WhenElementCannotBeRetrieved()
+    {
+        var source = new TrackingEnumerable<int>(Enumerate(6)) { UnavailableElement = 2 };
+        var sut = new PartitionerEnumerable<int>(source, 3);
+        var delivered = new List<int>();
+
+        Assert.Throws<IOException>(() => { foreach (var element in sut) { delivered.Add(element); } });
+
+        Assert.Equal(new[] { 1 }, delivered);
+        Assert.Equal(1, sut.IteratedCount);
+        Assert.Equal(1, source.DisposedCount);
+        Assert.False(sut.HasPartitions);
+        Assert.Empty(sut);
+        Assert.Equal(1, source.EnumeratorCount);
+    }
+
+    [Fact]
     public void HasPartitions_ShouldSurfaceExceptionAndReleaseSource_WhenSourceFailsRightAfterFullPartition()
     {
         var source = new TrackingEnumerable<int>(FailAfter(3));
@@ -567,6 +584,8 @@ public class PartitionerEnumerableTest : Test
             _source = source;
         }
 
+        public int? UnavailableElement { get; set; }
+
         public int EnumeratorCount { get; private set; }
 
         public int ReadCount { get; private set; }
@@ -595,7 +614,14 @@ public class PartitionerEnumerableTest : Test
                 _enumerator = enumerator;
             }
 
-            public T Current => _enumerator.Current;
+            public T Current
+            {
+                get
+                {
+                    if (_owner.ReadCount == _owner.UnavailableElement) { throw new IOException("The element is not available."); }
+                    return _enumerator.Current;
+                }
+            }
 
             object IEnumerator.Current => Current;
 

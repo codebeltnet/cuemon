@@ -21,7 +21,7 @@ public static class CollectionExtensions
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="partitionSize" /> is lower than or equal to 0.
     /// </exception>
-    /// <remarks>Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first partition only.</remarks>
+    /// <remarks>Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first partition only. Dispose the returned sequence if the remaining partitions are abandoned and <paramref name="collection"/> holds on to resources.</remarks>
     public static PartitionerCollection<T> ToPartitioner<T>(this ICollection<T> collection, int partitionSize = 128)
     {
         Validator.ThrowIfNull(collection);

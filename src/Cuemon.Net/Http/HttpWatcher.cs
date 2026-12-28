@@ -64,13 +64,15 @@ public class HttpWatcher : Watcher
 
     private string EntityTag { get; set; }
 
+    private DateTime? LastModified { get; set; }
+
     /// <summary>
     /// Handles the signaling of this <see cref="HttpWatcher"/>.
     /// </summary>
     /// <returns>The task object representing the asynchronous operation.</returns>
     protected override async Task HandleSignalingAsync()
     {
-        await _asyncLocker.WaitAsync();
+        await _asyncLocker.WaitAsync().ConfigureAwait(false);
         try
         {
             var listenerHeader = $"Cuemon.Net.Http.HttpWatcher; Interval={Period.TotalSeconds} seconds";
@@ -111,7 +113,7 @@ public class HttpWatcher : Watcher
 
     private async Task FetchUsingHttpHeadAsync(HttpManager manager)
     {
-        using (var response = await manager.HttpHeadAsync(Location))
+        using (var response = await manager.HttpHeadAsync(Location).ConfigureAwait(false))
         {
             var utcLastModified = response.Content.Headers.LastModified?.UtcDateTime;
             var etag = response.Headers.ETag;
@@ -119,22 +121,17 @@ public class HttpWatcher : Watcher
             var hasEntityTag = !string.IsNullOrEmpty(etag?.Tag);
             var invalidState = !hasUtcLastModified && !hasEntityTag;
             if (invalidState) { throw new InvalidOperationException("Neither Last-Modified or ETag header was available doing the request. Unable to proceed."); }
-            if (hasUtcLastModified)
+            var currentEntityTag = hasEntityTag ? etag.Tag : null;
+            var hasChanged = (hasUtcLastModified && LastModified.HasValue && LastModified != utcLastModified) ||
+                             (hasEntityTag && EntityTag != null && !EntityTag.Equals(currentEntityTag, StringComparison.Ordinal)); // a header seen for the first time is a baseline; an entity tag is case-sensitive
+            if (hasUtcLastModified) { SetUtcLastModified(utcLastModified.Value); }
+            if (hasChanged)
             {
-                SetUtcLastModified(utcLastModified.Value);
+                if (!hasUtcLastModified) { SetUtcLastModified(DateTime.UtcNow); }
                 OnChangedRaised();
             }
-            else
-            {
-                var currentEntityTag = etag.Tag;
-                EntityTag ??= currentEntityTag;
-                if (!EntityTag.Equals(currentEntityTag, StringComparison.OrdinalIgnoreCase))
-                {
-                    SetUtcLastModified(DateTime.UtcNow);
-                    OnChangedRaised();
-                }
-                EntityTag = currentEntityTag;
-            }
+            LastModified = hasChanged ? utcLastModified : utcLastModified ?? LastModified; // a header missing from a changed resource belongs to the previous version, and must not be compared again
+            EntityTag = hasChanged ? currentEntityTag : currentEntityTag ?? EntityTag;
         }
     }
 }

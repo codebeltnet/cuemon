@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Cuemon.Runtime;
@@ -64,13 +65,17 @@ public class DatabaseWatcher : Watcher
                 if (Connection.State != ConnectionState.Open) { Connection.Open(); }
 
                 var checksums = new List<long>();
+                var hasher = HashFactory.CreateFnv64();
+                var row = new List<byte>(); // reused by the rows of this signal only
                 using (var reader = ReaderFactory.Invoke(Connection))
                 {
                     while (reader.Read())
                     {
                         var readerValues = new object[reader.FieldCount];
                         reader.GetValues(readerValues);
-                        checksums.Add(Generate.HashCode64(readerValues.Where(o => o != DBNull.Value).Select(o => o.ToString())));
+                        row.Clear();
+                        foreach (var value in readerValues) { AppendValue(row, value, hasher); }
+                        checksums.Add(hasher.ComputeHash(row.ToArray()).To(hash => BitConverter.ToInt64(hash, 0)));
                     }
                 }
 
@@ -90,5 +95,46 @@ public class DatabaseWatcher : Watcher
             }
         }
         return Task.CompletedTask;
+    }
+
+    private static void AppendValue(List<byte> row, object value, Hash hasher)
+    {
+        if (value == null || value == DBNull.Value)
+        {
+            row.AddRange(Convertible.GetBytes(-1)); // keeps the position of a missing value, and tells it from an empty one
+            return;
+        }
+        if (value is byte[] bytes)
+        {
+            row.AddRange(Convertible.GetBytes(bytes.Length));
+            row.AddRange(hasher.ComputeHash(bytes).GetBytes()); // a large value is not copied
+            return;
+        }
+        var text = ToInvariantString(value) ?? string.Empty; // a custom type may return null
+        row.AddRange(Convertible.GetBytes(text.Length)); // keeps the boundary between two values
+        row.AddRange(Convertible.GetBytes(text));
+    }
+
+    private static string ToInvariantString(object value)
+    {
+        switch (value)
+        {
+            case DateTime dateTime:
+                return dateTime.ToString("O", CultureInfo.InvariantCulture);
+            case DateTimeOffset dateTimeOffset:
+                return dateTimeOffset.ToString("O", CultureInfo.InvariantCulture);
+#if NET10_0_OR_GREATER
+            case TimeOnly timeOnly:
+                return timeOnly.ToString("O", CultureInfo.InvariantCulture); // the default format has no seconds
+#endif
+            case double number:
+                return number.ToString("R", CultureInfo.InvariantCulture);
+            case float number:
+                return number.ToString("R", CultureInfo.InvariantCulture);
+            case IFormattable formattable:
+                return formattable.ToString(null, CultureInfo.InvariantCulture);
+            default:
+                return value.ToString();
+        }
     }
 }

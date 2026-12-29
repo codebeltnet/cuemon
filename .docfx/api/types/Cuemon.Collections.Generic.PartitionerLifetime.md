@@ -4,9 +4,9 @@ example:
 - *content
 ---
 
-Choose the lifetime by what the sequence can do. `Transient`, the default, enumerates the sequence again for each partition and releases it in between. `Scoped` enumerates it a single time and keeps it open.
+Choose the lifetime by what the sequence can do. `Transient`, the default, enumerates the sequence again for each partition and releases it in between. `Scoped` enumerates it a single time and keeps it open until the end is found, the sequence fails, or the partitioner is disposed; wrap a `Scoped` partitioner in `using` so its enumerator is released if remaining partitions are abandoned.
 
-The first part of the example iterates a sequence that reports when it is opened, read and closed. With `Transient`, the sequence is always closed when a batch is processed, so a file could be moved or a lock taken at that point; the price is that every line is read twice. With `Scoped`, each element is read once, but the sequence is still open while the first batch is processed.
+The first part of the example iterates a sequence that reports when it is opened, read and closed. With `Transient`, the sequence is always closed when a batch is processed, so a file could be moved or a lock taken at that point; the price is repeated enumeration (every line in this three-line sequence is read twice). With `Scoped`, each element is read once, but the sequence is still open while the first batch is processed.
 
 The second part empties a queue. A message that has left the queue cannot be read again, so `Transient` loses three of the five messages without an exception, while `Scoped` provides them all. For the loops of <xref:Cuemon.Threading.ParallelFactory>, the same choice is made with `AsyncWorkloadOptions.PartitionLifetime`.
 

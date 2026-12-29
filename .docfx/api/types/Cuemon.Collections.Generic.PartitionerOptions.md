@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-`PartitionerOptions` configures one partitioner through the `setup` delegate, and all of them through its static defaults. Assign the defaults once, when the application starts. A partitioner uses the values that apply when it is created: a later change of the defaults does not affect it, and a value that is specified by `setup` always takes precedence.
+`PartitionerOptions` configures a single partitioner through the `setup` delegate, and new partitioners through its static defaults (`DefaultPartitionSize`, initially `128`, and `DefaultPartitionLifetime`, initially `PartitionerLifetime.Transient`). Assign the defaults once, when the application starts; an invalid `DefaultPartitionSize` (`<= 0`) throws `ArgumentOutOfRangeException` and an undefined `DefaultPartitionLifetime` throws `InvalidEnumArgumentException`. A partitioner captures the values that apply when it is created: a later change of the defaults does not affect it, and a value specified by `setup` always takes precedence.
 
 A `setup` delegate can be shared by partitioners that need the same configuration, as `exports` in the following example. Be careful with `PartitionerLifetime.Scoped` as the default: every partitioner that relies on it must be disposed if its remaining partitions are abandoned.
 

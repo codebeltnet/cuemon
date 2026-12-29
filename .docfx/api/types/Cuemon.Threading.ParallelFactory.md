@@ -27,7 +27,7 @@ ParallelFactory.ForEach(items, item =>
 <div class="docfx-run-actions" data-example-id="108e4b7459222a698ecba7d7"><a href="~/run-actions/108e4b7459222a698ecba7d7/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/108e4b7459222a698ecba7d7/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->
 
-The loops that iterate over a sequence do so in partitions, and enumerate the sequence once per partition by default. Select `PartitionerLifetime.Scoped` for a sequence that can only be read once; otherwise elements are lost. This applies to `ForEach`, `ForEachResult`, `ForEachAsync` and `ForEachResultAsync`. The size and lifetime of a loop are configured by `setup` alone, and are not affected by the static defaults of `PartitionerOptions`. The following example processes every job in a queue, and provides the results in the order of the queue.
+The loops that iterate over a sequence do so in partitions, and use `PartitionerLifetime.Transient` by default to enumerate the sequence once per partition. Select `PartitionerLifetime.Scoped` for a sequence that can only be read once; otherwise elements are lost or a subsequent enumeration fails. This applies to `ForEach`, `ForEachResult`, `ForEachAsync`, and `ForEachResultAsync`. The size and lifetime of a loop are configured by `setup` alone (`AsyncWorkloadOptions` / `AsyncTaskFactoryOptions`), and are not affected by the static defaults of `PartitionerOptions`; `ParallelFactory` owns and disposes the internal partitioner, though under `Scoped` the source can remain open while workers execute. The following example processes every job in a queue, and provides the results in the order of the queue.
 
 ```csharp
 // Program.cs

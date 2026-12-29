@@ -38,7 +38,7 @@ while (partitioner.HasPartitions)
 <div class="docfx-run-actions" data-example-id="59f266260131a85ff16dd627"><a href="~/run-actions/59f266260131a85ff16dd627/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/59f266260131a85ff16dd627/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->
 
-By default, the sequence is enumerated once per partition, which requires that it provides the same elements each time. A sequence that can only be enumerated once needs `PartitionerLifetime.Scoped`, which enumerates it a single time. The following example uses it to empty a queue in batches of two; every message is part of exactly one batch. An iteration takes no more elements than its own batch; `HasPartitions` reads one element ahead and keeps it for the next batch.
+By default (`PartitionerLifetime.Transient`), the sequence is enumerated once per partition, which requires that it provides the same elements each time. A sequence that can only be enumerated once needs `PartitionerLifetime.Scoped`, which enumerates it a single time; dispose the partitioner (here via `using`) so the source enumerator is released if remaining batches are abandoned. The following example uses `Scoped` to empty a queue in batches of two; every message is part of exactly one batch. An iteration takes no more elements than its own batch; `HasPartitions` reads one element ahead and keeps it for the next batch.
 
 ```csharp
 // Program.cs

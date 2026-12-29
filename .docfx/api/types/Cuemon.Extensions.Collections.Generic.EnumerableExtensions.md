@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-`EnumerableExtensions` provides extension methods for `IEnumerable<T>` including chunking, shuffling, ordering, pagination, and materialization. This example starts with an `int[] { 4, 1, 3, 2 }` and applies `Chunk` to take the first chunk, which holds all elements because the default size is 128, `Shuffle` with both random and deterministic seeds, `OrderAscending` and `OrderDescending` for sorted output, `RandomOrDefault` for element selection, and `Yield` to wrap a single value. It also demonstrates `ToDictionary` from `KeyValuePair` sequences, `ToPartitioner` for partitioned iteration, and `ToPagination`/`ToPaginationList` for page-based access. Console output confirms each operation's results, such as the number of elements in the first chunk (`4`), sorted order (`1, 2, 3, 4`), and dictionary value for key `"beta"`.
+`EnumerableExtensions` provides extension methods for `IEnumerable<T>` including chunking, shuffling, ordering, pagination, and materialization. This example starts with an `int[] { 4, 1, 3, 2 }` and applies `Chunk` to take the first chunk, which holds all elements because the default size is 128, `Shuffle` using both the default randomizer and a deterministic randomizer delegate, `OrderAscending` and `OrderDescending` for sorted output, `RandomOrDefault` for element selection, and `Yield` to wrap a single value. It also demonstrates `ToDictionary` from `KeyValuePair` sequences, `ToPartitioner` for partitioned iteration, and `ToPagination`/`ToPaginationList` for page-based access. Console output confirms each operation's results, such as the number of elements in the first chunk (`4`), sorted order (`1, 2, 3, 4`), and dictionary value for key `"beta"`.
 
 ```csharp
 // Program.cs
@@ -28,7 +28,7 @@ var dictionary = CuemonEnumerableExtensions.ToDictionary(new[]
     new KeyValuePair<string, int>("alpha", 1),
     new KeyValuePair<string, int>("beta", 2)
 });
-var partitioner = values.ToPartitioner().ToList();
+var partitioner = values.AsEnumerable().ToPartitioner().ToList();
 var pagination = values.ToPagination(() => values.Length).ToList();
 var paginationList = values.ToPaginationList(() => values.Length);
 
@@ -46,7 +46,7 @@ Console.WriteLine(paginationList.Count);
 ```
 
 <!-- docfx-run-actions:start -->
-<div class="docfx-run-actions" data-example-id="b25a3b0de8bbae507cb7dbc7"><a href="~/run-actions/b25a3b0de8bbae507cb7dbc7/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/b25a3b0de8bbae507cb7dbc7/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<div class="docfx-run-actions" data-example-id="01ab2721d3ac931bb3dee8b4"><a href="~/run-actions/01ab2721d3ac931bb3dee8b4/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/01ab2721d3ac931bb3dee8b4/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->
 
 Use `setup` to configure the size of a chunk, and the lifetime when the sequence can only be read once. The delegate also makes the call distinguishable from `Enumerable.Chunk` of .NET, so both namespaces can be imported. The following example writes the lines of a reader in chunks of two; the reader moves on when it is read, and cannot start over.

@@ -25,7 +25,7 @@ Console.WriteLine(partitioner.PartitionsCount);
 <div class="docfx-run-actions" data-example-id="d214da0debb708b5f09b92cd"><a href="~/run-actions/d214da0debb708b5f09b92cd/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/d214da0debb708b5f09b92cd/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->
 
-Use `setup` to configure the size of the partitions. With the default lifetime, the collection is only enumerated while a partition is iterated, so it can be modified in between. In the following example, the last subscriber leaves while the first partition is processed. Elements that are added or removed do not change `PartitionsCount` and `Remaining`, which are calculated from the number of elements when the partitioner was created.
+Use `setup` to configure the size of the partitions. With the default `PartitionerLifetime.Transient` lifetime, the collection is only enumerated while a partition is iterated, so a non-indexed collection such as `LinkedList<T>` can be modified in between (whereas `PartitionerLifetime.Scoped` would invalidate the shared enumerator). In the following example, the last subscriber leaves while the first partition is processed. Elements that are added or removed do not change `Count`, `PartitionsCount`, and `Remaining`, which are calculated from the number of elements when the partitioner was created.
 
 ```csharp
 // Program.cs

@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-The following example shows how to partition a list of 300 numbers with `PartitionerCollection`. The size of a partition is not specified, so the default of 128 applies. The collection is counted up front, which makes it possible to tell how many partitions and items remain.
+The following example shows how to partition a list of 300 numbers with `PartitionerCollection<T>`. The size of a partition is not specified, so the default of 128 applies. The collection is counted up front, which makes it possible to tell how many partitions and items remain.
 
 ```csharp
 // Program.cs
@@ -38,7 +38,7 @@ while (partitioner.HasPartitions)
 <div class="docfx-run-actions" data-example-id="25ccd47bbe06d3743f1abd8f"><a href="~/run-actions/25ccd47bbe06d3743f1abd8f/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/25ccd47bbe06d3743f1abd8f/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->
 
-Use `setup` to configure the size, and `CurrentPartition` to report progress while a partition is processed. The number is calculated from the elements that were provided, so no counter is needed. `Remaining` and `PartitionsCount` are calculated from the number of elements when the partitioner was created.
+Use `setup` to configure the size, and `CurrentPartition` to report progress while a partition is processed. `CurrentPartition` is one-based (starting at `0` before the first element is provided) and is calculated from `IteratedCount` and `PartitionSize`, so no counter is needed. `Count` is read once at construction, so `Remaining` and `PartitionsCount` are calculated from that initial count.
 
 ```csharp
 // Program.cs

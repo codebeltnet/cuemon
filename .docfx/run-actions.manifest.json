@@ -88,6 +88,27 @@
       }
     },
     {
+      "id": "01ab2721d3ac931bb3dee8b4",
+      "exampleId": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions#1",
+      "uid": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Extensions.Collections.Generic@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Extensions.Collections.Generic;\nusing CuemonEnumerableExtensions = Cuemon.Extensions.Collections.Generic.EnumerableExtensions;\n\nvar values = new[] { 4, 1, 3, 2 };\nvar chunked = CuemonEnumerableExtensions.Chunk(values).ToList();\nvar shuffled = CuemonEnumerableExtensions.Shuffle(values).ToArray();\nvar deterministicShuffle = CuemonEnumerableExtensions.Shuffle(values, (min, max) => min).ToArray();\nvar ascending = values.OrderAscending().ToArray();\nvar ascendingWithComparer = values.OrderAscending(Comparer<int>.Default).ToArray();\nvar descending = CuemonEnumerableExtensions.OrderDescending(values).ToArray();\nvar random = values.RandomOrDefault();\nvar yielded = 5.Yield().Single();\nvar dictionary = CuemonEnumerableExtensions.ToDictionary(new[]\n{\n    new KeyValuePair<string, int>(\"alpha\", 1),\n    new KeyValuePair<string, int>(\"beta\", 2)\n});\nvar partitioner = values.AsEnumerable().ToPartitioner().ToList();\nvar pagination = values.ToPagination(() => values.Length).ToList();\nvar paginationList = values.ToPaginationList(() => values.Length);\n\nConsole.WriteLine(chunked.Count);\nConsole.WriteLine(shuffled.Length + deterministicShuffle.Length);\nConsole.WriteLine(string.Join(\", \", ascending));\nConsole.WriteLine(string.Join(\", \", ascendingWithComparer));\nConsole.WriteLine(string.Join(\", \", descending));\nConsole.WriteLine(random);\nConsole.WriteLine(yielded);\nConsole.WriteLine(dictionary[\"beta\"]);\nConsole.WriteLine(partitioner.Count);\nConsole.WriteLine(pagination.Count);\nConsole.WriteLine(paginationList.Count);"
+      }
+    },
+    {
       "id": "023ab0ec6b67d9348ca5655e",
       "exampleId": "Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationOptions#1",
       "uid": "Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationOptions",
@@ -7950,27 +7971,6 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Collections.Generic;\n\nstring[] fruits = [\"apple\", \"pear\", \"banana\", \"kiwi\"];\n\n// Create a dynamic comparer that sorts by string length\nIComparer<string> lengthComparer = DynamicComparer.Create<string>((x, y) =>\n    x.Length.CompareTo(y.Length));\n\nArray.Sort(fruits, lengthComparer);\nConsole.WriteLine(string.Join(\", \", fruits));\n\n// Create a comparer that sorts descending\nIComparer<string> descendingComparer = DynamicComparer.Create<string>((x, y) =>\n    string.Compare(y, x, StringComparison.Ordinal));\n\nArray.Sort(fruits, descendingComparer);\nConsole.WriteLine(string.Join(\", \", fruits));"
-      }
-    },
-    {
-      "id": "b25a3b0de8bbae507cb7dbc7",
-      "exampleId": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions#1",
-      "uid": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Extensions.Collections.Generic@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Extensions.Collections.Generic;\nusing CuemonEnumerableExtensions = Cuemon.Extensions.Collections.Generic.EnumerableExtensions;\n\nvar values = new[] { 4, 1, 3, 2 };\nvar chunked = CuemonEnumerableExtensions.Chunk(values).ToList();\nvar shuffled = CuemonEnumerableExtensions.Shuffle(values).ToArray();\nvar deterministicShuffle = CuemonEnumerableExtensions.Shuffle(values, (min, max) => min).ToArray();\nvar ascending = values.OrderAscending().ToArray();\nvar ascendingWithComparer = values.OrderAscending(Comparer<int>.Default).ToArray();\nvar descending = CuemonEnumerableExtensions.OrderDescending(values).ToArray();\nvar random = values.RandomOrDefault();\nvar yielded = 5.Yield().Single();\nvar dictionary = CuemonEnumerableExtensions.ToDictionary(new[]\n{\n    new KeyValuePair<string, int>(\"alpha\", 1),\n    new KeyValuePair<string, int>(\"beta\", 2)\n});\nvar partitioner = values.ToPartitioner().ToList();\nvar pagination = values.ToPagination(() => values.Length).ToList();\nvar paginationList = values.ToPaginationList(() => values.Length);\n\nConsole.WriteLine(chunked.Count);\nConsole.WriteLine(shuffled.Length + deterministicShuffle.Length);\nConsole.WriteLine(string.Join(\", \", ascending));\nConsole.WriteLine(string.Join(\", \", ascendingWithComparer));\nConsole.WriteLine(string.Join(\", \", descending));\nConsole.WriteLine(random);\nConsole.WriteLine(yielded);\nConsole.WriteLine(dictionary[\"beta\"]);\nConsole.WriteLine(partitioner.Count);\nConsole.WriteLine(pagination.Count);\nConsole.WriteLine(paginationList.Count);"
       }
     },
     {

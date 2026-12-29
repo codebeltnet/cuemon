@@ -25,10 +25,15 @@ public class PartitionerCollection<T> : PartitionerEnumerable<T>, IReadOnlyColle
     /// <exception cref="ArgumentException">
     /// <paramref name="setup"/> failed to configure an instance of <see cref="PartitionerOptions"/> in a valid state.
     /// </exception>
-    public PartitionerCollection(ICollection<T> source, Action<PartitionerOptions> setup = null) : base(source, setup)
+    public PartitionerCollection(ICollection<T> source, Action<PartitionerOptions> setup = null) : base(ValidateSource(source), setup)
+    {
+        Count = source.Count;
+    }
+
+    private static ICollection<T> ValidateSource(ICollection<T> source)
     {
         Validator.ThrowIfNull(source);
-        Count = source.Count;
+        return source;
     }
 
     /// <summary>

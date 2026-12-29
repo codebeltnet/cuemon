@@ -152,6 +152,20 @@ public class PartitionerCollectionTest : Test
     }
 
     [Fact]
+    public void Ctor_ShouldThrowArgumentNullException_WhenSourceIsNull_BeforeValidatingSetup()
+    {
+        var setupInvoked = false;
+        var ex = Assert.Throws<ArgumentNullException>(() => new PartitionerCollection<int>(null, o =>
+        {
+            setupInvoked = true;
+            o.PartitionSize = 0;
+        }));
+
+        Assert.Equal("source", ex.ParamName);
+        Assert.False(setupInvoked);
+    }
+
+    [Fact]
     public void Ctor_ShouldInvokeSetupOnce_AndCaptureConfiguration()
     {
         var invocations = 0;

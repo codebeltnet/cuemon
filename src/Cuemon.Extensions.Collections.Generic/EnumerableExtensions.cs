@@ -10,30 +10,50 @@ namespace Cuemon.Extensions.Collections.Generic;
 public static class EnumerableExtensions
 {
     /// <summary>
-    /// Returns a chunked <see cref="IEnumerable{T}"/> sequence with a maximum of the specified <paramref name="size"/>. Default is 128.
+    /// Returns a chunked <see cref="IEnumerable{T}"/> sequence with a maximum of <see cref="PartitionerOptions.PartitionSize"/> elements per chunk.
+    /// </summary>
+    /// <typeparam name="T">The type of the elements of <paramref name="source" />.</typeparam>
+    /// <param name="source">An <see cref="IEnumerable{T}" /> to extend.</param>
+    /// <param name="setup">The <see cref="PartitionerOptions"/> which may be configured.</param>
+    /// <returns>A <see cref="PartitionerEnumerable{T}" /> that, each time it is iterated, provides the next elements from the <paramref name="source" /> sequence; never more than <see cref="PartitionerOptions.PartitionSize"/>.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="source"/> cannot be null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="setup"/> failed to configure an instance of <see cref="PartitionerOptions"/> in a valid state.
+    /// </exception>
+    /// <remarks>
+    /// Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first chunk only.<br/>
+    /// With <see cref="PartitionerLifetime.Transient"/>, the <paramref name="source"/> is enumerated once per chunk and is released when the iteration of the chunk ends. It must provide the same elements each time; elements are lost if reading consumes it, e.g., a queue that is emptied.<br/>
+    /// Set <see cref="PartitionerOptions.PartitionLifetime"/> to <see cref="PartitionerLifetime.Scoped"/> for a <paramref name="source"/> that can only be read once, and dispose the returned sequence if the remaining chunks are abandoned.<br/>
+    /// This is not equivalent to the method of the same name from <c>System.Linq</c> (.NET 6 and later), which returns a sequence of arrays. In contrast, this method provides the elements of a chunk one at a time without buffering them. Both namespaces can be imported when this method is called without arguments or with a <paramref name="setup"/>.
+    /// </remarks>
+    public static PartitionerEnumerable<T> Chunk<T>(this IEnumerable<T> source, Action<PartitionerOptions> setup = null)
+    {
+        Validator.ThrowIfNull(source);
+        return new PartitionerEnumerable<T>(source, setup);
+    }
+
+    /// <summary>
+    /// Returns a chunked <see cref="IEnumerable{T}"/> sequence with a maximum of the specified <paramref name="size"/> that uses <see cref="PartitionerLifetime.Transient"/>.
     /// </summary>
     /// <typeparam name="T">The type of the elements of <paramref name="source" />.</typeparam>
     /// <param name="source">An <see cref="IEnumerable{T}" /> to extend.</param>
     /// <param name="size">The amount of elements to process at a time.</param>
     /// <returns>A <see cref="PartitionerEnumerable{T}" /> that, each time it is iterated, provides the next elements from the <paramref name="source" /> sequence; never more than the specified <paramref name="size" />.</returns>
     /// <exception cref="ArgumentNullException">
-    /// <paramref name="source"/> is null.
+    /// <paramref name="source"/> cannot be null.
     /// </exception>
-    /// <exception cref="ArgumentException">
-    /// <paramref name="size"/> is less or equal to 0.
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="size"/> is lower than or equal to 0.
     /// </exception>
-    /// <remarks>
-    /// The original <paramref name="source"/> is reduced equivalent to the number of elements in the returned sequence.<br/>
-    /// Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first chunk only.<br/>
-    /// Dispose the returned sequence if the remaining chunks are abandoned and <paramref name="source"/> holds on to resources, e.g., an open file.<br/>
-    /// This is not equivalent to the method of the same name from <c>System.Linq</c> (.NET 6 and later), which returns a sequence of arrays. In contrast, this method provides the elements of a chunk one at a time without buffering them.<br/>
-    /// When both namespaces are imported, a call that specifies <paramref name="size"/> is ambiguous to the compiler; <see cref="ToPartitioner{T}"/> provides the same partitions and does not have this limitation.
-    /// </remarks>
-    public static PartitionerEnumerable<T> Chunk<T>(this IEnumerable<T> source, int size = 128)
+    /// <remarks>When <c>System.Linq</c> is also imported (.NET 6 and later), a call to this method as an extension is ambiguous to the compiler; the overload accepting <see cref="PartitionerOptions"/> does not have this limitation.</remarks>
+    [Obsolete("Use the overload accepting Action<PartitionerOptions> and configure the PartitionSize property instead.")]
+    public static PartitionerEnumerable<T> Chunk<T>(this IEnumerable<T> source, int size)
     {
         Validator.ThrowIfNull(source);
         Validator.ThrowIfLowerThanOrEqual(size, 0, nameof(size));
-        return new PartitionerEnumerable<T>(source, size);
+        return new PartitionerEnumerable<T>(source, FromPartitionSize(size));
     }
 
     /// <summary>
@@ -193,16 +213,36 @@ public static class EnumerableExtensions
     /// Extends the specified <paramref name="source"/> to support iterating in partitions.
     /// </summary>
     /// <typeparam name="T">The type of elements in the <paramref name="source"/>.</typeparam>
-    /// <param name="source">An <see cref="IEnumerable{T}" /> to extend.</param>
+    /// <param name="source">The <see cref="IEnumerable{T}"/> to extend.</param>
+    /// <param name="setup">The <see cref="PartitionerOptions"/> which may be configured.</param>
+    /// <returns>An instance of <see cref="PartitionerEnumerable{T}"/>.</returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="setup"/> failed to configure an instance of <see cref="PartitionerOptions"/> in a valid state.
+    /// </exception>
+    /// <remarks>
+    /// Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first partition only. If <paramref name="source"/> is <c>null</c>, it is treated as an empty sequence.<br/>
+    /// Set <see cref="PartitionerOptions.PartitionLifetime"/> to <see cref="PartitionerLifetime.Scoped"/> for a <paramref name="source"/> that can only be read once, and dispose the returned sequence if the remaining partitions are abandoned.
+    /// </remarks>
+    public static PartitionerEnumerable<T> ToPartitioner<T>(this IEnumerable<T> source, Action<PartitionerOptions> setup = null)
+    {
+        return new PartitionerEnumerable<T>(source, setup);
+    }
+
+    /// <summary>
+    /// Extends the specified <paramref name="source"/> to support iterating in partitions of the specified <paramref name="partitionSize"/> that uses <see cref="PartitionerLifetime.Transient"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of elements in the <paramref name="source"/>.</typeparam>
+    /// <param name="source">The <see cref="IEnumerable{T}"/> to extend.</param>
     /// <param name="partitionSize">The size of the partitions.</param>
     /// <returns>An instance of <see cref="PartitionerEnumerable{T}"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="partitionSize" /> is lower than or equal to 0.
     /// </exception>
-    /// <remarks>Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first partition only. Dispose the returned sequence if the remaining partitions are abandoned and <paramref name="source"/> holds on to resources, e.g., an open file.</remarks>
-    public static PartitionerEnumerable<T> ToPartitioner<T>(this IEnumerable<T> source, int partitionSize = 128)
+    [Obsolete("Use the overload accepting Action<PartitionerOptions> and configure the PartitionSize property instead.")]
+    public static PartitionerEnumerable<T> ToPartitioner<T>(this IEnumerable<T> source, int partitionSize)
     {
-        return new PartitionerEnumerable<T>(source, partitionSize);
+        Validator.ThrowIfLowerThanOrEqual(partitionSize, 0, nameof(partitionSize));
+        return new PartitionerEnumerable<T>(source, FromPartitionSize(partitionSize));
     }
 
     /// <summary>
@@ -229,5 +269,14 @@ public static class EnumerableExtensions
     public static PaginationList<T> ToPaginationList<T>(this IEnumerable<T> source, Func<int> totalElementCounter, Action<PaginationOptions> setup = null)
     {
         return new PaginationList<T>(source, totalElementCounter, setup);
+    }
+
+    internal static Action<PartitionerOptions> FromPartitionSize(int partitionSize) // the contract of the overloads that accept a size: unaffected by the application-wide defaults
+    {
+        return o =>
+        {
+            o.PartitionSize = partitionSize;
+            o.PartitionLifetime = PartitionerLifetime.Transient;
+        };
     }
 }

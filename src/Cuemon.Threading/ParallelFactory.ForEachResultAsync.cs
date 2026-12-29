@@ -5,7 +5,6 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Cuemon.Collections.Generic;
 
 namespace Cuemon.Threading;
 public static partial class ParallelFactory
@@ -20,6 +19,7 @@ public static partial class ParallelFactory
     /// <param name="setup">The <see cref="AsyncWorkloadOptions"/> which may be configured.</param>
     /// <returns>A <see cref="Task" /> that represents the asynchronous operation.
     /// The task result contains an <see cref="IReadOnlyCollection{TResult}" /> where the return value of the function delegate <paramref name="worker" /> is stored in the same sequential order as <paramref name="source" />.</returns>
+    /// <remarks>By default, the <paramref name="source"/> is enumerated once per partition and must provide the same elements each time. Set <see cref="AsyncWorkloadOptions.PartitionLifetime"/> to <see cref="Cuemon.Collections.Generic.PartitionerLifetime.Scoped"/> for a <paramref name="source"/> that can only be read once; it can then remain open while workers are executing. See the remarks of <see cref="ParallelFactory"/> for the limitations of each lifetime.</remarks>
     public static Task<IReadOnlyCollection<TResult>> ForEachResultAsync<TSource, TResult>(IEnumerable<TSource> source, Func<TSource, CancellationToken, Task<TResult>> worker, Action<AsyncWorkloadOptions> setup = null)
     {
         Validator.ThrowIfNull(source);
@@ -39,6 +39,7 @@ public static partial class ParallelFactory
     /// <param name="setup">The <see cref="AsyncWorkloadOptions"/> which may be configured.</param>
     /// <returns>A <see cref="Task" /> that represents the asynchronous operation.
     /// The task result contains an <see cref="IReadOnlyCollection{TResult}" /> where the return value of the function delegate <paramref name="worker" /> is stored in the same sequential order as <paramref name="source" />.</returns>
+    /// <remarks>By default, the <paramref name="source"/> is enumerated once per partition and must provide the same elements each time. Set <see cref="AsyncWorkloadOptions.PartitionLifetime"/> to <see cref="Cuemon.Collections.Generic.PartitionerLifetime.Scoped"/> for a <paramref name="source"/> that can only be read once; it can then remain open while workers are executing. See the remarks of <see cref="ParallelFactory"/> for the limitations of each lifetime.</remarks>
     public static Task<IReadOnlyCollection<TResult>> ForEachResultAsync<TSource, T, TResult>(IEnumerable<TSource> source, Func<TSource, T, CancellationToken, Task<TResult>> worker, T arg, Action<AsyncWorkloadOptions> setup = null)
     {
         Validator.ThrowIfNull(source);
@@ -60,6 +61,7 @@ public static partial class ParallelFactory
     /// <param name="setup">The <see cref="AsyncWorkloadOptions"/> which may be configured.</param>
     /// <returns>A <see cref="Task" /> that represents the asynchronous operation.
     /// The task result contains an <see cref="IReadOnlyCollection{TResult}" /> where the return value of the function delegate <paramref name="worker" /> is stored in the same sequential order as <paramref name="source" />.</returns>
+    /// <remarks>By default, the <paramref name="source"/> is enumerated once per partition and must provide the same elements each time. Set <see cref="AsyncWorkloadOptions.PartitionLifetime"/> to <see cref="Cuemon.Collections.Generic.PartitionerLifetime.Scoped"/> for a <paramref name="source"/> that can only be read once; it can then remain open while workers are executing. See the remarks of <see cref="ParallelFactory"/> for the limitations of each lifetime.</remarks>
     public static Task<IReadOnlyCollection<TResult>> ForEachResultAsync<TSource, T1, T2, TResult>(IEnumerable<TSource> source, Func<TSource, T1, T2, CancellationToken, Task<TResult>> worker, T1 arg1, T2 arg2, Action<AsyncWorkloadOptions> setup = null)
     {
         Validator.ThrowIfNull(source);
@@ -83,6 +85,7 @@ public static partial class ParallelFactory
     /// <param name="setup">The <see cref="AsyncWorkloadOptions"/> which may be configured.</param>
     /// <returns>A <see cref="Task" /> that represents the asynchronous operation.
     /// The task result contains an <see cref="IReadOnlyCollection{TResult}" /> where the return value of the function delegate <paramref name="worker" /> is stored in the same sequential order as <paramref name="source" />.</returns>
+    /// <remarks>By default, the <paramref name="source"/> is enumerated once per partition and must provide the same elements each time. Set <see cref="AsyncWorkloadOptions.PartitionLifetime"/> to <see cref="Cuemon.Collections.Generic.PartitionerLifetime.Scoped"/> for a <paramref name="source"/> that can only be read once; it can then remain open while workers are executing. See the remarks of <see cref="ParallelFactory"/> for the limitations of each lifetime.</remarks>
     public static Task<IReadOnlyCollection<TResult>> ForEachResultAsync<TSource, T1, T2, T3, TResult>(IEnumerable<TSource> source, Func<TSource, T1, T2, T3, CancellationToken, Task<TResult>> worker, T1 arg1, T2 arg2, T3 arg3, Action<AsyncWorkloadOptions> setup = null)
     {
         Validator.ThrowIfNull(source);
@@ -108,6 +111,7 @@ public static partial class ParallelFactory
     /// <param name="setup">The <see cref="AsyncWorkloadOptions"/> which may be configured.</param>
     /// <returns>A <see cref="Task" /> that represents the asynchronous operation.
     /// The task result contains an <see cref="IReadOnlyCollection{TResult}" /> where the return value of the function delegate <paramref name="worker" /> is stored in the same sequential order as <paramref name="source" />.</returns>
+    /// <remarks>By default, the <paramref name="source"/> is enumerated once per partition and must provide the same elements each time. Set <see cref="AsyncWorkloadOptions.PartitionLifetime"/> to <see cref="Cuemon.Collections.Generic.PartitionerLifetime.Scoped"/> for a <paramref name="source"/> that can only be read once; it can then remain open while workers are executing. See the remarks of <see cref="ParallelFactory"/> for the limitations of each lifetime.</remarks>
     public static Task<IReadOnlyCollection<TResult>> ForEachResultAsync<TSource, T1, T2, T3, T4, TResult>(IEnumerable<TSource> source, Func<TSource, T1, T2, T3, T4, CancellationToken, Task<TResult>> worker, T1 arg1, T2 arg2, T3 arg3, T4 arg4, Action<AsyncWorkloadOptions> setup = null)
     {
         Validator.ThrowIfNull(source);
@@ -135,6 +139,7 @@ public static partial class ParallelFactory
     /// <param name="setup">The <see cref="AsyncWorkloadOptions" /> which may be configured.</param>
     /// <returns>A <see cref="Task" /> that represents the asynchronous operation.
     /// The task result contains an <see cref="IReadOnlyCollection{TResult}" /> where the return value of the function delegate <paramref name="worker" /> is stored in the same sequential order as <paramref name="source" />.</returns>
+    /// <remarks>By default, the <paramref name="source"/> is enumerated once per partition and must provide the same elements each time. Set <see cref="AsyncWorkloadOptions.PartitionLifetime"/> to <see cref="Cuemon.Collections.Generic.PartitionerLifetime.Scoped"/> for a <paramref name="source"/> that can only be read once; it can then remain open while workers are executing. See the remarks of <see cref="ParallelFactory"/> for the limitations of each lifetime.</remarks>
     public static Task<IReadOnlyCollection<TResult>> ForEachResultAsync<TSource, T1, T2, T3, T4, T5, TResult>(IEnumerable<TSource> source, Func<TSource, T1, T2, T3, T4, T5, CancellationToken, Task<TResult>> worker, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, Action<AsyncWorkloadOptions> setup = null)
     {
         Validator.ThrowIfNull(source);
@@ -149,7 +154,7 @@ public static partial class ParallelFactory
         var result = new ConcurrentDictionary<long, TResult>();
         long sorter = 0;
 
-        using (var partitioner = new PartitionerEnumerable<TSource>(source, options.PartitionSize))
+        using (var partitioner = options.CreatePartitioner(source))
         {
             while (partitioner.HasPartitions)
             {

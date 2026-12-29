@@ -416,27 +416,6 @@
       }
     },
     {
-      "id": "0a1aab292a0a94ec81d63baa",
-      "exampleId": "Cuemon.Collections.Generic.PartitionerEnumerable`1#1",
-      "uid": "Cuemon.Collections.Generic.PartitionerEnumerable`1",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Core@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing Cuemon.Collections.Generic;\n\n// Create a sequence of 1000 numbers\nvar numbers = Enumerable.Range(1, 1000);\n\n// Wrap in a partitioner with partition size of 100\nvar partitioner = new PartitionerEnumerable<int>(numbers, partitionSize: 100);\n\nConsole.WriteLine(partitioner.PartitionSize); // 100\nConsole.WriteLine(partitioner.HasPartitions); // True\nConsole.WriteLine(partitioner.IteratedCount); // 0\n\n// Process the first partition (items 1-100)\nvar firstBatch = partitioner.ToList();\nConsole.WriteLine(firstBatch.Count);  // 100\nConsole.WriteLine(firstBatch[0]);     // 1\nConsole.WriteLine(firstBatch[99]);    // 100\n\nConsole.WriteLine(partitioner.IteratedCount); // 100\nConsole.WriteLine(partitioner.HasPartitions); // True\n\n// Process the remaining partitions\nwhile (partitioner.HasPartitions)\n{\n    var batch = partitioner.ToList();\n    Console.WriteLine($\"Batch {partitioner.IteratedCount}: {batch.Count} items\");\n}\n// After exhausting the sequence:\nConsole.WriteLine(partitioner.HasPartitions); // False\nConsole.WriteLine(partitioner.IteratedCount); // 1000\n\n// A partitioner can be iterated multiple times (each iteration\n// advances through the source sequence)\nvar words = new PartitionerEnumerable<string>(\n    new[] { \"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\" },\n    partitionSize: 3);\n\nwhile (words.HasPartitions)\n{\n    var chunk = words.ToList();\n    Console.WriteLine(string.Join(\",\", chunk));\n}\n// Output:\n//   a,b,c\n//   d,e,f\n//   g,h"
-      }
-    },
-    {
       "id": "0a3af96a351dd4358fa542cb",
       "exampleId": "Cuemon.Net.QueryStringCollection#1",
       "uid": "Cuemon.Net.QueryStringCollection",
@@ -1632,6 +1611,27 @@
           "Cuemon.Kernel@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Threading;\nusing System.Threading.Tasks;\nusing Cuemon.Threading;\n\nvar defaults = new AsyncOptions();\nConsole.WriteLine(defaults.CancellationToken == CancellationToken.None);\n\nusing var cts = new CancellationTokenSource();\nvar options = new AsyncOptions\n{\n    CancellationTokenProvider = () => cts.Token\n};\n\ncts.Cancel();\n\ntry\n{\n    await Task.Delay(10, options.CancellationToken);\n}\ncatch (OperationCanceledException)\n{\n    Console.WriteLine(\"Cancelled as expected.\");\n}"
+      }
+    },
+    {
+      "id": "25ccd47bbe06d3743f1abd8f",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerCollection`1#1",
+      "uid": "Cuemon.Collections.Generic.PartitionerCollection`1",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing Cuemon.Collections.Generic;\n\nvar numbers = Enumerable.Range(1, 300).ToList();\nvar partitioner = new PartitionerCollection<int>(numbers);\n\nConsole.WriteLine($\"Total items: {partitioner.Count}\");\nConsole.WriteLine($\"Partition size: {partitioner.PartitionSize}\");\nConsole.WriteLine($\"Total partitions: {partitioner.PartitionsCount}\");\n\nwhile (partitioner.HasPartitions)\n{\n    var partition = partitioner.ToList();\n    Console.WriteLine($\"Processed {partition.First()}-{partition.Last()}, {partitioner.Remaining} items remaining\");\n}\n\n// Output:\n// Total items: 300\n// Partition size: 128\n// Total partitions: 3\n// Processed 1-128, 172 items remaining\n// Processed 129-256, 44 items remaining\n// Processed 257-300, 0 items remaining"
       }
     },
     {
@@ -4033,6 +4033,27 @@
       }
     },
     {
+      "id": "59f266260131a85ff16dd627",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerEnumerable`1#1",
+      "uid": "Cuemon.Collections.Generic.PartitionerEnumerable`1",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing Cuemon.Collections.Generic;\n\nvar numbers = Enumerable.Range(1, 1000);\nvar partitioner = new PartitionerEnumerable<int>(numbers);\n\nConsole.WriteLine($\"Partition size: {partitioner.PartitionSize}\");\nwhile (partitioner.HasPartitions)\n{\n    var partition = partitioner.ToList();\n    Console.WriteLine($\"{partition.Count} numbers from {partition[0]} to {partition[partition.Count - 1]}; {partitioner.IteratedCount} so far\");\n}\n\n// Output:\n// Partition size: 128\n// 128 numbers from 1 to 128; 128 so far\n// 128 numbers from 129 to 256; 256 so far\n// 128 numbers from 257 to 384; 384 so far\n// 128 numbers from 385 to 512; 512 so far\n// 128 numbers from 513 to 640; 640 so far\n// 128 numbers from 641 to 768; 768 so far\n// 128 numbers from 769 to 896; 896 so far\n// 104 numbers from 897 to 1000; 1000 so far"
+      }
+    },
+    {
       "id": "5a89a4022884f3554e64af50",
       "exampleId": "Cuemon.AspNetCore.Authentication.AuthorizationHeaderOptions#1",
       "uid": "Cuemon.AspNetCore.Authentication.AuthorizationHeaderOptions",
@@ -4443,28 +4464,6 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing Cuemon.Diagnostics;\n\nvar descriptor = new ExceptionDescriptor(\n    new InvalidOperationException(\"Order 12345 has already been processed.\"),\n    code: \"OrderAlreadyProcessed\",\n    message: \"The order cannot be modified because it has already been processed.\",\n    helpLink: new Uri(\"https://docs.example.com/errors/order-already-processed\"));\n\ndescriptor.AddEvidence(\"OrderId\", 12345, value => value);\ndescriptor.AddEvidence(\"UserId\", \"alice@example.com\", value => value);\n\nConsole.WriteLine(descriptor.Code);\nConsole.WriteLine(descriptor.Message);\nConsole.WriteLine(descriptor.Evidence.Count);"
-      }
-    },
-    {
-      "id": "62fb3bdecb7b61910d959626",
-      "exampleId": "Cuemon.Extensions.Collections.Generic.CollectionExtensions#1",
-      "uid": "Cuemon.Extensions.Collections.Generic.CollectionExtensions",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Core@11.0.0",
-          "Cuemon.Extensions.Collections.Generic@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Extensions.Collections.Generic;\n\nICollection<int> values = new List<int>();\nvalues.AddRange(1, 2, 3, 4);\n\nvar partitioner = values.ToPartitioner(2);\n\nConsole.WriteLine(values.Count);\nConsole.WriteLine(partitioner.Count());"
       }
     },
     {
@@ -6040,27 +6039,6 @@
       }
     },
     {
-      "id": "83eb0aa8a7ea2218732f192e",
-      "exampleId": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions#1",
-      "uid": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Extensions.Collections.Generic@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Extensions.Collections.Generic;\nusing CuemonEnumerableExtensions = Cuemon.Extensions.Collections.Generic.EnumerableExtensions;\n\nvar values = new[] { 4, 1, 3, 2 };\nvar chunked = CuemonEnumerableExtensions.Chunk(values, 2).ToList();\nvar shuffled = CuemonEnumerableExtensions.Shuffle(values).ToArray();\nvar deterministicShuffle = CuemonEnumerableExtensions.Shuffle(values, (min, max) => min).ToArray();\nvar ascending = values.OrderAscending().ToArray();\nvar ascendingWithComparer = values.OrderAscending(Comparer<int>.Default).ToArray();\nvar descending = CuemonEnumerableExtensions.OrderDescending(values).ToArray();\nvar random = values.RandomOrDefault();\nvar yielded = 5.Yield().Single();\nvar dictionary = CuemonEnumerableExtensions.ToDictionary(new[]\n{\n    new KeyValuePair<string, int>(\"alpha\", 1),\n    new KeyValuePair<string, int>(\"beta\", 2)\n});\nvar partitioner = values.ToPartitioner(2).ToList();\nvar pagination = values.ToPagination(() => values.Length).ToList();\nvar paginationList = values.ToPaginationList(() => values.Length);\n\nConsole.WriteLine(chunked.Count);\nConsole.WriteLine(shuffled.Length + deterministicShuffle.Length);\nConsole.WriteLine(string.Join(\", \", ascending));\nConsole.WriteLine(string.Join(\", \", ascendingWithComparer));\nConsole.WriteLine(string.Join(\", \", descending));\nConsole.WriteLine(random);\nConsole.WriteLine(yielded);\nConsole.WriteLine(dictionary[\"beta\"]);\nConsole.WriteLine(partitioner.Count);\nConsole.WriteLine(pagination.Count);\nConsole.WriteLine(paginationList.Count);"
-      }
-    },
-    {
       "id": "85f77b7511583d36305c3374",
       "exampleId": "Cuemon.Extensions.Text.Json.Utf8JsonReaderFunc`1#1",
       "uid": "Cuemon.Extensions.Text.Json.Utf8JsonReaderFunc`1",
@@ -7494,27 +7472,6 @@
       }
     },
     {
-      "id": "a9241dfa3e8f603def8285cd",
-      "exampleId": "Cuemon.Collections.Generic.PartitionerCollection`1#1",
-      "uid": "Cuemon.Collections.Generic.PartitionerCollection`1",
-      "fenceOrdinal": 1,
-      "strategy": "standalone",
-      "transports": [
-        "native",
-        "docker"
-      ],
-      "image": "codebeltnet/csrun:10",
-      "manifest": {
-        "schemaVersion": 1,
-        "mode": "console",
-        "framework": "net10.0",
-        "dependsOn": [
-          "Cuemon.Core@11.0.0"
-        ],
-        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing Cuemon.Collections.Generic;\n\nvar numbers = new List<int>();\nfor (int i = 1; i <= 50; i++) numbers.Add(i);\n\n// Process in partitions of 12 items each\nvar partitioner = new PartitionerCollection<int>(numbers, partitionSize: 12);\n\nConsole.WriteLine($\"Total items: {partitioner.Count}\");\nConsole.WriteLine($\"Partition size: {partitioner.PartitionSize}\");\nConsole.WriteLine($\"Total partitions: {partitioner.PartitionsCount}\");\nConsole.WriteLine($\"Items remaining: {partitioner.Remaining}\");\nConsole.WriteLine();\n\nint partitionIndex = 0;\nwhile (partitioner.HasPartitions)\n{\n    partitionIndex++;\n    Console.Write($\"Partition {partitionIndex}: \");\n    foreach (var item in partitioner)\n    {\n        Console.Write($\"{item} \");\n    }\n    Console.WriteLine();\n\n    Console.WriteLine();\n    Console.WriteLine($\"Iterated count: {partitioner.IteratedCount}\");\n    Console.WriteLine($\"Has remaining partitions: {partitioner.HasPartitions}\");\n}"
-      }
-    },
-    {
       "id": "a9392514ecb9f01142339915",
       "exampleId": "Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationMiddleware#1",
       "uid": "Cuemon.AspNetCore.Authentication.Basic.BasicAuthenticationMiddleware",
@@ -7993,6 +7950,27 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Collections.Generic;\n\nstring[] fruits = [\"apple\", \"pear\", \"banana\", \"kiwi\"];\n\n// Create a dynamic comparer that sorts by string length\nIComparer<string> lengthComparer = DynamicComparer.Create<string>((x, y) =>\n    x.Length.CompareTo(y.Length));\n\nArray.Sort(fruits, lengthComparer);\nConsole.WriteLine(string.Join(\", \", fruits));\n\n// Create a comparer that sorts descending\nIComparer<string> descendingComparer = DynamicComparer.Create<string>((x, y) =>\n    string.Compare(y, x, StringComparison.Ordinal));\n\nArray.Sort(fruits, descendingComparer);\nConsole.WriteLine(string.Join(\", \", fruits));"
+      }
+    },
+    {
+      "id": "b25a3b0de8bbae507cb7dbc7",
+      "exampleId": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions#1",
+      "uid": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Extensions.Collections.Generic@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Extensions.Collections.Generic;\nusing CuemonEnumerableExtensions = Cuemon.Extensions.Collections.Generic.EnumerableExtensions;\n\nvar values = new[] { 4, 1, 3, 2 };\nvar chunked = CuemonEnumerableExtensions.Chunk(values).ToList();\nvar shuffled = CuemonEnumerableExtensions.Shuffle(values).ToArray();\nvar deterministicShuffle = CuemonEnumerableExtensions.Shuffle(values, (min, max) => min).ToArray();\nvar ascending = values.OrderAscending().ToArray();\nvar ascendingWithComparer = values.OrderAscending(Comparer<int>.Default).ToArray();\nvar descending = CuemonEnumerableExtensions.OrderDescending(values).ToArray();\nvar random = values.RandomOrDefault();\nvar yielded = 5.Yield().Single();\nvar dictionary = CuemonEnumerableExtensions.ToDictionary(new[]\n{\n    new KeyValuePair<string, int>(\"alpha\", 1),\n    new KeyValuePair<string, int>(\"beta\", 2)\n});\nvar partitioner = values.ToPartitioner().ToList();\nvar pagination = values.ToPagination(() => values.Length).ToList();\nvar paginationList = values.ToPaginationList(() => values.Length);\n\nConsole.WriteLine(chunked.Count);\nConsole.WriteLine(shuffled.Length + deterministicShuffle.Length);\nConsole.WriteLine(string.Join(\", \", ascending));\nConsole.WriteLine(string.Join(\", \", ascendingWithComparer));\nConsole.WriteLine(string.Join(\", \", descending));\nConsole.WriteLine(random);\nConsole.WriteLine(yielded);\nConsole.WriteLine(dictionary[\"beta\"]);\nConsole.WriteLine(partitioner.Count);\nConsole.WriteLine(pagination.Count);\nConsole.WriteLine(paginationList.Count);"
       }
     },
     {
@@ -9806,6 +9784,28 @@
           "Cuemon.Core@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing System.Reflection;\nusing Cuemon.Reflection;\n\n        MethodInfo method = typeof(string).GetMethod(\"IndexOf\", new[] { typeof(string), typeof(StringComparison) });\n\n        if (method != null)\n        {\n            var signatures = ParameterSignature.Parse(method).ToList();\n\n            foreach (var signature in signatures)\n            {\n                Console.WriteLine($\"Parameter: {signature.ParameterName}, Type: {signature.ParameterType.Name}\");\n\n}}"
+      }
+    },
+    {
+      "id": "d214da0debb708b5f09b92cd",
+      "exampleId": "Cuemon.Extensions.Collections.Generic.CollectionExtensions#1",
+      "uid": "Cuemon.Extensions.Collections.Generic.CollectionExtensions",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.0.0",
+          "Cuemon.Extensions.Collections.Generic@11.0.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing Cuemon.Extensions.Collections.Generic;\n\nICollection<int> values = new List<int>();\nvalues.AddRange(1, 2, 3, 4);\n\nvar partitioner = values.ToPartitioner();\n\nConsole.WriteLine(values.Count);\nConsole.WriteLine(partitioner.PartitionsCount);"
       }
     },
     {

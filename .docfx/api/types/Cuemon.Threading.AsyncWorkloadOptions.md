@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-The following example demonstrates how to configure `AsyncWorkloadOptions` to control the partition size when processing items in parallel with `AdvancedParallelFactory.ForAsync`.
+The following example demonstrates how to configure `AsyncWorkloadOptions` to control the partition size when processing items in parallel with `AdvancedParallelFactory.ForAsync`. For a loop that iterates over a sequence, `PartitionLifetime` selects how the sequence is read; see <xref:Cuemon.Threading.ParallelFactory> for an example.
 
 ```csharp
 // Program.cs

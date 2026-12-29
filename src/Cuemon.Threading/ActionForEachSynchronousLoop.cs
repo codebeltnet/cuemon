@@ -1,17 +1,13 @@
 using System;
 using System.Collections.Generic;
-using Cuemon.Collections.Generic;
 
 namespace Cuemon.Threading;
 internal sealed class ActionForEachSynchronousLoop<TSource> : ForEachSynchronousLoop<TSource>
 {
     public ActionForEachSynchronousLoop(IEnumerable<TSource> source, Action<AsyncTaskFactoryOptions> setup) : base(source, setup)
     {
-        Partitioner = new PartitionerEnumerable<TSource>(source, Options.PartitionSize);
-        WhileCondition = () => Partitioner.HasPartitions;
+        WhileCondition = () => true; // ends with an empty partition, hence elements added by workers of the last partition are included; with PartitionerLifetime.Transient, the source is enumerated once more for this
     }
-
-    private PartitionerEnumerable<TSource> Partitioner { get; set; }
 
     protected override void FillWorkQueueWorkerFactory<TWorker>(MutableTupleFactory<TWorker> worker, long sorter)
     {

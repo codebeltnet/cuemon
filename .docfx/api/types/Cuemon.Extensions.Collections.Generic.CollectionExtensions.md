@@ -51,3 +51,7 @@ Console.WriteLine($"Left out: {partitioner.Remaining}");
 // Partition 2 of 3: c, d
 // Left out: 1
 ```
+
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="c7a4926f4266209cabf3269a"><a href="~/run-actions/c7a4926f4266209cabf3269a/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/c7a4926f4266209cabf3269a/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->

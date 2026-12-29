@@ -810,6 +810,27 @@
       }
     },
     {
+      "id": "0fe5fdeb3576d771e59efc6c",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerLifetime#1",
+      "uid": "Cuemon.Collections.Generic.PartitionerLifetime",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Collections.Generic;\n\nConsole.WriteLine(\"Transient, stable sequence\");\nProcess(ReadLog(), PartitionerLifetime.Transient);\n\nConsole.WriteLine(\"Scoped, stable sequence\");\nProcess(ReadLog(), PartitionerLifetime.Scoped);\n\nConsole.WriteLine(\"Transient, queue\");\nProcess(Drain(new Queue<string>(new[] { \"a\", \"b\", \"c\", \"d\", \"e\" })), PartitionerLifetime.Transient);\n\nConsole.WriteLine(\"Scoped, queue\");\nProcess(Drain(new Queue<string>(new[] { \"a\", \"b\", \"c\", \"d\", \"e\" })), PartitionerLifetime.Scoped);\n\nstatic void Process(IEnumerable<string> source, PartitionerLifetime lifetime)\n{\n    using (var batches = new PartitionerEnumerable<string>(source, o =>\n    {\n        o.PartitionSize = 2;\n        o.PartitionLifetime = lifetime;\n    }))\n    {\n        while (batches.HasPartitions)\n        {\n            var batch = batches.ToList();\n            Console.WriteLine($\"  process [{string.Join(\", \", batch)}]\");\n        }\n    }\n}\n\nstatic IEnumerable<string> ReadLog()\n{\n    Console.WriteLine(\"  open\");\n    try\n    {\n        foreach (var line in new[] { \"a\", \"b\", \"c\" })\n        {\n            Console.WriteLine($\"  read {line}\");\n            yield return line;\n        }\n    }\n    finally\n    {\n        Console.WriteLine(\"  close\");\n    }\n}\n\nstatic IEnumerable<string> Drain(Queue<string> queue)\n{\n    while (queue.Count > 0) { yield return queue.Dequeue(); }\n}\n\n// Output:\n// Transient, stable sequence\n//   open\n//   read a\n//   read b\n//   read c\n//   close\n//   process [a, b]\n//   open\n//   read a\n//   read b\n//   read c\n//   close\n//   process [c]\n// Scoped, stable sequence\n//   open\n//   read a\n//   read b\n//   process [a, b]\n//   read c\n//   close\n//   process [c]\n// Transient, queue\n//   process [a, b]\n//   process []\n// Scoped, queue\n//   process [a, b]\n//   process [c, d]\n//   process [e]"
+      }
+    },
+    {
       "id": "1028749ad1e5b8e1d1858601",
       "exampleId": "Cuemon.TypeDecoratorExtensions#1",
       "uid": "Cuemon.TypeDecoratorExtensions",
@@ -1478,6 +1499,28 @@
           "Cuemon.Extensions.Text.Json@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Text.Json;\nusing System.Text.Json.Serialization.Metadata;\nusing Cuemon.Extensions.Text.Json;\n\nvar options = new JsonSerializerOptions\n{\n    TypeInfoResolver = new DefaultJsonTypeInfoResolver()\n};\noptions.Converters.Add(DynamicJsonConverter.Create<Version>(\n    writer: (utf8Writer, value, _) => utf8Writer.WriteStringValue(value.ToString()),\n    reader: (ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions jsonOptions) => Version.Parse(reader.GetString())\n));\n\nvar version = new Version(\"5.0.0\");\nstring json = JsonSerializer.Serialize(version, options);\nConsole.WriteLine(json);\n\nvar deserialized = JsonSerializer.Deserialize<Version>(\"\\\"6.0.0\\\"\", options);\nConsole.WriteLine(deserialized);"
+      }
+    },
+    {
+      "id": "223fa6f5b64183fea32b0539",
+      "exampleId": "Cuemon.Threading.AsyncWorkloadOptions#2",
+      "uid": "Cuemon.Threading.AsyncWorkloadOptions",
+      "fenceOrdinal": 2,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0",
+          "Cuemon.Threading@11.1.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Threading.Tasks;\nusing Cuemon.Collections.Generic;\nusing Cuemon.Threading;\n\nvar messages = new Queue<string>(new[] { \"order-1\", \"order-2\", \"order-3\", \"order-4\", \"order-5\" });\n\nvar acknowledgements = await ParallelFactory.ForEachResultAsync(Drain(messages), (message, ct) =>\n{\n    return Task.FromResult($\"ack:{message}\");\n}, options =>\n{\n    options.PartitionSize = 2;\n    options.PartitionLifetime = PartitionerLifetime.Scoped;\n});\n\nConsole.WriteLine(string.Join(\", \", acknowledgements));\nConsole.WriteLine($\"Remaining in queue: {messages.Count}\");\n\nstatic IEnumerable<string> Drain(Queue<string> queue)\n{\n    while (queue.Count > 0) { yield return queue.Dequeue(); }\n}\n\n// Output:\n// ack:order-1, ack:order-2, ack:order-3, ack:order-4, ack:order-5\n// Remaining in queue: 0"
       }
     },
     {
@@ -2452,6 +2495,28 @@
           "Cuemon.Kernel@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing Cuemon;\n\nvar reservedKeywords = new[] { \"select\", \"insert\", \"update\", \"delete\", \"from\", \"where\" };\ntry\n{\n    var columnName = \"select\";\n    if (Array.Exists(reservedKeywords, keyword => string.Equals(keyword, columnName, StringComparison.OrdinalIgnoreCase)))\n    {\n        throw new ArgumentReservedKeywordException(\"sortBy\", columnName, \"Value must not be a reserved SQL keyword.\");\n    }\n}\ncatch (ArgumentReservedKeywordException ex)\n{\n    Console.WriteLine(ex.Message);\n    Console.WriteLine(ex.ParamName);\n}"
+      }
+    },
+    {
+      "id": "38241c321e364f20c619620d",
+      "exampleId": "Cuemon.Threading.ParallelFactory#2",
+      "uid": "Cuemon.Threading.ParallelFactory",
+      "fenceOrdinal": 2,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0",
+          "Cuemon.Threading@11.1.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing Cuemon.Collections.Generic;\nusing Cuemon.Threading;\n\nvar jobs = new Queue<int>(new[] { 1, 2, 3, 4, 5, 6, 7 });\n\nvar results = ParallelFactory.ForEachResult(Drain(jobs), job => job * job, o =>\n{\n    o.PartitionSize = 3;\n    o.PartitionLifetime = PartitionerLifetime.Scoped;\n});\n\nConsole.WriteLine(string.Join(\", \", results));\n\nstatic IEnumerable<int> Drain(Queue<int> queue)\n{\n    while (queue.Count > 0) { yield return queue.Dequeue(); }\n}\n\n// Output:\n// 1, 4, 9, 16, 25, 36, 49"
       }
     },
     {
@@ -5254,6 +5319,27 @@
       }
     },
     {
+      "id": "7085bd5bb2eca8a2a23ea8e1",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerCollection`1#2",
+      "uid": "Cuemon.Collections.Generic.PartitionerCollection`1",
+      "fenceOrdinal": 2,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing Cuemon.Collections.Generic;\n\nvar invoices = new[] { \"INV-1\", \"INV-2\", \"INV-3\", \"INV-4\", \"INV-5\" };\nvar batches = new PartitionerCollection<string>(invoices, o => o.PartitionSize = 2);\n\nConsole.WriteLine($\"{batches.Count} invoices in batches of {batches.PartitionSize}\");\nwhile (batches.HasPartitions)\n{\n    foreach (var invoice in batches)\n    {\n        Console.WriteLine($\"Batch {batches.CurrentPartition} of {batches.PartitionsCount}: {invoice} ({batches.IteratedCount} done, {batches.Remaining} to go)\");\n    }\n}\n\n// Output:\n// 5 invoices in batches of 2\n// Batch 1 of 3: INV-1 (1 done, 4 to go)\n// Batch 1 of 3: INV-2 (2 done, 3 to go)\n// Batch 2 of 3: INV-3 (3 done, 2 to go)\n// Batch 2 of 3: INV-4 (4 done, 1 to go)\n// Batch 3 of 3: INV-5 (5 done, 0 to go)"
+      }
+    },
+    {
       "id": "71007a829e4a49f80912d180",
       "exampleId": "Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationHandler#1",
       "uid": "Cuemon.AspNetCore.Authentication.Digest.DigestAuthenticationHandler",
@@ -5691,6 +5777,27 @@
       }
     },
     {
+      "id": "78f6fbdcb1af5fb33c84644d",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerEnumerable`1#2",
+      "uid": "Cuemon.Collections.Generic.PartitionerEnumerable`1",
+      "fenceOrdinal": 2,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing Cuemon.Collections.Generic;\n\nvar inbox = new Queue<string>(new[] { \"a\", \"b\", \"c\", \"d\", \"e\" });\n\nusing (var batches = new PartitionerEnumerable<string>(Drain(inbox), o =>\n{\n    o.PartitionSize = 2;\n    o.PartitionLifetime = PartitionerLifetime.Scoped;\n}))\n{\n    while (batches.HasPartitions)\n    {\n        Console.WriteLine($\"Batch: {string.Join(\", \", batches)}\");\n    }\n}\n\nConsole.WriteLine($\"Left in the inbox: {inbox.Count}\");\n\nstatic IEnumerable<string> Drain(Queue<string> queue)\n{\n    while (queue.Count > 0) { yield return queue.Dequeue(); }\n}\n\n// Output:\n// Batch: a, b\n// Batch: c, d\n// Batch: e\n// Left in the inbox: 0"
+      }
+    },
+    {
       "id": "79cb40fe7c18161badb93c03",
       "exampleId": "Cuemon.AspNetCore.Http.NotAcceptableException#1",
       "uid": "Cuemon.AspNetCore.Http.NotAcceptableException",
@@ -5732,6 +5839,28 @@
           "Cuemon.Xml@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.IO;\nusing System.Xml;\nusing Cuemon.Diagnostics;\nusing Cuemon.Extensions.Xml.Serialization.Converters;\nusing Cuemon.Xml.Serialization;\nusing Cuemon.Xml.Serialization.Converters;\n\nIList<XmlConverter> converters = new List<XmlConverter>();\n\nconverters.InsertXmlConverter<string>(\n    0,\n    (writer, value, entity) => writer.WriteElementString(entity?.LocalName ?? \"Value\", value),\n    (reader, objectType) => reader.ReadElementContentAsString(),\n    objectType => objectType == typeof(string),\n    new XmlQualifiedEntity(\"String\"));\n\nconverters.AddXmlConverter<int>(\n    (writer, value, entity) => writer.WriteElementString(entity?.LocalName ?? \"Value\", value.ToString()),\n    (reader, objectType) => reader.ReadElementContentAsInt(),\n    objectType => objectType == typeof(int),\n    new XmlQualifiedEntity(\"Int32\"));\n\nconverters.AddEnumerableConverter();\nconverters.AddExceptionDescriptorConverter(options => options.SensitivityDetails = FaultSensitivityDetails.All);\nconverters.AddUriConverter();\nconverters.AddDateTimeConverter();\nconverters.AddTimeSpanConverter();\nconverters.AddStringConverter();\nconverters.AddExceptionConverter(includeStackTrace: true, includeData: true);\nconverters.AddFailureConverter();\n\nvar writerConverter = converters.FirstOrDefaultWriterConverter(typeof(Uri));\nvar readerConverter = converters.FirstOrDefaultReaderConverter(typeof(string));\n\nvar serializerOptions = new XmlSerializerOptions();\nserializerOptions.Converters.Clear();\nforeach (var converter in converters)\n{\n    serializerOptions.Converters.Add(converter);\n}\n\nvar serializer = XmlSerializer.Create(serializerOptions);\nusing var stream = serializer.Serialize(new Uri(\"https://example.com/feed.xml\"), typeof(Uri));\nusing var xml = new StreamReader(stream);\n\nConsole.WriteLine(writerConverter is not null && readerConverter is not null);\nConsole.WriteLine(xml.ReadToEnd());"
+      }
+    },
+    {
+      "id": "7b2f8d44f512f60201a586c7",
+      "exampleId": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions#2",
+      "uid": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions",
+      "fenceOrdinal": 2,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0",
+          "Cuemon.Extensions.Collections.Generic@11.1.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.IO;\nusing System.Linq;\nusing Cuemon.Collections.Generic;\nusing Cuemon.Extensions.Collections.Generic;\n\nusing (var reader = new StringReader(\"one\\ntwo\\nthree\"))\nusing (var chunks = ReadLines(reader).Chunk(o =>\n{\n    o.PartitionSize = 2;\n    o.PartitionLifetime = PartitionerLifetime.Scoped;\n}))\n{\n    while (chunks.HasPartitions)\n    {\n        var lines = chunks.ToList();\n        Console.WriteLine($\"Chunk {chunks.CurrentPartition}: {string.Join(\", \", lines)}\");\n    }\n}\n\nstatic IEnumerable<string> ReadLines(TextReader reader)\n{\n    while (reader.ReadLine() is string line) { yield return line; }\n}\n\n// Output:\n// Chunk 1: one, two\n// Chunk 2: three"
       }
     },
     {
@@ -5905,6 +6034,27 @@
           "Cuemon.Xml@11.0.0"
         ],
         "source": "using System;\nusing System.Xml;\nusing Cuemon;\nusing Cuemon.Xml.Serialization;\n\nnamespace MyApp.Examples;\n\npublic class XmlSerializerOptionsDecoratorExtensionsExample\n{\n    public static void Main()\n    {\n        var options = new XmlSerializerOptions\n        {\n            Writer = new XmlWriterSettings { Indent = true, IndentChars = \"  \" },\n            RootName = new XmlQualifiedEntity(\"CustomRoot\")\n        };\n\n        // Apply the options as the default XmlSerializerOptions globally.\n        Decorator.Enclose(options).ApplyToDefaultSettings();\n\n        // Read back the global default settings to observe the applied options.\n        var defaultSettings = Cuemon.Xml.Serialization.XmlConvert.DefaultSettings();\n        Console.WriteLine($\"Default RootName: {defaultSettings.RootName.LocalName}\");\n        Console.WriteLine($\"Default Indent: {defaultSettings.Writer.Indent}\");\n    }\n}"
+      }
+    },
+    {
+      "id": "809786ebd6c76b6165e9415f",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerEnumerable`1#3",
+      "uid": "Cuemon.Collections.Generic.PartitionerEnumerable`1",
+      "fenceOrdinal": 3,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Collections.Generic;\n\nImport(\"1\", \"2\", \"3\", \"4\", \"5\");\nImport(\"1\", \"2\", \"x\", \"4\", \"5\");\nImport(\"1\", \"2\", \"3\", \"4\", \"x\");\n\nstatic void Import(params string[] rows)\n{\n    var isValid = true;\n    var batches = new PartitionerEnumerable<string>(Read(rows), o =>\n    {\n        o.PartitionSize = 2;\n        o.PartitionLifetime = PartitionerLifetime.Scoped;\n    });\n\n    using (batches)\n    {\n        while (isValid && batches.HasPartitions)\n        {\n            var batch = batches.ToList();\n            isValid = batch.All(row => int.TryParse(row, out _));\n        }\n    }\n\n    Console.WriteLine($\"End of source found: {batches.IsCompleted}\");\n    Console.WriteLine(isValid\n        ? $\"Imported {batches.IteratedCount} rows in {batches.CurrentPartition} batches\"\n        : $\"Rejected: invalid row in batch {batches.CurrentPartition}\");\n}\n\nstatic IEnumerable<string> Read(string[] rows)\n{\n    try\n    {\n        foreach (var row in rows) { yield return row; }\n    }\n    finally\n    {\n        Console.WriteLine(\"Source closed\");\n    }\n}\n\n// Output:\n// Source closed\n// End of source found: True\n// Imported 5 rows in 3 batches\n// Source closed\n// End of source found: False\n// Rejected: invalid row in batch 2\n// Source closed\n// End of source found: True\n// Rejected: invalid row in batch 3"
       }
     },
     {
@@ -7296,6 +7446,27 @@
           "Cuemon.Xml@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.IO;\nusing System.Xml;\nusing Cuemon;\nusing Cuemon.Xml;\n\nconst string xml = \"<items><item id=\\\"1\\\"/><item id=\\\"2\\\"/><item id=\\\"3\\\"/></items>\";\n\nusing var reader = XmlReader.Create(new StringReader(xml));\nvar hasElement = Decorator.Enclose(reader).MoveToFirstElement();\n\nConsole.WriteLine(hasElement);\nConsole.WriteLine(reader.LocalName);\n\nusing var chunkReader = XmlReader.Create(new StringReader(xml));\nvar chunks = new List<XmlReader>(Decorator.Enclose(chunkReader).Chunk(size: 2));\n\nConsole.WriteLine(chunks.Count);\n\nusing var hierarchyReader = XmlReader.Create(new StringReader(xml));\nvar hierarchy = Decorator.Enclose(hierarchyReader).ToHierarchy();\n\nConsole.WriteLine(hierarchy.Instance.Name);"
+      }
+    },
+    {
+      "id": "a584b0a3ad10122e98e128c7",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerOptions#1",
+      "uid": "Cuemon.Collections.Generic.PartitionerOptions",
+      "fenceOrdinal": 1,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Linq;\nusing Cuemon.Collections.Generic;\n\nPartitionerOptions.DefaultPartitionSize = 50; // when the application starts\n\nvar customers = Enumerable.Range(1, 120).ToList();\nAction<PartitionerOptions> exports = o =>\n{\n    o.PartitionSize = 100;\n    o.PartitionLifetime = PartitionerLifetime.Scoped;\n};\n\nReport(\"Default\", new PartitionerCollection<int>(customers));\nReport(\"Lifetime only\", new PartitionerCollection<int>(customers, o => o.PartitionLifetime = PartitionerLifetime.Scoped));\nReport(\"Export\", new PartitionerCollection<int>(customers, exports));\n\nstatic void Report(string name, PartitionerCollection<int> partitioner)\n{\n    using (partitioner)\n    {\n        Console.WriteLine($\"{name}: {partitioner.PartitionsCount} partitions of up to {partitioner.PartitionSize}, {partitioner.PartitionLifetime}\");\n    }\n}\n\n// Output:\n// Default: 3 partitions of up to 50, Transient\n// Lifetime only: 3 partitions of up to 50, Scoped\n// Export: 2 partitions of up to 100, Scoped"
       }
     },
     {
@@ -9009,6 +9180,27 @@
           "Cuemon.Kernel@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing Cuemon;\n\n// Convert 1.5 days to a TimeSpan\ndouble days = 1.5;\nTimeSpan duration = Decorator.Enclose(days).ToTimeSpan(TimeUnit.Days);\nConsole.WriteLine(duration); // Output: 1.12:00:00\n\n// Convert 90 minutes to a TimeSpan\ndouble minutes = 90;\nTimeSpan meeting = Decorator.Enclose(minutes).ToTimeSpan(TimeUnit.Minutes);\nConsole.WriteLine(meeting); // Output: 01:30:00\n\n// Convert 5000 milliseconds to a TimeSpan\ndouble ms = 5000;\nTimeSpan interval = Decorator.Enclose(ms).ToTimeSpan(TimeUnit.Milliseconds);\nConsole.WriteLine(interval); // Output: 00:00:05\n\n// Convert 2.5 hours to a TimeSpan\ndouble hours = 2.5;\nTimeSpan task = Decorator.Enclose(hours).ToTimeSpan(TimeUnit.Hours);\nConsole.WriteLine(task); // Output: 02:30:00"
+      }
+    },
+    {
+      "id": "c7a4926f4266209cabf3269a",
+      "exampleId": "Cuemon.Extensions.Collections.Generic.CollectionExtensions#2",
+      "uid": "Cuemon.Extensions.Collections.Generic.CollectionExtensions",
+      "fenceOrdinal": 2,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Extensions.Collections.Generic@11.1.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Extensions.Collections.Generic;\n\nICollection<string> subscriptions = new LinkedList<string>(new[] { \"a\", \"b\", \"c\", \"d\", \"e\" });\nvar partitioner = subscriptions.ToPartitioner(o => o.PartitionSize = 2);\n\nwhile (partitioner.HasPartitions)\n{\n    var partition = partitioner.ToList();\n    Console.WriteLine($\"Partition {partitioner.CurrentPartition} of {partitioner.PartitionsCount}: {string.Join(\", \", partition)}\");\n    if (partitioner.CurrentPartition == 1) { subscriptions.Remove(\"e\"); }\n}\n\nConsole.WriteLine($\"Left out: {partitioner.Remaining}\");\n\n// Output:\n// Partition 1 of 3: a, b\n// Partition 2 of 3: c, d\n// Left out: 1"
       }
     },
     {
@@ -11306,6 +11498,28 @@
           "Cuemon.Security.Cryptography@11.0.0"
         ],
         "source": "// Program.cs\nusing System;\nusing System.Text;\nusing Cuemon.Security.Cryptography;\n\nbyte[] data = Encoding.UTF8.GetBytes(\"The quick brown fox jumps over the lazy dog\");\n\nforeach (var alg in new[]\n{\n    UnkeyedCryptoAlgorithm.Sha256,\n    UnkeyedCryptoAlgorithm.Sha384,\n    UnkeyedCryptoAlgorithm.Sha512,\n    UnkeyedCryptoAlgorithm.Sha1\n})\n{\n    var hash = UnkeyedHashFactory.CreateCrypto(alg).ComputeHash(data);\n    Console.WriteLine($\"{alg}: {hash.ToHexadecimalString()}\");\n}\n\nUnkeyedCryptoAlgorithm selected = UnkeyedCryptoAlgorithm.Sha512;\nvar selectedHash = UnkeyedHashFactory.CreateCrypto(selected).ComputeHash(data);\nConsole.WriteLine($\"Selected algorithm: {selected} ({selectedHash.GetBytes().Length * 8} bits)\");\nConsole.WriteLine($\"Sha256 == 0: {UnkeyedCryptoAlgorithm.Sha256 == (UnkeyedCryptoAlgorithm)0}\");"
+      }
+    },
+    {
+      "id": "edc3220ce2366384ef1a5de7",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerOptions#2",
+      "uid": "Cuemon.Collections.Generic.PartitionerOptions",
+      "fenceOrdinal": 2,
+      "strategy": "standalone",
+      "transports": [
+        "native",
+        "docker"
+      ],
+      "image": "codebeltnet/csrun:10",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0",
+          "Cuemon.Extensions.Collections.Generic@11.1.0"
+        ],
+        "source": "// Program.cs\nusing System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing Cuemon.Collections.Generic;\nusing Cuemon.Extensions.Collections.Generic;\n\nIEnumerable<int> numbers = Enumerable.Range(1, 5);\nICollection<int> collection = numbers.ToList();\n\n// Before: new PartitionerEnumerable<int>(numbers, 2)\nvar enumerable = new PartitionerEnumerable<int>(numbers, o => o.PartitionSize = 2);\n\n// Before: collection.ToPartitioner(2)\nvar partitioner = collection.ToPartitioner(o => o.PartitionSize = 2);\n\n// Before: EnumerableExtensions.Chunk(numbers, 2)\nvar chunks = numbers.Chunk(o =>\n{\n    o.PartitionSize = 2;\n    o.PartitionLifetime = PartitionerLifetime.Transient; // regardless of the default\n});\n\nConsole.WriteLine(string.Join(\", \", enumerable));\nConsole.WriteLine(string.Join(\", \", partitioner));\nConsole.WriteLine(string.Join(\", \", chunks));\n\ntry\n{\n    numbers.ToPartitioner(o => o.PartitionSize = 0);\n}\ncatch (ArgumentException e)\n{\n    Console.WriteLine($\"Rejected: {e.ParamName}\");\n}\n\n// Output:\n// 1, 2\n// 1, 2\n// 1, 2\n// Rejected: setup"
       }
     },
     {

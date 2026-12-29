@@ -54,3 +54,7 @@ static IEnumerable<int> Drain(Queue<int> queue)
 // Output:
 // 1, 4, 9, 16, 25, 36, 49
 ```
+
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="38241c321e364f20c619620d"><a href="~/run-actions/38241c321e364f20c619620d/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/38241c321e364f20c619620d/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->

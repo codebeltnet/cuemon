@@ -76,11 +76,14 @@ using (var chunks = ReadLines(reader).Chunk(o =>
 
 static IEnumerable<string> ReadLines(TextReader reader)
 {
-    string line;
-    while ((line = reader.ReadLine()) != null) { yield return line; }
+    while (reader.ReadLine() is string line) { yield return line; }
 }
 
 // Output:
 // Chunk 1: one, two
 // Chunk 2: three
 ```
+
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="7b2f8d44f512f60201a586c7"><a href="~/run-actions/7b2f8d44f512f60201a586c7/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/7b2f8d44f512f60201a586c7/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->

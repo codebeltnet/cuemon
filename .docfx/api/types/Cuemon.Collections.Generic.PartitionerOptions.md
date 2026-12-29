@@ -41,6 +41,10 @@ static void Report(string name, PartitionerCollection<int> partitioner)
 // Export: 2 partitions of up to 100, Scoped
 ```
 
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="a584b0a3ad10122e98e128c7"><a href="~/run-actions/a584b0a3ad10122e98e128c7/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/a584b0a3ad10122e98e128c7/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->
+
 The overloads that accept the size as an integer are obsolete. They keep working, always use `PartitionerLifetime.Transient`, and are not affected by the static defaults. To migrate, move the size to `setup`. State the lifetime as well if the application changes `DefaultPartitionLifetime` and the code depends on `Transient`. An invalid size is then reported as an `ArgumentException` for `setup`, instead of an `ArgumentOutOfRangeException` for the size.
 
 ```csharp
@@ -86,3 +90,7 @@ catch (ArgumentException e)
 // 1, 2
 // Rejected: setup
 ```
+
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="edc3220ce2366384ef1a5de7"><a href="~/run-actions/edc3220ce2366384ef1a5de7/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/edc3220ce2366384ef1a5de7/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->

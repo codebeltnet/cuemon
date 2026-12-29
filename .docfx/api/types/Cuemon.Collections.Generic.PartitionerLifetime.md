@@ -97,3 +97,7 @@ static IEnumerable<string> Drain(Queue<string> queue)
 //   process [c, d]
 //   process [e]
 ```
+
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="0fe5fdeb3576d771e59efc6c"><a href="~/run-actions/0fe5fdeb3576d771e59efc6c/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/0fe5fdeb3576d771e59efc6c/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->

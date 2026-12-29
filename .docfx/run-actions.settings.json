@@ -1012,7 +1012,10 @@
     },
     {
       "uid": "Cuemon.Collections.Generic.PartitionerEnumerable`1",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerEnumerable`1#1",
+      "fenceOrdinal": 1,
       "sourceSha256": "6724BD28884D3E588EDA4BF743379C775E9475E97E6EC4A285289C26216430F7",
+      "whitespaceSha256": "6724BD28884D3E588EDA4BF743379C775E9475E97E6EC4A285289C26216430F7",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -1368,7 +1371,10 @@
     },
     {
       "uid": "Cuemon.Extensions.Collections.Generic.CollectionExtensions",
+      "exampleId": "Cuemon.Extensions.Collections.Generic.CollectionExtensions#1",
+      "fenceOrdinal": 1,
       "sourceSha256": "C3E48A7995EE4997132687FC6D31153B0FE8BEEF231F550D129DB24E7237BF8F",
+      "whitespaceSha256": "C3E48A7995EE4997132687FC6D31153B0FE8BEEF231F550D129DB24E7237BF8F",
       "manifest": {
         "schemaVersion": 1,
         "mode": "console",
@@ -8441,6 +8447,160 @@
         "framework": "net10.0",
         "dependsOn": [
           "Cuemon.Runtime.Caching@11.0.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Collections.Generic.PartitionerCollection`1",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerCollection`1#2",
+      "fenceOrdinal": 2,
+      "sourceSha256": "BC1692AA588C17B078202083155B3C03D5C887DBD26374832FA08466FF539688",
+      "whitespaceSha256": "BC1692AA588C17B078202083155B3C03D5C887DBD26374832FA08466FF539688",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Collections.Generic.PartitionerEnumerable`1",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerEnumerable`1#2",
+      "fenceOrdinal": 2,
+      "sourceSha256": "04F0BC932CBE8AAC79B60D6B5D88B0A9894B56F6B48FB349770D0B234A49D509",
+      "whitespaceSha256": "04F0BC932CBE8AAC79B60D6B5D88B0A9894B56F6B48FB349770D0B234A49D509",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Collections.Generic.PartitionerEnumerable`1",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerEnumerable`1#3",
+      "fenceOrdinal": 3,
+      "sourceSha256": "36B1653F61E321ADF21FA87135E27247047C6D780F31B679D006098CA4E74A01",
+      "whitespaceSha256": "36B1653F61E321ADF21FA87135E27247047C6D780F31B679D006098CA4E74A01",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Collections.Generic.PartitionerLifetime",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerLifetime#1",
+      "fenceOrdinal": 1,
+      "sourceSha256": "A622D925B5DDBE5D757505E4CF97DB5F29C8244B4C7EC745A0C31E40D191956B",
+      "whitespaceSha256": "A622D925B5DDBE5D757505E4CF97DB5F29C8244B4C7EC745A0C31E40D191956B",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Collections.Generic.PartitionerOptions",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerOptions#1",
+      "fenceOrdinal": 1,
+      "sourceSha256": "C1D0475AF9D6332C486D26B2ECA7224202C8C1A82D66B9B9E7718E7A1DE2C6FE",
+      "whitespaceSha256": "C1D0475AF9D6332C486D26B2ECA7224202C8C1A82D66B9B9E7718E7A1DE2C6FE",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Collections.Generic.PartitionerOptions",
+      "exampleId": "Cuemon.Collections.Generic.PartitionerOptions#2",
+      "fenceOrdinal": 2,
+      "sourceSha256": "5CE92686C3FC34C0B564A3135FAF3B08FB70960CCBB4698500ED6FDE918C9765",
+      "whitespaceSha256": "5CE92686C3FC34C0B564A3135FAF3B08FB70960CCBB4698500ED6FDE918C9765",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0",
+          "Cuemon.Extensions.Collections.Generic@11.1.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Extensions.Collections.Generic.CollectionExtensions",
+      "exampleId": "Cuemon.Extensions.Collections.Generic.CollectionExtensions#2",
+      "fenceOrdinal": 2,
+      "sourceSha256": "A02738AD797542E8F2940D117FE054271B95E0DDB7B51068D3174A3B3D767DB1",
+      "whitespaceSha256": "A02738AD797542E8F2940D117FE054271B95E0DDB7B51068D3174A3B3D767DB1",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Extensions.Collections.Generic@11.1.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions",
+      "exampleId": "Cuemon.Extensions.Collections.Generic.EnumerableExtensions#2",
+      "fenceOrdinal": 2,
+      "sourceSha256": "EC57D8B1D417FA4A4169C1E544853E63F721B11A7E0A81ACCAF00F65036E06C7",
+      "whitespaceSha256": "EC57D8B1D417FA4A4169C1E544853E63F721B11A7E0A81ACCAF00F65036E06C7",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0",
+          "Cuemon.Extensions.Collections.Generic@11.1.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Threading.AsyncWorkloadOptions",
+      "exampleId": "Cuemon.Threading.AsyncWorkloadOptions#2",
+      "fenceOrdinal": 2,
+      "sourceSha256": "CB6984565E5B10BAB686D5AFB59F6D09C64E647BEC051194282E5D4C43DB91FC",
+      "whitespaceSha256": "CB6984565E5B10BAB686D5AFB59F6D09C64E647BEC051194282E5D4C43DB91FC",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0",
+          "Cuemon.Threading@11.1.0"
+        ]
+      }
+    },
+    {
+      "uid": "Cuemon.Threading.ParallelFactory",
+      "exampleId": "Cuemon.Threading.ParallelFactory#2",
+      "fenceOrdinal": 2,
+      "sourceSha256": "1F9D1915014C806297170F1E677B5F39BFB5DF6C7A481E29930D7FFB5E788C9B",
+      "whitespaceSha256": "1F9D1915014C806297170F1E677B5F39BFB5DF6C7A481E29930D7FFB5E788C9B",
+      "manifest": {
+        "schemaVersion": 1,
+        "mode": "console",
+        "framework": "net10.0",
+        "dependsOn": [
+          "Cuemon.Core@11.1.0",
+          "Cuemon.Threading@11.1.0"
         ]
       }
     }

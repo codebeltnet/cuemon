@@ -65,3 +65,7 @@ while (batches.HasPartitions)
 // Batch 2 of 3: INV-4 (4 done, 1 to go)
 // Batch 3 of 3: INV-5 (5 done, 0 to go)
 ```
+
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="7085bd5bb2eca8a2a23ea8e1"><a href="~/run-actions/7085bd5bb2eca8a2a23ea8e1/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/7085bd5bb2eca8a2a23ea8e1/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->

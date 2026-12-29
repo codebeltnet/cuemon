@@ -74,6 +74,10 @@ static IEnumerable<string> Drain(Queue<string> queue)
 // Left in the inbox: 0
 ```
 
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="78f6fbdcb1af5fb33c84644d"><a href="~/run-actions/78f6fbdcb1af5fb33c84644d/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/78f6fbdcb1af5fb33c84644d/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->
+
 `HasPartitions` controls the loop, and `IsCompleted` tells if the end of the sequence was found. Neither says anything about how your own processing went: when the last partition is not full, reading it also finds the end, before you have looked at its elements. Keep the outcome of the processing in a variable of its own, as `isValid` does in the following example.
 
 The example stops an import at the first batch with an invalid row. The second import is stopped before the end is found; the third has read everything, but fails all the same. In every case, leaving the `using` block closes the source.
@@ -136,3 +140,7 @@ static IEnumerable<string> Read(string[] rows)
 // End of source found: True
 // Rejected: invalid row in batch 3
 ```
+
+<!-- docfx-run-actions:start -->
+<div class="docfx-run-actions" data-example-id="809786ebd6c76b6165e9415f"><a href="~/run-actions/809786ebd6c76b6165e9415f/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/809786ebd6c76b6165e9415f/docker.ps1" data-transport="docker">View Docker Script</a></div>
+<!-- docfx-run-actions:end -->

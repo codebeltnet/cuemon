@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Cuemon.Collections.Generic;
 
@@ -12,12 +13,43 @@ public static class CollectionExtensions
     /// </summary>
     /// <typeparam name="T">The type of elements in the <paramref name="collection"/>.</typeparam>
     /// <param name="collection">The <see cref="ICollection{T}"/> to extend.</param>
-    /// <param name="partitionSize">The size of the partitions.</param>
+    /// <param name="setup">The <see cref="PartitionerOptions"/> which may be configured.</param>
     /// <returns>An instance of <see cref="PartitionerCollection{T}"/>.</returns>
-    public static PartitionerCollection<T> ToPartitioner<T>(this ICollection<T> collection, int partitionSize = 128)
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="collection"/> cannot be null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="setup"/> failed to configure an instance of <see cref="PartitionerOptions"/> in a valid state.
+    /// </exception>
+    /// <remarks>
+    /// Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first partition only.<br/>
+    /// Set <see cref="PartitionerOptions.PartitionLifetime"/> to <see cref="PartitionerLifetime.Scoped"/> for a <paramref name="collection"/> that can only be read once, and dispose the returned sequence if the remaining partitions are abandoned.
+    /// </remarks>
+    public static PartitionerCollection<T> ToPartitioner<T>(this ICollection<T> collection, Action<PartitionerOptions> setup = null)
     {
         Validator.ThrowIfNull(collection);
-        return new PartitionerCollection<T>(collection, partitionSize);
+        return new PartitionerCollection<T>(collection, setup);
+    }
+
+    /// <summary>
+    /// Extends the specified <paramref name="collection"/> to support iterating in partitions of the specified <paramref name="partitionSize"/> that uses <see cref="PartitionerLifetime.Transient"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of elements in the <paramref name="collection"/>.</typeparam>
+    /// <param name="collection">The <see cref="ICollection{T}"/> to extend.</param>
+    /// <param name="partitionSize">The size of the partitions.</param>
+    /// <returns>An instance of <see cref="PartitionerCollection{T}"/>.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="collection"/> cannot be null.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="partitionSize" /> is lower than or equal to 0.
+    /// </exception>
+    [Obsolete("Use the overload accepting Action<PartitionerOptions> and configure the PartitionSize property instead.")]
+    public static PartitionerCollection<T> ToPartitioner<T>(this ICollection<T> collection, int partitionSize)
+    {
+        Validator.ThrowIfNull(collection);
+        Validator.ThrowIfLowerThanOrEqual(partitionSize, 0, nameof(partitionSize));
+        return new PartitionerCollection<T>(collection, EnumerableExtensions.FromPartitionSize(partitionSize));
     }
 
     /// <summary>

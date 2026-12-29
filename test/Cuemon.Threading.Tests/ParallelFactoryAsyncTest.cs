@@ -1,10 +1,12 @@
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Cuemon.Collections.Generic;
 using Cuemon.Extensions.Collections.Generic;
 using Codebelt.Extensions.Xunit;
 using Xunit;
@@ -542,4 +544,314 @@ public class ParallelFactoryAsyncTest : Test
     }
 
     private static int MaxThreadCount => IsLinux ? 1024 : 4096;
+
+    [Theory]
+    [InlineData(PartitionerLifetime.Transient, false)]
+    [InlineData(PartitionerLifetime.Transient, true)]
+    [InlineData(PartitionerLifetime.Scoped, false)]
+    [InlineData(PartitionerLifetime.Scoped, true)]
+    public async Task ForEachAsync_ShouldReleaseSourceOnce_WhenWorkerFails(PartitionerLifetime lifetime, bool synchronously)
+    {
+        var source = new TrackingEnumerable(10);
+        var expected = new FormatException();
+
+        var actual = await Assert.ThrowsAsync<FormatException>(() => ParallelFactory.ForEachAsync(source, (i, ct) => synchronously ? throw expected : Task.FromException(expected), o =>
+        {
+            o.PartitionSize = 3;
+            o.PartitionLifetime = lifetime;
+        }));
+
+        Assert.Same(expected, actual);
+        Assert.Equal(1, source.EnumeratorCount);
+        Assert.Equal(1, source.DisposedCount);
+    }
+
+    [Theory]
+    [InlineData(PartitionerLifetime.Transient, false, 4)] // one element is read ahead
+    [InlineData(PartitionerLifetime.Transient, true, 1)]
+    [InlineData(PartitionerLifetime.Scoped, false, 3)]
+    [InlineData(PartitionerLifetime.Scoped, true, 1)]
+    public async Task ForEachAsync_ShouldNotReadFurther_WhenWorkerFails(PartitionerLifetime lifetime, bool synchronously, int expectedReadCount)
+    {
+        var source = new TrackingEnumerable(10);
+        var expected = new FormatException();
+
+        await Assert.ThrowsAsync<FormatException>(() => ParallelFactory.ForEachAsync(source, (i, ct) => synchronously ? throw expected : Task.FromException(expected), o =>
+        {
+            o.PartitionSize = 3;
+            o.PartitionLifetime = lifetime;
+        }));
+
+        Assert.Equal(expectedReadCount, source.ReadCount);
+    }
+
+    [Theory]
+    [InlineData(PartitionerLifetime.Transient)]
+    [InlineData(PartitionerLifetime.Scoped)]
+    public async Task ForEachAsync_ShouldReleaseSourceOnce_WhenCanceled(PartitionerLifetime lifetime)
+    {
+        using (var cts = new CancellationTokenSource())
+        {
+            var source = new TrackingEnumerable(10);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ParallelFactory.ForEachAsync(source, (i, ct) =>
+            {
+                cts.Cancel();
+                return Task.FromCanceled(ct);
+            }, o =>
+            {
+                o.CancellationToken = cts.Token;
+                o.PartitionSize = 3;
+                o.PartitionLifetime = lifetime;
+            }));
+
+            Assert.Equal(1, source.EnumeratorCount);
+            Assert.Equal(1, source.DisposedCount);
+        }
+    }
+
+    [Fact]
+    public async Task ForEachAsync_ShouldKeepSourceUntilWorkersHaveCompleted_AndReleaseItOnce_UsingScoped()
+    {
+        var source = new TrackingEnumerable(5);
+        var gate = new TaskCompletionSource<bool>();
+
+        var sut = ParallelFactory.ForEachAsync(source, (i, ct) => gate.Task, o =>
+        {
+            o.PartitionSize = 3;
+            o.PartitionLifetime = PartitionerLifetime.Scoped;
+        });
+
+        Assert.False(sut.IsCompleted);
+        Assert.Equal(3, source.ReadCount);
+        Assert.Equal(0, source.DisposedCount);
+
+        gate.SetResult(true);
+        await sut;
+
+        Assert.Equal(5, source.ReadCount);
+        Assert.Equal(1, source.EnumeratorCount);
+        Assert.Equal(1, source.DisposedCount);
+    }
+
+    [Fact]
+    public async Task ForEachAsync_ShouldReleaseSourceBeforeWorkersAreAwaited_WhenLifetimeIsNotSpecified()
+    {
+        var source = new TrackingEnumerable(5);
+        var gate = new TaskCompletionSource<bool>();
+
+        var sut = ParallelFactory.ForEachAsync(source, (i, ct) => gate.Task, o => o.PartitionSize = 3);
+
+        Assert.False(sut.IsCompleted);
+        Assert.Equal(4, source.ReadCount); // one element is read ahead
+        Assert.Equal(1, source.DisposedCount);
+
+        gate.SetResult(true);
+        await sut;
+
+        Assert.Equal(4 + 5, source.ReadCount);
+        Assert.Equal(2, source.EnumeratorCount);
+        Assert.Equal(2, source.DisposedCount);
+    }
+
+    [Theory]
+    [InlineData(PartitionerLifetime.Transient, false)]
+    [InlineData(PartitionerLifetime.Transient, true)]
+    [InlineData(PartitionerLifetime.Scoped, false)]
+    [InlineData(PartitionerLifetime.Scoped, true)]
+    public async Task ForEachResultAsync_ShouldReleaseSourceOnce_WhenWorkerFails(PartitionerLifetime lifetime, bool synchronously)
+    {
+        var source = new TrackingEnumerable(10);
+        var expected = new FormatException();
+
+        var actual = await Assert.ThrowsAsync<FormatException>(() => ParallelFactory.ForEachResultAsync<int, int>(source, (i, ct) => synchronously ? throw expected : Task.FromException<int>(expected), o =>
+        {
+            o.PartitionSize = 3;
+            o.PartitionLifetime = lifetime;
+        }));
+
+        Assert.Same(expected, actual);
+        Assert.Equal(1, source.EnumeratorCount);
+        Assert.Equal(1, source.DisposedCount);
+    }
+
+    [Theory]
+    [InlineData(PartitionerLifetime.Transient, false, 4)] // one element is read ahead
+    [InlineData(PartitionerLifetime.Transient, true, 1)]
+    [InlineData(PartitionerLifetime.Scoped, false, 3)]
+    [InlineData(PartitionerLifetime.Scoped, true, 1)]
+    public async Task ForEachResultAsync_ShouldNotReadFurther_WhenWorkerFails(PartitionerLifetime lifetime, bool synchronously, int expectedReadCount)
+    {
+        var source = new TrackingEnumerable(10);
+        var expected = new FormatException();
+
+        await Assert.ThrowsAsync<FormatException>(() => ParallelFactory.ForEachResultAsync<int, int>(source, (i, ct) => synchronously ? throw expected : Task.FromException<int>(expected), o =>
+        {
+            o.PartitionSize = 3;
+            o.PartitionLifetime = lifetime;
+        }));
+
+        Assert.Equal(expectedReadCount, source.ReadCount);
+    }
+
+    [Theory]
+    [InlineData(PartitionerLifetime.Transient)]
+    [InlineData(PartitionerLifetime.Scoped)]
+    public async Task ForEachResultAsync_ShouldReleaseSourceOnce_WhenCanceled(PartitionerLifetime lifetime)
+    {
+        using (var cts = new CancellationTokenSource())
+        {
+            var source = new TrackingEnumerable(10);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ParallelFactory.ForEachResultAsync<int, int>(source, (i, ct) =>
+            {
+                cts.Cancel();
+                return Task.FromCanceled<int>(ct);
+            }, o =>
+            {
+                o.CancellationToken = cts.Token;
+                o.PartitionSize = 3;
+                o.PartitionLifetime = lifetime;
+            }));
+
+            Assert.Equal(1, source.EnumeratorCount);
+            Assert.Equal(1, source.DisposedCount);
+        }
+    }
+
+    [Fact]
+    public async Task ForEachResultAsync_ShouldKeepSourceUntilWorkersHaveCompleted_AndReleaseItOnce_UsingScoped()
+    {
+        var source = new TrackingEnumerable(5);
+        var gate = new TaskCompletionSource<int>();
+
+        var sut = ParallelFactory.ForEachResultAsync<int, int>(source, (i, ct) => gate.Task, o =>
+        {
+            o.PartitionSize = 3;
+            o.PartitionLifetime = PartitionerLifetime.Scoped;
+        });
+
+        Assert.False(sut.IsCompleted);
+        Assert.Equal(3, source.ReadCount);
+        Assert.Equal(0, source.DisposedCount);
+
+        gate.SetResult(0);
+        await sut;
+
+        Assert.Equal(5, source.ReadCount);
+        Assert.Equal(1, source.EnumeratorCount);
+        Assert.Equal(1, source.DisposedCount);
+    }
+
+    [Fact]
+    public async Task ForEachResultAsync_ShouldReleaseSourceBeforeWorkersAreAwaited_WhenLifetimeIsNotSpecified()
+    {
+        var source = new TrackingEnumerable(5);
+        var gate = new TaskCompletionSource<int>();
+
+        var sut = ParallelFactory.ForEachResultAsync<int, int>(source, (i, ct) => gate.Task, o => o.PartitionSize = 3);
+
+        Assert.False(sut.IsCompleted);
+        Assert.Equal(4, source.ReadCount); // one element is read ahead
+        Assert.Equal(1, source.DisposedCount);
+
+        gate.SetResult(0);
+        await sut;
+
+        Assert.Equal(4 + 5, source.ReadCount);
+        Assert.Equal(2, source.EnumeratorCount);
+        Assert.Equal(2, source.DisposedCount);
+    }
+
+    [Theory]
+    [InlineData("ForEachAsync", PartitionerLifetime.Transient, 3)]
+    [InlineData("ForEachAsync", PartitionerLifetime.Scoped, 6)]
+    [InlineData("ForEachResultAsync", PartitionerLifetime.Transient, 3)]
+    [InlineData("ForEachResultAsync", PartitionerLifetime.Scoped, 6)]
+    public async Task ForEachAsyncAndForEachResultAsync_ShouldIncludeElementsAddedToListByLifetime_WhenLastPartitionIsInProgress(string family, PartitionerLifetime lifetime, int expected)
+    {
+        var source = new List<int> { 1, 2, 3 };
+        var processed = new ConcurrentBag<int>();
+        var gate = new TaskCompletionSource<bool>();
+        Action<AsyncWorkloadOptions> setup = o =>
+        {
+            o.PartitionSize = 3;
+            o.PartitionLifetime = lifetime;
+        };
+
+        var sut = family == "ForEachAsync"
+            ? ParallelFactory.ForEachAsync(source, WorkAsync, setup)
+            : ParallelFactory.ForEachResultAsync(source, WorkAsync, setup);
+        source.AddRange(new[] { 4, 5, 6 }); // the partition is read and its workers are waiting
+        gate.SetResult(true);
+        await sut;
+
+        Assert.Equal(Enumerable.Range(1, expected), processed.OrderBy(i => i));
+
+        async Task<int> WorkAsync(int i, CancellationToken ct)
+        {
+            await gate.Task;
+            processed.Add(i);
+            return i;
+        }
+    }
+
+    private sealed class TrackingEnumerable : IEnumerable<int>
+    {
+        private readonly int _count;
+
+        public TrackingEnumerable(int count)
+        {
+            _count = count;
+        }
+
+        public int EnumeratorCount { get; private set; }
+
+        public int ReadCount { get; private set; }
+
+        public int DisposedCount { get; private set; }
+
+        public IEnumerator<int> GetEnumerator()
+        {
+            EnumeratorCount++;
+            return new TrackingEnumerator(this);
+        }
+
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
+
+        private sealed class TrackingEnumerator : IEnumerator<int>
+        {
+            private readonly TrackingEnumerable _owner;
+
+            public TrackingEnumerator(TrackingEnumerable owner)
+            {
+                _owner = owner;
+            }
+
+            public int Current { get; private set; } = -1;
+
+            object IEnumerator.Current => Current;
+
+            public bool MoveNext()
+            {
+                if (Current + 1 >= _owner._count) { return false; }
+                Current++;
+                _owner.ReadCount++;
+                return true;
+            }
+
+            public void Reset()
+            {
+                throw new NotSupportedException();
+            }
+
+            public void Dispose()
+            {
+                _owner.DisposedCount++;
+            }
+        }
+    }
 }

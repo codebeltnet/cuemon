@@ -8,7 +8,7 @@ internal abstract class ForEachSynchronousLoop<TSource> : SynchronousLoop<TSourc
 {
     protected ForEachSynchronousLoop(IEnumerable<TSource> source, Action<AsyncTaskFactoryOptions> setup) : base(setup)
     {
-        Partitioner = new PartitionerEnumerable<TSource>(source, Options.PartitionSize);
+        Partitioner = Options.CreatePartitioner(source);
         WhileCondition = () => Partitioner.HasPartitions;
         Sorter = 0;
     }

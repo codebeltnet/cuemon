@@ -49,7 +49,7 @@ public class MailDistributor
     /// </summary>
     /// <param name="mails">The e-mails to send to an SMTP server.</param>
     /// <param name="filter">The function delegate that defines the conditions for sending of the <paramref name="mails"/> sequence.</param>
-    /// <remarks>The function delegate <paramref name="filter"/> will only include those <paramref name="mails"/> that evaluates to <c>true</c>.</remarks>
+    /// <remarks>The function delegate <paramref name="filter"/> will only include those <paramref name="mails"/> that evaluates to <c>true</c>. The sequence of <paramref name="mails"/> is enumerated a single time, and all of it is read before the first e-mail is sent.</remarks>
     public Task SendAsync(IEnumerable<MailMessage> mails, Func<MailMessage, bool> filter = null)
     {
         Validator.ThrowIfNull(mails);
@@ -90,14 +90,20 @@ public class MailDistributor
 
     private static List<MutableTuple<Func<SmtpClient>, List<MailMessage>>> PrepareShipment(MailDistributor distributor, IEnumerable<MailMessage> mails, Func<MailMessage, bool> filter)
     {
-        var partitionedMails = new PartitionerEnumerable<MailMessage>(mails, distributor.DeliverySize);
         var carriers = new List<MutableTuple<Func<SmtpClient>, List<MailMessage>>>();
-        while (partitionedMails.HasPartitions)
+        using (var partitionedMails = new PartitionerEnumerable<MailMessage>(mails, o =>
         {
-            carriers.Add(new MutableTuple<Func<SmtpClient>, List<MailMessage>>(distributor.Carrier, new List<MailMessage>(filter == null
-                ? partitionedMails
-                : partitionedMails.Where(filter)
-            )));
+            o.PartitionSize = distributor.DeliverySize;
+            o.PartitionLifetime = PartitionerLifetime.Scoped;
+        }))
+        {
+            while (partitionedMails.HasPartitions)
+            {
+                carriers.Add(new MutableTuple<Func<SmtpClient>, List<MailMessage>>(distributor.Carrier, new List<MailMessage>(filter == null
+                    ? partitionedMails
+                    : partitionedMails.Where(filter)
+                )));
+            }
         }
         return carriers;
     }

@@ -8,6 +8,7 @@ namespace Cuemon.Collections.Generic;
 /// Implements the <see cref="ReadOnlyDictionary{TKey, TValue}" />
 /// </summary>
 /// <typeparam name="TEnum">The type of the enumeration.</typeparam>
+/// <remarks>Each key is a distinct underlying value of <typeparamref name="TEnum"/>. When several names share the same underlying value, all of them are included, in ordinal order and separated by a comma, e.g., <c>Ambiguous,MultipleChoices</c>.</remarks>
 /// <seealso cref="ReadOnlyDictionary{TKey, TValue}" />
 public class EnumReadOnlyDictionary<TEnum> : ReadOnlyDictionary<IConvertible, string> where TEnum : struct, IConvertible
 {
@@ -28,11 +29,22 @@ public class EnumReadOnlyDictionary<TEnum> : ReadOnlyDictionary<IConvertible, st
     {
         Validator.ThrowIfNotEnumType<TEnum>(nameof(TEnum));
         var dictionary = new Dictionary<IConvertible, string>();
-        var values = Enum.GetValues(typeof(TEnum));
+        var names = Enum.GetNames(typeof(TEnum));
+        var values = (TEnum[])Enum.GetValues(typeof(TEnum)); // same order as names; equal values are adjacent
         var integral = Enum.GetUnderlyingType(typeof(TEnum));
-        foreach (var value in values)
+        var index = 0;
+        while (index < values.Length)
         {
-            dictionary.Add((IConvertible)Decorator.Enclose(value).ChangeType(integral), value.ToString());
+            var count = 1;
+            while (index + count < values.Length && EqualityComparer<TEnum>.Default.Equals(values[index], values[index + count])) { count++; }
+            var name = names[index];
+            if (count > 1)
+            {
+                Array.Sort(names, index, count, StringComparer.Ordinal);
+                name = DelimitedString.Create(new ArraySegment<string>(names, index, count));
+            }
+            dictionary.Add((IConvertible)Decorator.Enclose<object>(values[index]).ChangeType(integral), name);
+            index += count;
         }
         return dictionary;
     }

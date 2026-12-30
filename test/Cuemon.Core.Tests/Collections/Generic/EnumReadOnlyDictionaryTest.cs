@@ -5,6 +5,9 @@ using Codebelt.Extensions.Xunit;
 using Xunit;
 
 namespace Cuemon.Collections.Generic;
+/// <summary>
+/// Tests for the <see cref="EnumReadOnlyDictionary{TEnum}"/> class.
+/// </summary>
 public class EnumReadOnlyDictionaryTest : Test
 {
     public EnumReadOnlyDictionaryTest(ITestOutputHelper output) : base(output)

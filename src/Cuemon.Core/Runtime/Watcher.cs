@@ -135,6 +135,7 @@ public abstract class Watcher : Disposable, IWatcher
             _watcherTimer = null;
             _watcherPostponingTimer?.Dispose();
             _watcherPostponingTimer = null;
+            _postponedEvent = null;
         }
     }
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Codebelt.Extensions.Xunit;
@@ -536,12 +537,40 @@ public class WatcherTest : Test
             Assert.Equal(1, changes);
 
             var other = new FakeWatcher(o => o.DueTimeOnChanged = TimeSpan.FromMilliseconds(50));
-            other.Changed += (_, _) => Interlocked.Increment(ref changes);
+            var isDisposed = false;
+            other.Changed += (_, _) =>
+            {
+                if (Volatile.Read(ref isDisposed)) { Interlocked.Increment(ref changes); } // the event may become due before the disposal when the machine is busy
+            };
             other.RaiseChangedEvent();
-            other.Dispose(); // the event is not due yet
+            other.Dispose();
+            Volatile.Write(ref isDisposed, true);
             Thread.Sleep(QuietPeriod);
             Assert.Equal(1, changes);
         }
+    }
+
+    [Fact]
+    public void Dispose_ShouldReleaseDataOfPostponedEvent()
+    {
+        var sut = new FakeWatcher(o => o.DueTimeOnChanged = TimeSpan.FromHours(1));
+        var data = PostponeEvent(sut);
+
+        sut.Dispose();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.False(data.IsAlive);
+        GC.KeepAlive(sut);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)] // otherwise the test method could keep the data alive
+    private static WeakReference PostponeEvent(FakeWatcher watcher)
+    {
+        var data = new WatcherEventArgs(DateTime.UtcNow);
+        watcher.RaiseChangedEvent(data);
+        return new WeakReference(data);
     }
 
     [Fact]
@@ -796,6 +825,11 @@ public class WatcherTest : Test
         public void MarkLastModified(DateTime value)
         {
             SetUtcLastModified(value);
+        }
+
+        public void RaiseChangedEvent(WatcherEventArgs e)
+        {
+            OnChangedRaised(e);
         }
 
         public void RaiseChangedEvent()

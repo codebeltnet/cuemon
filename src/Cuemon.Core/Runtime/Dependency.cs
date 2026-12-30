@@ -89,7 +89,10 @@ public abstract class Dependency : IDependency
     /// <returns>The task object representing the asynchronous operation.</returns>
     public virtual Task StartAsync()
     {
-        _watchers = _watchersHandler(OnWatcherChanged);
+        lock (_lock)
+        {
+            _watchers ??= _watchersHandler(OnWatcherChanged); // the watchers are already active when the dependency is shared by several consumers
+        }
         return Task.CompletedTask;
     }
 
@@ -102,7 +105,7 @@ public abstract class Dependency : IDependency
     {
         var utcLastModified = DateTime.UtcNow;
         SetUtcLastModified(utcLastModified);
-        if (BreakTieOnChanged && _watchers != null)
+        if (BreakTieOnChanged)
         {
             lock (_lock)
             {

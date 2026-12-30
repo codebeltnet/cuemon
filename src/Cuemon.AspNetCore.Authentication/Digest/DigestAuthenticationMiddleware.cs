@@ -215,8 +215,29 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
     {
         if (!request.PathBase.HasValue || !receivedTarget.StartsWith('/')) { return false; }
         var queryIndex = receivedTarget.IndexOf('?');
-        var receivedPath = PathString.FromUriComponent(queryIndex < 0 ? receivedTarget : receivedTarget.Substring(0, queryIndex));
+        var receivedPath = RemoveDotSegments(PathString.FromUriComponent(queryIndex < 0 ? receivedTarget : receivedTarget.Substring(0, queryIndex))); // a server resolves these in Path, but not in the received target
         return receivedPath.Equals(request.Path) || !receivedPath.StartsWithSegments(request.PathBase); // the former covers a path that resembles the prefix, e.g., /base/base/fake received as /base/fake
+    }
+
+    private static PathString RemoveDotSegments(PathString path) // https://www.rfc-editor.org/rfc/rfc3986#section-5.2.4
+    {
+        if (!path.Value.Contains("/.", StringComparison.Ordinal)) { return path; }
+        var segments = path.Value.Substring(1).Split('/');
+        var result = new List<string>();
+        for (var i = 0; i < segments.Length; i++)
+        {
+            var isParent = segments[i] == "..";
+            if (isParent && result.Count > 0) { result.RemoveAt(result.Count - 1); }
+            if (!isParent && segments[i] != ".")
+            {
+                result.Add(segments[i]);
+            }
+            else if (i == segments.Length - 1)
+            {
+                result.Add(string.Empty); // e.g., /base/fake/.. is /base/
+            }
+        }
+        return new PathString(string.Concat("/", string.Join("/", result)));
     }
 
     private static string ToOriginForm(string target)

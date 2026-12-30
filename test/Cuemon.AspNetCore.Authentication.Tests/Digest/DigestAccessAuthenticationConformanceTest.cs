@@ -264,6 +264,8 @@ public class DigestAccessAuthenticationConformanceTest : Test
     [InlineData("/fake", "/fake", HttpStatusCode.BadRequest)] // what the server received, but not what the client requested
     [InlineData("/base/base/fake", "/base/fake", HttpStatusCode.OK)]
     [InlineData("/base/fake", "/base/fake", HttpStatusCode.BadRequest)] // same as above; the path merely resembles the prefix
+    [InlineData("/x/../fake", "/x/../fake", HttpStatusCode.BadRequest)]
+    [InlineData("/base/../fake", "/base/../fake", HttpStatusCode.BadRequest)] // the path no longer resembles the prefix when the server has resolved it
     public async Task Request_ShouldOnlyBeAuthenticated_WhenUriIncludesPrefixRemovedByProxy(string uri, string received, HttpStatusCode expected)
     {
         using var server = await CreateKestrelServerAsync("UseForwardedPrefix");
@@ -278,6 +280,12 @@ public class DigestAccessAuthenticationConformanceTest : Test
     [InlineData("/BASE/fake", HttpStatusCode.OK)] // UsePathBase is not case-sensitive
     [InlineData("/base", HttpStatusCode.OK)]
     [InlineData("/fake", HttpStatusCode.OK)]
+    [InlineData("/x/../base/fake", HttpStatusCode.OK)] // Kestrel resolves dot segments in the path, but not in the received target
+    [InlineData("/x/%2E%2e/base/fake?id=1", HttpStatusCode.OK)]
+    [InlineData("/./base/fake", HttpStatusCode.OK)]
+    [InlineData("/x/../base", HttpStatusCode.OK)]
+    [InlineData("/base/fake/..", HttpStatusCode.OK)]
+    [InlineData("/base/../fake", HttpStatusCode.OK)]
     public async Task Request_ShouldBeAuthenticated_WhenPrefixIsPartOfReceivedTarget(string requested, HttpStatusCode expected)
     {
         using var server = await CreateKestrelServerAsync("UseAuthentication");
@@ -890,13 +898,20 @@ public class DigestAccessAuthenticationConformanceTest : Test
 
         public async Task<HttpStatusCode> SendAsync(string authorization, string uri, string method = "GET", byte[] body = null, bool expectChallenge = false)
         {
-            using var request = new HttpRequestMessage(new HttpMethod(method), new Uri(uri, UriKind.RelativeOrAbsolute));
+            using var request = new HttpRequestMessage(new HttpMethod(method), CreateUri(uri));
             if (authorization != null) { request.Headers.TryAddWithoutValidation("Authorization", authorization); }
             if (body != null) { request.Content = new ByteArrayContent(body); }
             using var response = await _client.SendAsync(request, CancellationToken.None);
             if (response.Headers.TryGetValues("WWW-Authenticate", out var challenge)) { LastChallenge = challenge.Last(); }
             LastContent = await response.Content.ReadAsStringAsync();
             return response.StatusCode;
+        }
+
+        private Uri CreateUri(string uri)
+        {
+            if (!uri.Contains("/.") && !uri.Contains("/%2E")) { return new Uri(uri, UriKind.RelativeOrAbsolute); }
+            var options = new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true }; // otherwise the client resolves dot segments
+            return new Uri(string.Concat(_client.BaseAddress.GetLeftPart(UriPartial.Authority), uri), in options);
         }
 
         public void Dispose()

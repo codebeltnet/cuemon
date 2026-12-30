@@ -258,6 +258,35 @@ public class DigestAccessAuthenticationConformanceTest : Test
         Assert.Equal(expected, await server.SendAsync(credentials, requested));
     }
 
+    [Theory]
+    [InlineData("/base/fake", "/fake", HttpStatusCode.OK)]
+    [InlineData("/base/fake?id=1", "/fake?id=1", HttpStatusCode.OK)]
+    [InlineData("/fake", "/fake", HttpStatusCode.BadRequest)] // what the server received, but not what the client requested
+    [InlineData("/base/base/fake", "/base/fake", HttpStatusCode.OK)]
+    [InlineData("/base/fake", "/base/fake", HttpStatusCode.BadRequest)] // same as above; the path merely resembles the prefix
+    public async Task Request_ShouldOnlyBeAuthenticated_WhenUriIncludesPrefixRemovedByProxy(string uri, string received, HttpStatusCode expected)
+    {
+        using var server = await CreateKestrelServerAsync("UseForwardedPrefix");
+        var credentials = await server.ChallengeAsync("/fake");
+        credentials.Uri = uri;
+
+        Assert.Equal(expected, await server.SendAsync(credentials, received));
+    }
+
+    [Theory]
+    [InlineData("/base/fake", HttpStatusCode.OK)]
+    [InlineData("/BASE/fake", HttpStatusCode.OK)] // UsePathBase is not case-sensitive
+    [InlineData("/base", HttpStatusCode.OK)]
+    [InlineData("/fake", HttpStatusCode.OK)]
+    public async Task Request_ShouldBeAuthenticated_WhenPrefixIsPartOfReceivedTarget(string requested, HttpStatusCode expected)
+    {
+        using var server = await CreateKestrelServerAsync("UseAuthentication");
+        var credentials = await server.ChallengeAsync("/fake");
+        credentials.Uri = requested;
+
+        Assert.Equal(expected, await server.SendAsync(credentials, requested));
+    }
+
     [Fact]
     public async Task Request_ShouldBeRejectedRegardlessOfNonce_WhenUriIsNotTheOneRequested()
     {
@@ -689,6 +718,13 @@ public class DigestAccessAuthenticationConformanceTest : Test
                     case "UseAuthentication": // the application decides when to challenge
                         ConfigureApplication(app);
                         break;
+                    case "UseForwardedPrefix": // a proxy removes the prefix and passes it on, e.g., as X-Forwarded-Prefix
+                        app.Use((context, next) =>
+                        {
+                            context.Request.PathBase = "/base";
+                            return next(context);
+                        });
+                        goto case "UseAuthorization";
                     case "UseAuthorization": // the endpoint requires it
                         app.UseRouting();
                         app.UseAuthentication();

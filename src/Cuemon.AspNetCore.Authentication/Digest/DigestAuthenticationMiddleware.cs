@@ -197,18 +197,26 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
 
     private static bool IsTargetOfRequest(HttpContext context, string uri)
     {
+        var request = context.Request;
         var target = ToOriginForm(uri);
-        var rawTarget = context.Features.Get<IHttpRequestFeature>()?.RawTarget; // what the client sent; not every server provides it
-        if (!string.IsNullOrEmpty(rawTarget) && target.Equals(ToOriginForm(rawTarget), StringComparison.Ordinal)) { return true; }
+        var receivedTarget = ToOriginForm(context.Features.Get<IHttpRequestFeature>()?.RawTarget ?? string.Empty); // not every server provides it
+        if (receivedTarget.Length > 0 && target.Equals(receivedTarget, StringComparison.Ordinal) && !IsPrefixRemoved(request, receivedTarget)) { return true; }
         if (!target.StartsWith('/')) { return false; }
 
-        var request = context.Request;
         var requestedPath = request.PathBase.Add(request.Path); // a prefix that was removed by a proxy is part of PathBase
         var queryIndex = target.IndexOf('?');
         var path = queryIndex < 0 ? target : target.Substring(0, queryIndex);
         var query = queryIndex < 0 ? string.Empty : target.Substring(queryIndex);
         return PathString.FromUriComponent(path).Equals(requestedPath.HasValue ? requestedPath : new PathString("/"), StringComparison.Ordinal) && // decoded, as a proxy can change the encoding of a path
                query.Equals(request.QueryString.Value ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    private static bool IsPrefixRemoved(HttpRequest request, string receivedTarget)
+    {
+        if (!request.PathBase.HasValue || !receivedTarget.StartsWith('/')) { return false; }
+        var queryIndex = receivedTarget.IndexOf('?');
+        var receivedPath = PathString.FromUriComponent(queryIndex < 0 ? receivedTarget : receivedTarget.Substring(0, queryIndex));
+        return receivedPath.Equals(request.Path) || !receivedPath.StartsWithSegments(request.PathBase); // the former covers a path that resembles the prefix, e.g., /base/base/fake received as /base/fake
     }
 
     private static string ToOriginForm(string target)

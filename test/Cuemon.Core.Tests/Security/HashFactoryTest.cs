@@ -1,5 +1,10 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text;
 using Codebelt.Extensions.Xunit;
+using Cuemon.Assets;
 using Xunit;
 
 namespace Cuemon.Security;
@@ -299,5 +304,266 @@ public class HashFactoryTest : Test
         });
         var hPreset = HashFactory.CreateCrc64GoIso();
         Assert.Equal(hPreset.ComputeHash(input).ToHexadecimalString().ToUpper(), hParam.ComputeHash(input).ToHexadecimalString().ToUpper());
+    }
+
+    public static IEnumerable<object[]> GetAlgorithms()
+    {
+        foreach (var byteOrder in new[] { Endianness.LittleEndian, Endianness.BigEndian })
+        {
+            foreach (var algorithm in new[] { FowlerNollVoAlgorithm.Fnv1, FowlerNollVoAlgorithm.Fnv1a })
+            {
+                Action<FowlerNollVoOptions> setup = o =>
+                {
+                    o.Algorithm = algorithm;
+                    o.ByteOrder = byteOrder;
+                };
+                yield return new object[] { HashFactory.CreateFnv32(setup) };
+                yield return new object[] { HashFactory.CreateFnv64(setup) };
+                yield return new object[] { HashFactory.CreateFnv128(setup) };
+                yield return new object[] { HashFactory.CreateFnv1024(setup) };
+            }
+        }
+        foreach (var algorithm in Enum.GetValues(typeof(CyclicRedundancyCheckAlgorithm)).Cast<CyclicRedundancyCheckAlgorithm>())
+        {
+            yield return new object[] { HashFactory.CreateCrc(algorithm) };
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldBeIdenticalForBytesAndStreams(Hash sut)
+    {
+        foreach (var length in new[] { 0, 1, 1000, 5000 })
+        {
+            var content = GeneratedStream.GetContent(length);
+            var expected = sut.ComputeHash(content).GetBytes();
+
+            Assert.Equal(expected, sut.ComputeHash(new MemoryStream(content)).GetBytes());
+            using (var stream = new GeneratedStream(length).Skip(Math.Min(length, 5)))
+            {
+                Assert.Equal(expected, sut.ComputeHash(stream).GetBytes());
+                Assert.Equal(Math.Min(length, 5), stream.Position);
+                Assert.False(stream.IsDisposed);
+            }
+            using (var stream = new GeneratedStream(length, false, 1000))
+            {
+                Assert.Equal(expected, sut.ComputeHash(stream).GetBytes());
+                Assert.False(stream.IsDisposed);
+            }
+        }
+    }
+
+    [Fact]
+    public void ComputeHash_ShouldBeIdenticalForBytesAndStreams_WhenContentExceedsSizeOfBuffer()
+    {
+        const int length = 200000;
+        var sut = HashFactory.CreateCrc64();
+        var expected = sut.ComputeHash(GeneratedStream.GetContent(length)).GetBytes();
+
+        Assert.Equal(expected, sut.ComputeHash(new GeneratedStream(length)).GetBytes());
+        Assert.Equal(expected, sut.ComputeHash(new GeneratedStream(length, false)).GetBytes());
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldThrow_WhenInputIsInvalid(Hash sut)
+    {
+        var disposed = new GeneratedStream(10, false);
+        disposed.Dispose();
+
+        Assert.Throws<ArgumentNullException>(() => sut.ComputeHash((byte[])null));
+        Assert.Throws<ArgumentNullException>(() => sut.ComputeHash((Stream)null));
+        Assert.Throws<ObjectDisposedException>(() => sut.ComputeHash(disposed));
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldRestorePosition_WhenReadingFails(Hash sut)
+    {
+        foreach (var failingRead in new[] { 1, 2, 3 })
+        {
+            var failure = new IOException();
+            var stream = new GeneratedStream(200000, true, 70000).Skip(5);
+            stream.OnRead = reads =>
+            {
+                if (reads == failingRead) { throw failure; }
+            };
+
+            Assert.Same(failure, Assert.Throws<IOException>(() => sut.ComputeHash(stream)));
+            Assert.Equal(5, stream.Position);
+            Assert.False(stream.IsDisposed);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldPreserveException_WhenPositionCannotBeRestored(Hash sut)
+    {
+        var failure = new IOException();
+        var stream = new GeneratedStream(200000).Skip(5);
+        stream.OnRead = _ => throw failure;
+        stream.OnSeek = position =>
+        {
+            if (position == 5) { throw new NotSupportedException(); }
+        };
+
+        Assert.Same(failure, Assert.Throws<IOException>(() => sut.ComputeHash(stream)));
+
+        stream.OnRead = null;
+        Assert.Throws<NotSupportedException>(() => sut.ComputeHash(stream.Skip(5))); // nothing else went wrong
+    }
+
+    // The length of a stream is a claim that nothing guarantees.
+    private sealed class WrongLengthStream : MemoryStream
+    {
+        private readonly long _length;
+
+        public WrongLengthStream(byte[] content, long length) : base(content)
+        {
+            _length = length;
+        }
+
+        public override long Length => _length;
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(999)]
+    [InlineData(5000)]
+    [InlineData(int.MaxValue)] // larger than any array can be, hence not reserved
+    [InlineData(long.MaxValue)]
+    public void ComputeHash_ShouldHashEntireStream_WhenLengthIsWrong(long length)
+    {
+        var content = GeneratedStream.GetContent(1000);
+        var sut = HashFactory.CreateCrc64();
+
+        Assert.Equal(sut.ComputeHash(content).GetBytes(), sut.ComputeHash(new WrongLengthStream(content, length)).GetBytes());
+    }
+
+    [Fact]
+    public void ComputeHash_ShouldReserveReportedLength_WhenContentIsShorter()
+    {
+        const int reportedLength = 64 * 1024 * 1024; // known limitation; the length is trusted, so a stream that reports too much costs memory, but never changes the hash code
+        var content = GeneratedStream.GetContent(1000);
+        var sut = HashFactory.CreateCrc64();
+        sut.ComputeHash(new WrongLengthStream(content, 1000)); // everything is compiled before measuring
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = sut.ComputeHash(new WrongLengthStream(content, reportedLength));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        TestOutput.WriteLine($"Allocated: {allocated} bytes");
+        Assert.InRange(allocated, reportedLength, reportedLength + 1024 * 1024);
+        Assert.Equal(sut.ComputeHash(content).GetBytes(), result.GetBytes());
+    }
+
+    [Fact]
+    public void ComputeHash_ShouldHashEntireStream_WhenLengthExceedsLargestArray()
+    {
+        var content = new byte[40 * 1024 * 1024];
+        content[content.Length - 1] = 42;
+        var sut = HashFactory.CreateFnv32();
+
+        Assert.Equal(sut.ComputeHash(content).GetBytes(), sut.ComputeHash(new WrongLengthStream(content, int.MaxValue)).GetBytes());
+    }
+
+    [Theory]
+    [InlineData(100000)]
+    [InlineData(1000000)]
+    [InlineData(8 * 1024 * 1024)]
+    [InlineData(10000000)]
+    [InlineData(100000000)]
+    public void ComputeHash_ShouldLoadContentOnce_WhenStreamCanSeek(int length)
+    {
+        var sut = HashFactory.CreateFnv32();
+        sut.ComputeHash(new GeneratedStream(200000)); // everything is compiled before measuring
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        sut.ComputeHash(new GeneratedStream(length));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        TestOutput.WriteLine($"{length} bytes, allocated: {allocated} bytes");
+        Assert.InRange(allocated, length, length + 160 * 1024); // the content and a buffer
+    }
+
+    [Fact]
+    public void ComputeHash_ShouldUseLessMemoryThanBufferOfLargeStream_WhenStreamIsSmall()
+    {
+        const int iterations = 32; // evens out the granularity of the counter on .NET Framework
+        var sut = HashFactory.CreateCrc64();
+        sut.ComputeHash(new GeneratedStream(1000)); // everything is compiled before measuring
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < iterations; i++) { sut.ComputeHash(new GeneratedStream(1000)); }
+        var allocated = (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
+
+        TestOutput.WriteLine($"Allocated: {allocated} bytes");
+        Assert.InRange(allocated, 0, 16 * 1024);
+    }
+
+    // The array is handed over as is, so it must be exactly as long as the content.
+    private sealed class ContentHash : Hash<ConvertibleOptions>
+    {
+        public ContentHash() : base(null)
+        {
+        }
+
+        public override HashResult ComputeHash(byte[] input)
+        {
+            return new HashResult(input);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(255)]
+    [InlineData(256)]
+    [InlineData(1000)]
+    [InlineData(81920)]
+    [InlineData(81921)]
+    [InlineData(131072)]
+    [InlineData(200000)]
+    public void ComputeHash_ShouldReceiveExactContent_WhenDerivedClassOverridesBytesOnly(int length)
+    {
+        var content = GeneratedStream.GetContent(length);
+        var sut = new ContentHash();
+
+        Assert.Equal(content, sut.ComputeHash(new GeneratedStream(length)).GetBytes());
+        Assert.Equal(content, sut.ComputeHash(new GeneratedStream(length, true, 1000)).GetBytes());
+        Assert.Equal(content, sut.ComputeHash(new GeneratedStream(length, false)).GetBytes());
+        foreach (var claim in new long[] { 0, 1, length - 1, length + 1, length * 2L, length * 100L, int.MaxValue, long.MaxValue })
+        {
+            Assert.Equal(content, sut.ComputeHash(new WrongLengthStream(content, claim)).GetBytes());
+        }
+    }
+
+    [Fact]
+    public void ComputeHash_ShouldPreserveException_WhenLengthFails()
+    {
+        foreach (var failure in new Exception[] { new ObjectDisposedException(nameof(GeneratedStream)), new IOException() }) // says something about the state of the stream, not that the length is unavailable
+        {
+            var stream = new GeneratedStream(1000).Skip(5);
+            stream.OnLength = () => throw failure;
+
+            Assert.Same(failure, Assert.ThrowsAny<Exception>(() => HashFactory.CreateCrc64().ComputeHash(stream)));
+            Assert.Equal(5, stream.Position);
+            Assert.Equal(0, stream.Reads);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(GetAlgorithms))]
+    public void ComputeHash_ShouldHashEntireStream_WhenLengthIsUnavailable(Hash sut)
+    {
+        foreach (var length in new[] { 1000, 5000 })
+        {
+            var stream = new GeneratedStream(length).Skip(5);
+            stream.OnLength = () => throw new NotSupportedException();
+
+            Assert.Equal(sut.ComputeHash(GeneratedStream.GetContent(length)).GetBytes(), sut.ComputeHash(stream).GetBytes());
+            Assert.Equal(5, stream.Position);
+        }
     }
 }

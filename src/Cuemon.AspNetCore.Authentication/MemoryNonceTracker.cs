@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
+using Cuemon.AspNetCore.Authentication.Digest;
 using Cuemon.Threading;
 
 namespace Cuemon.AspNetCore.Authentication;
@@ -20,7 +21,7 @@ public class MemoryNonceTracker : Disposable, INonceTracker
     /// </summary>
     public MemoryNonceTracker()
     {
-        _expirationTimer = TimerFactory.CreateNonCapturingTimer(state => ((MemoryNonceTracker)state).OnAutomatedSweepCleanup(), this, TimeSpan.FromMinutes(15), TimeSpan.FromHours(1));
+        _expirationTimer = TimerFactory.CreateNonCapturingTimer(state => ((MemoryNonceTracker)state).OnAutomatedSweepCleanup(), this, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
 
     /// <summary>
@@ -78,7 +79,7 @@ public class MemoryNonceTracker : Disposable, INonceTracker
 
     private void OnAutomatedSweepCleanup()
     {
-        var utcStaleTime = DateTime.UtcNow.Subtract(TimeSpan.FromMinutes(5));
+        var utcStaleTime = DateTime.UtcNow.Subtract(DigestNonce.TrackingPeriod);
         var entries = _entries.Where(pair => pair.Value.Created <= utcStaleTime).ToList();
         if (entries.Count > 0)
         {

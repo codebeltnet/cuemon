@@ -6,10 +6,12 @@ using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
+using Cuemon.AspNetCore.Http;
 using Cuemon.Collections.Generic;
-using Cuemon.IO;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 
@@ -19,6 +21,8 @@ namespace Cuemon.AspNetCore.Authentication.Digest;
 /// </summary>
 public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTracker, DigestAuthenticationOptions>
 {
+    private static readonly Lazy<INonceTracker> DefaultNonceTracker = new(() => new MemoryNonceTracker());
+
     /// <summary>
     /// Initializes a new instance of the <see cref="DigestAuthenticationMiddleware"/> class.
     /// </summary>
@@ -41,32 +45,32 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
     /// Executes the <see cref="DigestAuthenticationMiddleware"/>.
     /// </summary>
     /// <param name="context">The context of the current request.</param>
-    /// <param name="di">The dependency injected implementation of an <see cref="INonceTracker"/>.</param>
+    /// <param name="di">The dependency injected implementation of an <see cref="INonceTracker"/>. When <c>null</c>, an in-memory implementation that is shared within the process is used.</param>
     /// <returns>A task that represents the execution of this middleware.</returns>
     /// <remarks><c>qop</c> is included and supported to be compliant with RFC 2617 (hence, this implementation cannot revert to reduced legacy RFC 2069 mode).</remarks>
     public override async Task InvokeAsync(HttpContext context, INonceTracker di)
     {
         if (Options.Authenticator == null) { throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"The {nameof(Options.Authenticator)} delegate cannot be null.")); }
 
-        context.Items.TryAdd(nameof(DigestAuthenticationOptions), Options);
-        context.Items.TryAdd(nameof(INonceTracker), di);
+        context.Items[nameof(DigestAuthenticationOptions)] = Options;
+        context.Items[nameof(INonceTracker)] = di;
 
         if (!Authenticator.TryAuthenticate(context, Options.RequireSecureConnection, AuthorizationHeaderParser, TryAuthenticate, out var principal))
         {
-            await Decorator.Enclose(context).InvokeUnauthorizedExceptionAsync(Options, principal.Failure, dc =>
-            {
-                string etag = dc.Response.Headers[HeaderNames.ETag];
-                if (string.IsNullOrEmpty(etag)) { etag = "no-entity-tag"; }
-                var opaqueGenerator = Options.OpaqueGenerator;
-                var nonceSecret = Options.NonceSecret;
-                var nonceGenerator = Options.NonceGenerator;
-                var staleNonce = dc.Items[DigestFields.Stale] as string ?? "false";
-                Decorator.Enclose(dc.Response.Headers).TryAdd(HeaderNames.WWWAuthenticate, string.Create(CultureInfo.InvariantCulture, $"{DigestAuthorizationHeader.Scheme} realm=\"{Options.Realm}\", qop=\"auth, auth-int\", nonce=\"{nonceGenerator(DateTime.UtcNow, etag, nonceSecret())}\", opaque=\"{opaqueGenerator()}\", stale={staleNonce}, algorithm={ParseAlgorithm(Options.DigestAlgorithm)}"));
-            }).ConfigureAwait(false);
+            if (principal.Failure is BadRequestException) { throw principal.Failure; }
+            await Decorator.Enclose(context).InvokeUnauthorizedExceptionAsync(Options, principal.Failure, dc => Decorator.Enclose(dc.Response.Headers).TryAdd(HeaderNames.WWWAuthenticate, CreateChallenge(dc, Options))).ConfigureAwait(false);
         }
 
         context.User = principal.Result;
         await Next.Invoke(context).ConfigureAwait(false);
+    }
+
+    internal static string CreateChallenge(HttpContext context, DigestAuthenticationOptions options)
+    {
+        string etag = context.Response.Headers[HeaderNames.ETag];
+        if (string.IsNullOrEmpty(etag)) { etag = "no-entity-tag"; }
+        var staleNonce = context.Items[DigestFields.Stale] as string ?? "false";
+        return string.Create(CultureInfo.InvariantCulture, $"{DigestAuthorizationHeader.Scheme} realm=\"{options.Realm}\", qop=\"auth, auth-int\", nonce=\"{DigestNonce.Create(options, etag)}\", opaque=\"{options.OpaqueGenerator()}\", stale={staleNonce}, algorithm={ParseAlgorithm(options.DigestAlgorithm)}");
     }
 
     internal static bool TryAuthenticate(HttpContext context, DigestAuthorizationHeader header, out ConditionalValue<ClaimsPrincipal> result)
@@ -84,47 +88,54 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
             return false;
         }
 
-        var nonceExpiredParser = options.NonceExpiredParser;
-        var staleNonce = nonceExpiredParser(header.Nonce, TimeSpan.FromSeconds(30));
-        if (staleNonce)
+        context.Items.Remove(DigestFields.Stale);
+        if (!string.IsNullOrEmpty(header.Uri) && !IsTargetOfRequest(context, header.Uri))
         {
-            context.Items.Add(DigestFields.Stale, "true");
-            result = new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException("Stale nonce detected."));
+            result = new UnsuccessfulValue<ClaimsPrincipal>(new BadRequestException("The uri of the credentials is not the one that was requested.")); // https://www.rfc-editor.org/rfc/rfc7616#section-3.4.6
             return false;
         }
 
-        if (context.Items[nameof(INonceTracker)] is INonceTracker nonceTracker)
+        if (!DigestNonce.TryValidate(options, header.Nonce, out var nonce))
         {
-            var nc = Convert.ToInt32(header.NC, 16);
-            if (nonceTracker.TryGetEntry(header.Nonce, out var previousNonce))
-            {
-                if (previousNonce.Count == nc)
-                {
-                    context.Items.Add(DigestFields.Stale, "true");
-                    result = new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException("Nonce replay detected."));
-                    return false;
-                }
-            }
-            else
-            {
-                nonceTracker.TryAddEntry(header.Nonce, nc);
-            }
+            result = CreateStaleResult(context, $"The nonce is too old or was not issued by this server; {nameof(options.NonceSecret)} must be identical for all instances that serve the same clients.");
+            return false;
+        }
+
+        if (options.NonceExpiredParser(nonce, TimeSpan.FromSeconds(30)))
+        {
+            result = CreateStaleResult(context, "Stale nonce detected.");
+            return false;
+        }
+
+        if (!TryParseNonceCount(header.NC, out var nonceCount) || !IsInAccordanceWithChallenge(header, options))
+        {
+            result = new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException("The credentials do not match the challenge."));
+            return false;
         }
 
         var presult = options.Authenticator(header.UserName, out var password);
         if (presult != null)
         {
-            context.Request.EnableBuffering();
-
-            using var body = new MemoryStream();
-            context.Request.Body.CopyToAsync(body, context.RequestAborted).GetAwaiter().GetResult();
+            context.Request.EnableBuffering(); // an application can rely on a body that can be rewound
             var db = new DigestAuthorizationHeaderBuilder().AddFromDigestAuthorizationHeader(header);
             var ha1 = options.UseServerSideHa1Storage ? password : db.ComputeHash1(password);
-            var ha2 = db.ComputeHash2(context.Request.Method, Decorator.Enclose(body).ToEncodedString());
+            var ha2 = db.ComputeHash2Core(context.Request.Method, HasIntegrityProtection(header) ? ReadBody(context) : null);
             var serverResponse = db.ComputeResponse(ha1, ha2);
             var clientResponse = header.Response?.ToLowerInvariant(); // hexadecimal digits are not case-sensitive, and serverResponse is always in lowercase
             if (serverResponse != null && clientResponse != null && CryptographicOperations.FixedTimeEquals(MemoryMarshal.AsBytes(serverResponse.AsSpan()), MemoryMarshal.AsBytes(clientResponse.AsSpan())))
             {
+                if (!DigestNonce.TryValidate(options, header.Nonce, out _)) // a client decides how long it takes to read a body; meanwhile, the nonce count can be forgotten
+                {
+                    result = CreateStaleResult(context, "Stale nonce detected.");
+                    return false;
+                }
+
+                if (!TryUseNonceCount(context, header.Nonce, nonceCount)) // only valid credentials can use a nonce count
+                {
+                    result = CreateStaleResult(context, "Nonce replay detected.");
+                    return false;
+                }
+
                 result = new SuccessfulValue<ClaimsPrincipal>(presult);
                 return true;
             }
@@ -132,6 +143,73 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
 
         result = new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"Unable to authenticate {header.UserName}."));
         return false;
+    }
+
+    private static UnsuccessfulValue<ClaimsPrincipal> CreateStaleResult(HttpContext context, string message)
+    {
+        context.Items[DigestFields.Stale] = "true";
+        return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException(message));
+    }
+
+    private static bool TryUseNonceCount(HttpContext context, string nonce, int nonceCount)
+    {
+        var nonceTracker = context.Items[nameof(INonceTracker)] as INonceTracker ?? DefaultNonceTracker.Value;
+        var key = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{nonce}:{nonceCount:x8}")))); // must not include a value that can be altered without affecting the response, e.g., the username when HA1 is stored server-side
+        return !nonceTracker.TryGetEntry(key, out _) && nonceTracker.TryAddEntry(key, nonceCount); // the latter decides between concurrent requests; the former covers an implementation that overwrites an entry
+    }
+
+    private static bool TryParseNonceCount(string value, out int nonceCount)
+    {
+        return int.TryParse(value, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out nonceCount) && nonceCount >= 0;
+    }
+
+    private static bool HasIntegrityProtection(DigestAuthorizationHeader header)
+    {
+        return header.Qop.Equals("auth-int", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsInAccordanceWithChallenge(DigestAuthorizationHeader header, DigestAuthenticationOptions options)
+    {
+        return !string.IsNullOrEmpty(header.Uri) &&
+               string.Equals(header.Realm, options.Realm, StringComparison.Ordinal) &&
+               string.Equals(header.Algorithm ?? ParseAlgorithm(DigestCryptoAlgorithm.Md5), ParseAlgorithm(options.DigestAlgorithm), StringComparison.OrdinalIgnoreCase) && // MD5 is assumed when not present
+               header.Qop != null && (header.Qop.Equals("auth", StringComparison.OrdinalIgnoreCase) || HasIntegrityProtection(header));
+    }
+
+    private static bool IsTargetOfRequest(HttpContext context, string uri)
+    {
+        var target = ToOriginForm(uri);
+        var rawTarget = context.Features.Get<IHttpRequestFeature>()?.RawTarget; // what the client sent; not every server provides it
+        if (!string.IsNullOrEmpty(rawTarget) && target.Equals(ToOriginForm(rawTarget), StringComparison.Ordinal)) { return true; }
+        if (!target.StartsWith('/')) { return false; }
+
+        var request = context.Request;
+        var requestedPath = request.PathBase.Add(request.Path); // a prefix that was removed by a proxy is part of PathBase
+        var queryIndex = target.IndexOf('?');
+        var path = queryIndex < 0 ? target : target.Substring(0, queryIndex);
+        var query = queryIndex < 0 ? string.Empty : target.Substring(queryIndex);
+        return PathString.FromUriComponent(path).Equals(requestedPath.HasValue ? requestedPath : new PathString("/"), StringComparison.Ordinal) && // decoded, as a proxy can change the encoding of a path
+               query.Equals(request.QueryString.Value ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    private static string ToOriginForm(string target)
+    {
+        if (!target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !target.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) { return target; }
+        var authority = target.Substring(target.IndexOf("://", StringComparison.Ordinal) + 3);
+        var index = authority.AsSpan().IndexOfAny('/', '?');
+        if (index < 0) { return "/"; }
+        return authority[index] == '/' ? authority.Substring(index) : string.Concat("/", authority.Substring(index));
+    }
+
+    private static byte[] ReadBody(HttpContext context)
+    {
+        using (var body = new MemoryStream())
+        {
+            context.Request.Body.Position = 0;
+            context.Request.Body.CopyToAsync(body, context.RequestAborted).GetAwaiter().GetResult();
+            context.Request.Body.Position = 0; // the body belongs to the application
+            return body.ToArray();
+        }
     }
 
     internal static DigestAuthorizationHeader AuthorizationHeaderParser(HttpContext context, string authorizationHeader)

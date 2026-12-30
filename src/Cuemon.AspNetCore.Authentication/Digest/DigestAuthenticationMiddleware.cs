@@ -45,7 +45,7 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
     /// Executes the <see cref="DigestAuthenticationMiddleware"/>.
     /// </summary>
     /// <param name="context">The context of the current request.</param>
-    /// <param name="di">The dependency injected implementation of an <see cref="INonceTracker"/>. When <c>null</c>, an in-memory implementation that is shared within the process is used.</param>
+    /// <param name="di">The dependency injected implementation of an <see cref="INonceTracker"/>, which must be registered when the middleware is part of a request pipeline. When invoked with <c>null</c>, an in-memory implementation that is shared within the process is used.</param>
     /// <returns>A task that represents the execution of this middleware.</returns>
     /// <remarks><c>qop</c> is included and supported to be compliant with RFC 2617 (hence, this implementation cannot revert to reduced legacy RFC 2069 mode).</remarks>
     public override async Task InvokeAsync(HttpContext context, INonceTracker di)
@@ -113,6 +113,12 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
             return false;
         }
 
+        if (HasIntegrityProtection(header) && IsNonceCountUsed(context, header.Nonce, nonceCount)) // must precede the body; a client decides how long it takes to send it and meanwhile, the nonce count can be forgotten
+        {
+            result = CreateStaleResult(context, "Nonce replay detected.");
+            return false;
+        }
+
         var presult = options.Authenticator(header.UserName, out var password);
         if (presult != null)
         {
@@ -151,11 +157,24 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
         return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException(message));
     }
 
+    private static bool IsNonceCountUsed(HttpContext context, string nonce, int nonceCount)
+    {
+        return GetNonceTracker(context).TryGetEntry(CreateNonceCountKey(nonce, nonceCount), out _);
+    }
+
     private static bool TryUseNonceCount(HttpContext context, string nonce, int nonceCount)
     {
-        var nonceTracker = context.Items[nameof(INonceTracker)] as INonceTracker ?? DefaultNonceTracker.Value;
-        var key = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{nonce}:{nonceCount:x8}")))); // must not include a value that can be altered without affecting the response, e.g., the username when HA1 is stored server-side
-        return !nonceTracker.TryGetEntry(key, out _) && nonceTracker.TryAddEntry(key, nonceCount); // the latter decides between concurrent requests; the former covers an implementation that overwrites an entry
+        return !IsNonceCountUsed(context, nonce, nonceCount) && GetNonceTracker(context).TryAddEntry(CreateNonceCountKey(nonce, nonceCount), nonceCount); // the latter decides between concurrent requests; the former covers an implementation that overwrites an entry
+    }
+
+    private static INonceTracker GetNonceTracker(HttpContext context)
+    {
+        return context.Items[nameof(INonceTracker)] as INonceTracker ?? DefaultNonceTracker.Value;
+    }
+
+    private static string CreateNonceCountKey(string nonce, int nonceCount)
+    {
+        return Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{nonce}:{nonceCount:x8}")))); // must not include a value that can be altered without affecting the response, e.g., the username when HA1 is stored server-side
     }
 
     private static bool TryParseNonceCount(string value, out int nonceCount)

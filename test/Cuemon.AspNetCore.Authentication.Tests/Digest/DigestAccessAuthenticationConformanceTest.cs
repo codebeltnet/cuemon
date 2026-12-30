@@ -388,11 +388,7 @@ public class DigestAccessAuthenticationConformanceTest : Test
             o.NonceExpiredParser = (_, _) => false;
             o.Authenticator = (string username, out string password) =>
             {
-                if (isSlow) // the nonce is verified by now; the same goes for a client that takes its time to send a body
-                {
-                    clock.Advance(TimeSpan.FromMinutes(6));
-                    tracker.Entries.Clear();
-                }
+                if (isSlow) { clock.Advance(TimeSpan.FromMinutes(6)); } // the nonce is verified by now; the same goes for a client that takes its time to send a body
                 return authenticator(username, out password);
             };
         }, nonceTracker: tracker);
@@ -400,8 +396,42 @@ public class DigestAccessAuthenticationConformanceTest : Test
 
         Assert.Equal(HttpStatusCode.OK, await server.SendAsync(credentials));
         isSlow = true;
+        tracker.Entries.Clear(); // the age of the nonce is all that is left to refuse the request
         Assert.Equal(HttpStatusCode.Unauthorized, await server.SendAsync(credentials));
         Assert.Empty(tracker.Entries);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Request_ShouldBeRejected_WhenNonceCountIsForgottenWhileBodyIsSent(bool useCustomGenerator)
+    {
+        var tracker = new RecordingNonceTracker();
+        var isRepeated = false;
+        using var server = new Server(WebHostTestFactory.Create(services =>
+        {
+            services.AddSingleton<INonceTracker>(tracker);
+            ConfigureServices(services, o =>
+            {
+                var generator = o.NonceGenerator;
+                if (useCustomGenerator) { o.NonceGenerator = (timestamp, entityTag, secret) => generator(timestamp, entityTag, secret); } // the server cannot determine the age of its nonce
+            });
+        }, app =>
+        {
+            app.Use((context, next) =>
+            {
+                if (isRepeated) { context.Request.Body = new CallbackStream(context.Request.Body, tracker.Entries.Clear); }
+                return next(context);
+            });
+            ConfigureApplication(app);
+        }));
+        var credentials = await server.ChallengeAsync("/fake");
+        credentials.Qop = "auth-int";
+
+        Assert.Equal(HttpStatusCode.OK, await server.SendAsync(credentials, method: "POST", body: new byte[] { 1, 2, 3 }));
+        isRepeated = true;
+        Assert.Equal(HttpStatusCode.Unauthorized, await server.SendAsync(credentials, method: "POST", body: new byte[] { 1, 2, 3 }));
+        Assert.Contains("stale=true", server.LastChallenge);
     }
 
     [Fact]
@@ -717,6 +747,63 @@ public class DigestAccessAuthenticationConformanceTest : Test
         public bool TryRemoveEntry(string nonce)
         {
             return _entries.Remove(nonce);
+        }
+    }
+
+    private sealed class CallbackStream : Stream // invokes a callback when the body is read by the server
+    {
+        private readonly Stream _inner;
+        private readonly Action _callback;
+
+        public CallbackStream(Stream inner, Action callback)
+        {
+            _inner = inner;
+            _callback = callback;
+        }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            _callback();
+            return _inner.ReadAsync(buffer, cancellationToken);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
         }
     }
 

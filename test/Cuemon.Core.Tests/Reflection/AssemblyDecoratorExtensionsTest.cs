@@ -1,7 +1,9 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using Cuemon.Assets;
 using Codebelt.Extensions.Xunit;
 using Cuemon.Extensions;
@@ -122,4 +124,55 @@ public class AssemblyDecoratorExtensionsTest : Test
         Assert.NotNull(erbev);
         Assert.True(erbev.Length > 0);
     }
+
+    [Fact]
+    public void GetFileVersionAndGetProductVersion_ShouldBeNull_WhenAttributesAreAbsent()
+    {
+        var sut = Decorator.Enclose<Assembly>(AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("WithoutVersions"), AssemblyBuilderAccess.Run));
+
+        Assert.Null(sut.GetFileVersion());
+        Assert.Null(sut.GetProductVersion());
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    public void IsDebugBuild_ShouldSupportBothConstructorsOfDebuggableAttribute(bool isJitTrackingEnabled, bool isJitOptimizerDisabled, bool expected)
+    {
+        var sut = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("WithDebuggable"), AssemblyBuilderAccess.Run);
+        sut.SetCustomAttribute(new CustomAttributeBuilder(typeof(DebuggableAttribute).GetConstructor(new[] { typeof(bool), typeof(bool) }), new object[] { isJitTrackingEnabled, isJitOptimizerDisabled }));
+
+        Assert.Equal(expected, Decorator.Enclose<Assembly>(sut).IsDebugBuild());
+    }
+
+    [Theory]
+    [InlineData(DebuggableAttribute.DebuggingModes.None, false)]
+    [InlineData(DebuggableAttribute.DebuggingModes.IgnoreSymbolStoreSequencePoints, false)]
+    [InlineData(DebuggableAttribute.DebuggingModes.Default | DebuggableAttribute.DebuggingModes.DisableOptimizations, true)]
+    public void IsDebugBuild_ShouldReflectDebuggingModes(DebuggableAttribute.DebuggingModes modes, bool expected)
+    {
+        var sut = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("WithDebuggingModes"), AssemblyBuilderAccess.Run);
+        sut.SetCustomAttribute(new CustomAttributeBuilder(typeof(DebuggableAttribute).GetConstructor(new[] { typeof(DebuggableAttribute.DebuggingModes) }), new object[] { modes }));
+
+        Assert.Equal(expected, Decorator.Enclose<Assembly>(sut).IsDebugBuild());
+    }
+
+    [Fact]
+    public void IsDebugBuild_ShouldBeFalse_WhenAttributeIsAbsent()
+    {
+        Assert.False(Decorator.Enclose<Assembly>(AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("WithoutDebuggable"), AssemblyBuilderAccess.Run)).IsDebugBuild());
+    }
+
+#if NET48_OR_GREATER
+    [Fact]
+    public void IsDebugBuild_ShouldSupportReflectionOnlyAssemblies() // attributes of these can be read, but not instantiated
+    {
+        var sut = Assembly.ReflectionOnlyLoad(typeof(System.Xml.Linq.XElement).Assembly.FullName);
+
+        Assert.True(sut.ReflectionOnly);
+        Assert.False(Decorator.Enclose(sut).IsDebugBuild());
+    }
+#endif
 }

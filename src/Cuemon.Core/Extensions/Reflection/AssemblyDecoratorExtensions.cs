@@ -86,7 +86,7 @@ public static class AssemblyDecoratorExtensions
     {
         Validator.ThrowIfNull(decorator);
         var version = decorator.Inner.GetCustomAttribute<AssemblyFileVersionAttribute>();
-        return new VersionResult(version.Version);
+        return version == null ? null : new VersionResult(version.Version);
     }
 
     /// <summary>
@@ -101,7 +101,7 @@ public static class AssemblyDecoratorExtensions
     {
         Validator.ThrowIfNull(decorator);
         var version = decorator.Inner.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
-        return new VersionResult(version.InformationalVersion);
+        return version == null ? null : new VersionResult(version.InformationalVersion);
     }
 
     /// <summary>
@@ -181,15 +181,10 @@ public static class AssemblyDecoratorExtensions
 
     private static DebuggableAttribute.DebuggingModes GetDebuggingFlags(Assembly assembly)
     {
-        var attributes = assembly.CustomAttributes;
-        foreach (var attribute in attributes)
-        {
-            if (attribute.AttributeType == typeof(DebuggableAttribute))
-            {
-                var debugModesArgument = attribute.ConstructorArguments.First();
-                return (DebuggableAttribute.DebuggingModes)Enum.Parse(typeof(DebuggableAttribute.DebuggingModes), debugModesArgument.Value.ToString());
-            }
-        }
-        return DebuggableAttribute.DebuggingModes.None;
+        var attribute = assembly.CustomAttributes.FirstOrDefault(data => data.AttributeType == typeof(DebuggableAttribute));
+        if (attribute == null) { return DebuggableAttribute.DebuggingModes.None; }
+        var arguments = attribute.ConstructorArguments;
+        if (arguments.Count == 1) { return (DebuggableAttribute.DebuggingModes)(int)arguments[0].Value; }
+        return new DebuggableAttribute((bool)arguments[0].Value, (bool)arguments[1].Value).DebuggingFlags;
     }
 }

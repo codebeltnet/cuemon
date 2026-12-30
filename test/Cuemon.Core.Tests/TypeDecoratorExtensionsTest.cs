@@ -326,4 +326,16 @@ public class TypeDecoratorExtensionsTest : Test
     private void NamedMethod()
     {
     }
+
+    [Fact]
+    public void MatchMember_ShouldBeNull_WhenMemberDoesNotExist()
+    {
+        Assert.Null(Decorator.Enclose(typeof(ClassWithAmbiguousMethods)).MatchMember("DoesNotExist"));
+    }
+
+    [Fact]
+    public void MatchMember_ShouldBeNull_WhenNoOverloadHasTheSignature()
+    {
+        Assert.Null(Decorator.Enclose(typeof(ClassWithAmbiguousMethods)).MatchMember("MethodA", o => o.Types = new[] { typeof(TypeDecoratorExtensionsTest) }));
+    }
 }

@@ -461,7 +461,7 @@ public static class TypeDecoratorExtensions
         var options = Patterns.Configure(setup);
         var methods = decorator.Inner.GetMethods(options.Flags).Where(info => info.Name.Equals(memberName, options.Comparison)).ToList();
         var matchedMethod = Parse(methods, options.Types);
-        if (matchedMethod != null) { return matchedMethod; }
+        if (matchedMethod != null || methods.Count == 0 || options.Types != null) { return matchedMethod; }
         throw new AmbiguousMatchException(FormattableString.Invariant($"Ambiguous matching in method resolution. Found {methods.Count} matching the member name of {memberName}. Consider specifying the signature of the member."));
     }
 

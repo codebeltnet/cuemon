@@ -26,7 +26,7 @@ public class DigestAuthorizationHeader : AuthorizationHeader
     public static DigestAuthorizationHeader Create(string authorizationHeader)
     {
         Validator.ThrowIfNullOrWhitespace(authorizationHeader);
-        return new DigestAuthorizationHeader().Parse(authorizationHeader, o => o.CredentialsDelimiter = ", ") as DigestAuthorizationHeader;
+        return new DigestAuthorizationHeader().Parse(authorizationHeader, o => o.CredentialsDelimiter = ",") as DigestAuthorizationHeader;
     }
 
     /// <summary>
@@ -142,7 +142,7 @@ public class DigestAuthorizationHeader : AuthorizationHeader
         valid |= credentials.TryGetValue(DigestFields.QualityOfProtection, out var qop);
         valid |= credentials.TryGetValue(DigestFields.ClientNonce, out var cnonce);
         valid |= credentials.TryGetValue(DigestFields.NonceCount, out var nc);
-        return valid ? new DigestAuthorizationHeader(realm, nonce, opaque, algorithm, userName, uri, nc, cnonce, qop, response) : null;
+        return valid ? new DigestAuthorizationHeader(realm, nonce, opaque, algorithm, userName?.Replace(@"\\", @"\"), uri, nc, cnonce, qop, response) : null; // a backslash is escaped by clients, e.g., DOMAIN\\User
     }
 
     /// <summary>

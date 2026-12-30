@@ -45,7 +45,7 @@ public abstract class AuthorizationHeader
         {
             var kvp = DelimitedString.Split(credential, o => o.Delimiter = options.CredentialsKeyValueDelimiter);
             var key = kvp[0].Trim();
-            var value = kvp[1].Trim('"');
+            var value = kvp[1].Trim().Trim('"');
             Decorator.Enclose(dictionary).TryAdd(key, value);
         }
 

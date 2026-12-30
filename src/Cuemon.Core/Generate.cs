@@ -50,7 +50,7 @@ public static class Generate
         var instanceType = instance.GetType();
         if (!options.BypassOverrideCheck)
         {
-            var mi = instanceType.GetMethods().SingleOrDefault(m => m.Name == nameof(ToString) && m.GetParameters().Length == 0);
+            var mi = instanceType.GetMethods(BindingFlags.Instance | BindingFlags.Public).Single(m => m.Name == nameof(ToString) && m.GetParameters().Length == 0 && m.GetBaseDefinition().DeclaringType == typeof(object)); // a type can hide ToString with a method of its own
             if (Decorator.Enclose(mi).IsOverridden())
             {
                 var stringResult = instance.ToString();

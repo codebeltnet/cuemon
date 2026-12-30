@@ -1,44 +1,25 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Threading;
 using System.Threading.Tasks;
 using Cuemon.Runtime;
-using Cuemon.Threading;
 
 namespace Cuemon.Extensions.Runtime.Caching.Assets;
-public class CountdownDependency : Dependency, IDisposable
+public class CountdownDependency : Dependency
 {
-    private Timer _handler;
-    private TimeSpan _timer;
-    private Stopwatch _sw = Stopwatch.StartNew();
+    private readonly Stopwatch _elapsed = new();
+    private readonly TimeSpan _duration;
 
-    public CountdownDependency(TimeSpan timer) : base(_ => new List<IWatcher>(), true)
+    public CountdownDependency(TimeSpan duration) : base(_ => new List<IWatcher>(), true)
     {
-        _timer = timer;
+        _duration = duration;
     }
 
-    private void OnCountdown()
-    {
-        _timer -= TimeSpan.FromSeconds(1);
-        if (_timer < TimeSpan.Zero)
-        {
-            _timer = TimeSpan.Zero;
-            _handler?.Dispose();
-            _handler = null;
-        }
-    }
-
-    public override bool HasChanged => _timer == TimeSpan.Zero;
+    public override bool HasChanged => _elapsed.Elapsed >= _duration;
 
     public override Task StartAsync()
     {
-        _handler = TimerFactory.CreateNonCapturingTimer(state => ((CountdownDependency)state).OnCountdown(), this, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        _elapsed.Start(); // the countdown begins when the cache starts the dependency; a repeated start has no effect
         return Task.CompletedTask;
-    }
-
-    public void Dispose()
-    {
-        _handler?.Dispose();
     }
 }

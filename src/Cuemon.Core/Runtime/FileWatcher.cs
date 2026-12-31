@@ -59,6 +59,11 @@ public class FileWatcher : Watcher
     /// <summary>
     /// Handles the signaling of this <see cref="FileWatcher" />.
     /// </summary>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <remarks>
+    /// A file that is absent is not a change. When <see cref="ReadFile"/> is <c>true</c>, the first content that is read becomes the baseline, and content read while the file is being written may be signaled as a change of its own.
+    /// <para>When a subscriber of <see cref="Watcher.Changed"/> fails and the event is not postponed, the change is raised again by the next observation if <see cref="ReadFile"/> is <c>true</c>. If <see cref="ReadFile"/> is <c>false</c>, the change is not raised again, as the time of last write is stored before the event is raised.</para>
+    /// </remarks>
     protected override Task HandleSignalingAsync()
     {
         lock (_lock)
@@ -66,19 +71,17 @@ public class FileWatcher : Watcher
             var utcLastModified = File.GetLastWriteTimeUtc(Path);
             if (ReadFile)
             {
-                using (var stream = new FileStream(Path, FileMode.Open, FileAccess.Read))
-                {
-                    stream.Position = 0;
-                    var currentChecksum = HashFactory.CreateCrc64().ComputeHash(stream).ToHexadecimalString();
+                var currentChecksum = ComputeChecksum();
+                if (currentChecksum == null) { return Task.CompletedTask; } // a file that comes back is compared with the last known checksum
 
-                    Checksum ??= currentChecksum;
-                    if (!Checksum.Equals(currentChecksum, StringComparison.OrdinalIgnoreCase))
-                    {
-                        SetUtcLastModified(utcLastModified);
-                        OnChangedRaised();
-                    }
-                    Checksum = currentChecksum;
+                Checksum ??= currentChecksum;
+                if (!Checksum.Equals(currentChecksum, StringComparison.OrdinalIgnoreCase))
+                {
+                    var utcLastModifiedAfterRead = File.GetLastWriteTimeUtc(Path); // what was read can include a write made in the meantime
+                    SetUtcLastModified(utcLastModifiedAfterRead > utcLastModified ? utcLastModifiedAfterRead : utcLastModified); // the former is in the year 1601 if the file was deleted in the meantime
+                    OnChangedRaised();
                 }
+                Checksum = currentChecksum;
             }
             else if (utcLastModified > UtcLastModified)
             {
@@ -87,5 +90,20 @@ public class FileWatcher : Watcher
             }
         }
         return Task.CompletedTask;
+    }
+
+    private string ComputeChecksum()
+    {
+        try
+        {
+            using (var stream = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) // neither fails because of a writer nor gets in the way of one
+            {
+                return HashFactory.CreateCrc64().ComputeHash(stream).ToHexadecimalString();
+            }
+        }
+        catch (Exception e) when (e is FileNotFoundException || e is DirectoryNotFoundException) // any other failure is not the same as an absent file, and is left to the caller
+        {
+            return null;
+        }
     }
 }

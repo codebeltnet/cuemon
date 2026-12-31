@@ -19,6 +19,8 @@ public static class TypeDecoratorExtensions
 {
     private static ConcurrentDictionary<string, bool> ComplexValueTypeLookup { get; } = new();
 
+    private static readonly IEqualityComparer<object> CircularReferenceComparer = DynamicEqualityComparer.Create<object>(o => o is ValueType ? o.GetHashCode() : RuntimeHelpers.GetHashCode(o), (x, y) => ReferenceEquals(x, y) || (x is ValueType && x.Equals(y))); // every read of a value type is boxed anew
+
     private static readonly Action<MemberReflectionOptions> DefaultMemberReflectionSetup = o =>
     {
         o.ExcludeStatic = true;
@@ -402,9 +404,10 @@ public static class TypeDecoratorExtensions
     /// </summary>
     /// <param name="decorator">The <see cref="IDecorator{T}"/> to extend.</param>
     /// <param name="source">The source to check for circular reference.</param>
-    /// <param name="maxDepth">The maximum depth to traverse of <paramref name="source"/>.</param>
+    /// <param name="maxDepth">The maximum depth to traverse of <paramref name="source"/>. A circular reference is found when all of its objects can be reached from <paramref name="source"/> within this number of references; objects further away are not examined.</param>
     /// <param name="valueResolver">The function delegate that is invoked when a property can be read and is of same type as the underlying <see cref="Type"/> of the <paramref name="decorator"/>.</param>
     /// <returns><c>true</c> if the specified <paramref name="source"/> has a circular reference; otherwise, <c>false</c>.</returns>
+    /// <remarks>Only instance properties without index parameters are followed. An object that is reached more than once is not circular unless it leads back to itself.</remarks>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="decorator"/> cannot be null.
     /// </exception>
@@ -417,28 +420,61 @@ public static class TypeDecoratorExtensions
         Validator.ThrowIfLowerThanOrEqual(maxDepth, 0, nameof(maxDepth));
         if (source.GetType() != decorator.Inner) { throw new InvalidOperationException("The specified source has a different type than the underlying type of the extended decorator."); }
         valueResolver ??= (s, i) => Decorator.RawEnclose(s).DefaultPropertyValueResolver(i);
-        var hasCircularReference = false;
-        var currentDepth = 0;
-        var stack = new Stack<object>();
-        stack.Push(source);
-        while (stack.Count != 0 && currentDepth <= maxDepth)
+        var properties = decorator.Inner.GetProperties(BindingFlags.Instance | BindingFlags.Public).Where(pi => pi.CanRead && pi.PropertyType == decorator.Inner && pi.GetIndexParameters().Length == 0).ToList();
+        if (properties.Count == 0) { return false; }
+
+        // breadth-first; every object is examined once, at its shortest distance from the source
+        var root = new CircularReferenceNode(source, 0);
+        var nodes = new List<CircularReferenceNode> { root };
+        var lookup = new Dictionary<object, CircularReferenceNode>(CircularReferenceComparer) { { source, root } };
+        for (var i = 0; i < nodes.Count; i++)
         {
-            var current = stack.Pop();
-            foreach (var property in decorator.Inner.GetProperties())
+            var current = nodes[i];
+            foreach (var property in properties)
             {
-                if (property.CanRead && property.PropertyType == decorator.Inner)
+                var propertyValue = valueResolver(current.Instance, property);
+                if (propertyValue == null) { continue; }
+                if (!lookup.TryGetValue(propertyValue, out var node))
                 {
-                    var propertyValue = valueResolver(current, property);
-                    if (propertyValue != null)
-                    {
-                        stack.Push(propertyValue);
-                        hasCircularReference = currentDepth == maxDepth;
-                    }
+                    if (current.Depth == maxDepth) { continue; }
+                    node = new CircularReferenceNode(propertyValue, current.Depth + 1);
+                    lookup.Add(propertyValue, node);
+                    nodes.Add(node);
                 }
+                current.References.Add(node);
+                node.ReferenceCount++;
             }
-            currentDepth++;
         }
-        return hasCircularReference;
+
+        // leave out objects that nothing refers to until none is left; the objects of a circle always refer to each other
+        var remaining = nodes.Count;
+        var unreferenced = new Stack<CircularReferenceNode>(nodes.Where(node => node.ReferenceCount == 0));
+        while (unreferenced.Count != 0)
+        {
+            remaining--;
+            foreach (var node in unreferenced.Pop().References)
+            {
+                if (--node.ReferenceCount == 0) { unreferenced.Push(node); }
+            }
+        }
+        return remaining != 0;
+    }
+
+    private sealed class CircularReferenceNode
+    {
+        internal CircularReferenceNode(object instance, int depth)
+        {
+            Instance = instance;
+            Depth = depth;
+        }
+
+        internal object Instance { get; }
+
+        internal int Depth { get; }
+
+        internal List<CircularReferenceNode> References { get; } = new();
+
+        internal int ReferenceCount { get; set; }
     }
 
     /// <summary>
@@ -461,7 +497,7 @@ public static class TypeDecoratorExtensions
         var options = Patterns.Configure(setup);
         var methods = decorator.Inner.GetMethods(options.Flags).Where(info => info.Name.Equals(memberName, options.Comparison)).ToList();
         var matchedMethod = Parse(methods, options.Types);
-        if (matchedMethod != null) { return matchedMethod; }
+        if (matchedMethod != null || methods.Count == 0 || options.Types != null) { return matchedMethod; }
         throw new AmbiguousMatchException(FormattableString.Invariant($"Ambiguous matching in method resolution. Found {methods.Count} matching the member name of {memberName}. Consider specifying the signature of the member."));
     }
 

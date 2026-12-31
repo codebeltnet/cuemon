@@ -326,4 +326,159 @@ public class TypeDecoratorExtensionsTest : Test
     private void NamedMethod()
     {
     }
+
+    [Fact]
+    public void MatchMember_ShouldBeNull_WhenMemberDoesNotExist()
+    {
+        Assert.Null(Decorator.Enclose(typeof(ClassWithAmbiguousMethods)).MatchMember("DoesNotExist"));
+    }
+
+    [Fact]
+    public void MatchMember_ShouldBeNull_WhenNoOverloadHasTheSignature()
+    {
+        Assert.Null(Decorator.Enclose(typeof(ClassWithAmbiguousMethods)).MatchMember("MethodA", o => o.Types = new[] { typeof(TypeDecoratorExtensionsTest) }));
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 2)]
+    [InlineData(3, 2)]
+    [InlineData(5, 2)]
+    [InlineData(25, 10)]
+    public void HasCircularReference_ShouldBeFalse_WhenReferencesFormAChain(int length, int maxDepth)
+    {
+        Node source = null;
+        for (var i = 0; i < length; i++) { source = new Node { Next = source }; }
+
+        Assert.False(Decorator.Enclose(typeof(Node)).HasCircularReference(source, maxDepth));
+    }
+
+    [Theory]
+    [InlineData(1, 1, true)]
+    [InlineData(2, 1, true)]
+    [InlineData(3, 1, false)]
+    [InlineData(3, 2, true)]
+    [InlineData(4, 2, false)]
+    [InlineData(4, 3, true)]
+    public void HasCircularReference_ShouldFindCircleWithinMaxDepth(int length, int maxDepth, bool expected)
+    {
+        var last = new Node();
+        var first = last;
+        for (var i = 1; i < length; i++) { first = new Node { Next = first }; }
+        last.Next = first;
+
+        Assert.Equal(expected, Decorator.Enclose(typeof(Node)).HasCircularReference(first, maxDepth));
+    }
+
+    [Fact]
+    public void HasCircularReference_ShouldBeFalse_WhenSameInstanceIsReachedTwice()
+    {
+        var shared = new Node { Next = new Node() };
+
+        Assert.False(Decorator.Enclose(typeof(Node)).HasCircularReference(new Node { Next = shared, Other = shared }, 5));
+        Assert.True(Decorator.Enclose(typeof(Node)).HasCircularReference(Circle(), 5));
+
+        static Node Circle() // the circle is not part of the property that is evaluated last
+        {
+            var node = new Node { Other = new Node() };
+            node.Next = node;
+            return node;
+        }
+    }
+
+    [Fact]
+    public void HasCircularReference_ShouldReadEveryObjectOnce_WhenObjectsAreShared()
+    {
+        const int levels = 16;
+        var reads = 0;
+        var source = new Node();
+        for (var i = 0; i < levels; i++) { source = new Node { Next = source, Other = source }; } // 2^16 paths, but only 17 objects
+
+        var result = Decorator.Enclose(typeof(Node)).HasCircularReference(source, levels, (instance, property) =>
+        {
+            reads++;
+            return property.GetValue(instance, null);
+        });
+
+        Assert.False(result);
+        Assert.Equal((levels + 1) * 2, reads);
+    }
+
+    [Fact]
+    public void HasCircularReference_ShouldNotDependOnTheOrderObjectsAreFound()
+    {
+        var a = new Node();
+        var b = new Node { Next = a };
+        var c = new Node { Next = b };
+        a.Next = c;
+
+        Assert.True(Decorator.Enclose(typeof(Node)).HasCircularReference(new Node { Next = new Node { Next = a, Other = b }, Other = c })); // all are within a depth of 2, but no single path is
+        Assert.True(Decorator.Enclose(typeof(Node)).HasCircularReference(new Node { Next = new Node(), Other = c }, 3)); // the source is not part of the circle
+    }
+
+    [Fact]
+    public void HasCircularReference_ShouldCompareReferences_WhenEqualsIsOverridden()
+    {
+        Assert.False(Decorator.Enclose(typeof(AlwaysEqual)).HasCircularReference(new AlwaysEqual { Next = new AlwaysEqual() }));
+    }
+
+    [Fact]
+    public void HasCircularReference_ShouldIgnoreIndexers()
+    {
+        Assert.False(Decorator.Enclose(typeof(NodeWithIndexer)).HasCircularReference(new NodeWithIndexer { Next = new NodeWithIndexer() }));
+    }
+
+    [Fact]
+    public void HasCircularReference_ShouldIgnoreStaticProperties()
+    {
+        Assert.False(Decorator.Enclose(typeof(WithDefault)).HasCircularReference(new WithDefault()));
+        Assert.False(Decorator.Enclose(typeof(WithDefault)).HasCircularReference(WithDefault.Default));
+    }
+
+    [Fact]
+    public void HasCircularReference_ShouldCompareValues_WhenTypeIsValueType()
+    {
+        Assert.True(Decorator.Enclose(typeof(DateTime)).HasCircularReference(new DateTime(2021, 3, 5, 10, 0, 0))); // Date of a date is the date itself
+        Assert.False(Decorator.Enclose(typeof(Counter)).HasCircularReference(new Counter(0)));
+    }
+
+    private sealed class AlwaysEqual
+    {
+        public AlwaysEqual Next { get; set; }
+
+        public override bool Equals(object obj) => obj is AlwaysEqual;
+
+        public override int GetHashCode() => 0;
+    }
+
+    private sealed class WithDefault
+    {
+        public static WithDefault Default { get; } = new WithDefault();
+    }
+
+    private readonly struct Counter
+    {
+        private readonly int _value;
+
+        public Counter(int value)
+        {
+            _value = value;
+        }
+
+        public Counter Next => new Counter(_value + 1);
+    }
+
+    private sealed class Node
+    {
+        public Node Next { get; set; }
+
+        public Node Other { get; set; }
+    }
+
+    private sealed class NodeWithIndexer
+    {
+        public NodeWithIndexer Next { get; set; }
+
+        public NodeWithIndexer this[int index] => index == 0 ? this : Next;
+    }
 }

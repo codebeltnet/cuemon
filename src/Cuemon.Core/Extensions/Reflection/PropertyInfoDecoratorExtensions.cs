@@ -22,7 +22,7 @@ public static class PropertyInfoDecoratorExtensions
     public static bool IsOverridden(this IDecorator<PropertyInfo> decorator)
     {
         Validator.ThrowIfNull(decorator);
-        return decorator.Inner.GetGetMethod().GetBaseDefinition().DeclaringType != decorator.Inner.DeclaringType;
+        return (decorator.Inner.GetMethod ?? decorator.Inner.SetMethod).GetBaseDefinition().DeclaringType != decorator.Inner.DeclaringType;
     }
 
     /// <summary>

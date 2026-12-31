@@ -317,4 +317,54 @@ public class GenerateTest : Test
             return Generate.ObjectPortrayal(this, o => o.BypassOverrideCheck = true);
         }
     }
+
+    [Fact]
+    public void ObjectPortrayal_ShouldSupportTypesThatHideToString()
+    {
+        Assert.Contains("Value=42", Generate.ObjectPortrayal(new TypeThatHidesToString()));
+        Assert.Contains("Value=42", Generate.ObjectPortrayal(new TypeThatHidesToStringByGenericMethod()));
+        Assert.Contains("Value=42", Generate.ObjectPortrayal(new TypeThatOverridesHiddenToString())); // object.ToString is not overridden
+    }
+
+    [Fact]
+    public void ObjectPortrayal_ShouldUseOverriddenToString_WhenDerivedTypeHidesIt()
+    {
+        Assert.Equal("overridden", Generate.ObjectPortrayal(new TypeThatHidesOverriddenToString()));
+    }
+
+    private sealed class TypeThatHidesToStringByGenericMethod
+    {
+        public int Value => 42;
+
+        public string ToString<T>() => typeof(T).Name;
+    }
+
+    private class TypeWithNewVirtualToString
+    {
+        public int Value => 42;
+
+        public new virtual string ToString() => "hidden";
+    }
+
+    private sealed class TypeThatOverridesHiddenToString : TypeWithNewVirtualToString
+    {
+        public override string ToString() => "hidden";
+    }
+
+    private class TypeThatOverridesToString
+    {
+        public override string ToString() => "overridden";
+    }
+
+    private sealed class TypeThatHidesOverriddenToString : TypeThatOverridesToString
+    {
+        public new string ToString() => "hidden";
+    }
+
+    private sealed class TypeThatHidesToString
+    {
+        public int Value => 42;
+
+        public new string ToString() => "hidden";
+    }
 }

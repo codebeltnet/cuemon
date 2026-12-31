@@ -14,64 +14,10 @@ public class EnumerableExtensionsTest : Test
     }
 
     [Fact]
-    public void Chunk_ShouldIterateOneHundredTwentyEightItems_WhileHavingPartitions()
-    {
-        var sut1 = Enumerable.Range(0, 1024).Chunk();
-        var sut2 = new List<int> { sut1.IteratedCount };
-
-        while (sut1.HasPartitions)
-        {
-            foreach (var item in sut1)
-            {
-
-            }
-            sut2.Add(sut1.IteratedCount);
-        }
-
-        Assert.False(sut1.HasPartitions);
-        Assert.Equal(128, sut1.PartitionSize);
-        Assert.Collection(sut2,
-            i => Assert.Equal(0, i),
-            i => Assert.Equal(128, i),
-            i => Assert.Equal(256, i),
-            i => Assert.Equal(384, i),
-            i => Assert.Equal(512, i),
-            i => Assert.Equal(640, i),
-            i => Assert.Equal(768, i),
-            i => Assert.Equal(896, i),
-            i => Assert.Equal(1024, i));
-    }
-
-    [Fact]
-    public void Chunk_ShouldIterateTwoHundredFiftySixItems_WhileHavingPartitions()
-    {
-        var sut1 = Enumerable.Range(0, 1024).Chunk(o => o.PartitionSize = 256);
-        var sut2 = new List<int> { sut1.IteratedCount };
-
-        while (sut1.HasPartitions)
-        {
-            foreach (var item in sut1)
-            {
-
-            }
-            sut2.Add(sut1.IteratedCount);
-        }
-
-        Assert.False(sut1.HasPartitions);
-        Assert.Equal(256, sut1.PartitionSize);
-        Assert.Collection(sut2,
-            i => Assert.Equal(0, i),
-            i => Assert.Equal(256, i),
-            i => Assert.Equal(512, i),
-            i => Assert.Equal(768, i),
-            i => Assert.Equal(1024, i));
-    }
-
-    [Fact]
-    public void Chunk_ShouldYieldEveryElementExactlyOnce_WhenSourceIsDestructive_UsingScoped()
+    public void ToPartitioner_ShouldYieldEveryElementExactlyOnce_WhenSourceIsDestructive_UsingScoped()
     {
         var source = new Queue<int>(Enumerable.Range(0, 100));
-        var sut = Drain(source).Chunk(Configure(10, PartitionerLifetime.Scoped));
+        var sut = Drain(source).ToPartitioner(Configure(10, PartitionerLifetime.Scoped));
         var actual = new List<int>();
         var partitions = 0;
 
@@ -87,18 +33,18 @@ public class EnumerableExtensionsTest : Test
     }
 
     [Fact]
-    public void Chunk_ShouldReduceSourceByNumberOfReturnedElements_UsingScoped()
+    public void ToPartitioner_ShouldReduceSourceByNumberOfReturnedElements_UsingScoped()
     {
         var source = new Queue<int>(Enumerable.Range(0, 25));
 
-        Assert.Equal(Enumerable.Range(0, 10), Drain(source).Chunk(Configure(10, PartitionerLifetime.Scoped)).ToList());
+        Assert.Equal(Enumerable.Range(0, 10), Drain(source).ToPartitioner(Configure(10, PartitionerLifetime.Scoped)).ToList());
         Assert.Equal(Enumerable.Range(10, 15), source);
     }
 
     [Fact]
-    public void ChunkAndToPartitioner_ShouldUseTransient_WhenOnlySourceIsSpecified()
+    public void ToPartitioner_ShouldUseTransient_WhenOnlySourceIsSpecified()
     {
-        foreach (var create in new Func<IEnumerable<int>, PartitionerEnumerable<int>>[] { source => source.Chunk(), source => source.Chunk(null), source => source.ToPartitioner(), source => source.ToPartitioner(setup: null) })
+        foreach (var create in new Func<IEnumerable<int>, PartitionerEnumerable<int>>[] { source => source.ToPartitioner(), source => source.ToPartitioner(setup: null) })
         {
             var opened = 0;
             var sut = create(Source());
@@ -118,7 +64,7 @@ public class EnumerableExtensionsTest : Test
     [InlineData(null, 2, true)]
     [InlineData(PartitionerLifetime.Transient, 2, true)]
     [InlineData(PartitionerLifetime.Scoped, 1, false)]
-    public void ChunkAndToPartitioner_ShouldEnumerateSourceAsSpecified(PartitionerLifetime? lifetime, int expectedOpened, bool expectedReleased)
+    public void ToPartitioner_ShouldEnumerateSourceAsSpecified(PartitionerLifetime? lifetime, int expectedOpened, bool expectedReleased)
     {
         var opened = 0;
         var released = 0;
@@ -127,25 +73,20 @@ public class EnumerableExtensionsTest : Test
             o.PartitionSize = 3;
             if (lifetime.HasValue) { o.PartitionLifetime = lifetime.Value; }
         };
-        foreach (var create in new Func<IEnumerable<int>, PartitionerEnumerable<int>>[] { source => source.Chunk(setup), source => source.ToPartitioner(setup) })
+        using (var sut = Source().ToPartitioner(setup))
         {
-            opened = 0;
-            released = 0;
-            using (var sut = create(Source()))
-            {
-                Assert.Equal(3, sut.PartitionSize);
-                Assert.Equal(lifetime ?? PartitionerLifetime.Transient, sut.PartitionLifetime);
-                Assert.Equal(0, opened); // not before the first element is requested
-                Assert.Equal(new[] { 1, 2, 3 }, sut.ToList());
-                Assert.Equal(expectedReleased, released == 1); // e.g., a file is closed after one full chunk
-                Assert.True(sut.HasPartitions);
-                Assert.Equal(new[] { 4 }, sut.ToList());
-                Assert.False(sut.HasPartitions);
-                Assert.True(sut.IsCompleted);
-            }
-            Assert.Equal(expectedOpened, opened);
-            Assert.Equal(expectedOpened, released);
+            Assert.Equal(3, sut.PartitionSize);
+            Assert.Equal(lifetime ?? PartitionerLifetime.Transient, sut.PartitionLifetime);
+            Assert.Equal(0, opened); // not before the first element is requested
+            Assert.Equal(new[] { 1, 2, 3 }, sut.ToList());
+            Assert.Equal(expectedReleased, released == 1); // e.g., a file is closed after one full partition
+            Assert.True(sut.HasPartitions);
+            Assert.Equal(new[] { 4 }, sut.ToList());
+            Assert.False(sut.HasPartitions);
+            Assert.True(sut.IsCompleted);
         }
+        Assert.Equal(expectedOpened, opened);
+        Assert.Equal(expectedOpened, released);
 
         IEnumerable<int> Source()
         {
@@ -162,40 +103,34 @@ public class EnumerableExtensionsTest : Test
     }
 
     [Fact]
-    public void ChunkAndToPartitioner_ShouldInvokeSetupOnce_AndCaptureConfiguration()
+    public void ToPartitioner_ShouldInvokeSetupOnce_AndCaptureConfiguration()
     {
-        foreach (var create in new Func<IEnumerable<int>, Action<PartitionerOptions>, PartitionerEnumerable<int>>[] { (source, setup) => source.Chunk(setup), (source, setup) => source.ToPartitioner(setup) })
+        var invocations = 0;
+        PartitionerOptions captured = null;
+        var sut = Enumerable.Range(1, 4).ToPartitioner(o =>
         {
-            var invocations = 0;
-            PartitionerOptions captured = null;
-            var sut = create(Enumerable.Range(1, 4), o =>
-            {
-                invocations++;
-                o.PartitionSize = 3;
-                captured = o;
-            });
+            invocations++;
+            o.PartitionSize = 3;
+            captured = o;
+        });
 
-            captured.PartitionSize = 1;
+        captured.PartitionSize = 1;
 
-            Assert.Equal(new[] { 1, 2, 3 }, sut.ToList());
-            Assert.Equal(1, invocations);
-        }
+        Assert.Equal(new[] { 1, 2, 3 }, sut.ToList());
+        Assert.Equal(1, invocations);
     }
 
     [Theory]
     [InlineData(0, PartitionerLifetime.Transient)]
     [InlineData(-1, PartitionerLifetime.Transient)]
     [InlineData(3, (PartitionerLifetime)2)]
-    public void ChunkAndToPartitioner_ShouldThrowArgumentException_WhenSetupIsInvalid(int partitionSize, PartitionerLifetime lifetime)
+    public void ToPartitioner_ShouldThrowArgumentException_WhenSetupIsInvalid(int partitionSize, PartitionerLifetime lifetime)
     {
         var setup = Configure(partitionSize, lifetime);
 
-        foreach (var create in new Action[] { () => Enumerable.Range(0, 5).Chunk(setup), () => Enumerable.Range(0, 5).ToPartitioner(setup) })
-        {
-            var ex = Assert.Throws<ArgumentException>(create);
-            Assert.Equal("setup", ex.ParamName);
-            Assert.IsType<InvalidOperationException>(ex.InnerException);
-        }
+        var ex = Assert.Throws<ArgumentException>(() => Enumerable.Range(0, 5).ToPartitioner(setup));
+        Assert.Equal("setup", ex.ParamName);
+        Assert.IsType<InvalidOperationException>(ex.InnerException);
     }
 
     [Fact]
@@ -210,7 +145,7 @@ public class EnumerableExtensionsTest : Test
     }
 
     [Fact]
-    public void ChunkAndToPartitioner_ShouldUseApplicationWideDefaults_UnlessConfiguredOrObsolete()
+    public void ToPartitioner_ShouldUseApplicationWideDefaults_UnlessConfiguredOrObsolete()
     {
         var defaultPartitionSize = PartitionerOptions.DefaultPartitionSize;
         var defaultPartitionLifetime = PartitionerOptions.DefaultPartitionLifetime;
@@ -220,11 +155,11 @@ public class EnumerableExtensionsTest : Test
             PartitionerOptions.DefaultPartitionLifetime = PartitionerLifetime.Scoped;
             var source = Enumerable.Range(1, 5);
 
-            AssertConfiguration(source.Chunk(), 2, PartitionerLifetime.Scoped);
             AssertConfiguration(source.ToPartitioner(), 2, PartitionerLifetime.Scoped);
-            AssertConfiguration(source.Chunk(o => o.PartitionSize = 3), 3, PartitionerLifetime.Scoped);
+            AssertConfiguration(source.ToPartitioner(o => o.PartitionSize = 3), 3, PartitionerLifetime.Scoped);
             AssertConfiguration(source.ToPartitioner(o => o.PartitionLifetime = PartitionerLifetime.Transient), 2, PartitionerLifetime.Transient);
 #pragma warning disable CS0618 // Type or member is obsolete
+            AssertConfiguration(source.Chunk(), 128, PartitionerLifetime.Transient);
             AssertConfiguration(source.Chunk(3), 3, PartitionerLifetime.Transient);
             AssertConfiguration(source.ToPartitioner(3), 3, PartitionerLifetime.Transient);
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -244,11 +179,110 @@ public class EnumerableExtensionsTest : Test
 
     // The overloads that accept a size; they are obsolete, but existing callers rely on their contract.
 
+    [Fact]
+    public void Chunk_ShouldExposeOnlyObsoleteIntOverloadWithDefaultSize128()
+    {
+        var chunkMethods = typeof(EnumerableExtensions)
+            .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(m => m.Name == nameof(EnumerableExtensions.Chunk))
+            .ToArray();
+
+        var method = Assert.Single(chunkMethods);
+        var parameters = method.GetParameters();
+        Assert.Equal(2, parameters.Length);
+        Assert.Equal("source", parameters[0].Name);
+        Assert.Equal("size", parameters[1].Name);
+        Assert.Equal(typeof(int), parameters[1].ParameterType);
+        Assert.True(parameters[1].IsOptional);
+        Assert.True(parameters[1].HasDefaultValue);
+        Assert.Equal(128, parameters[1].DefaultValue);
+
+        var obsolete = Assert.Single(method.GetCustomAttributes(typeof(ObsoleteAttribute), false).Cast<ObsoleteAttribute>());
+        Assert.False(obsolete.IsError);
+        Assert.Contains("ToPartitioner", obsolete.Message, StringComparison.Ordinal);
+        Assert.Contains("System.Linq.Enumerable.Chunk", obsolete.Message, StringComparison.Ordinal);
+    }
+
 #pragma warning disable CS0618 // Type or member is obsolete
+    [Fact]
+    public void Chunk_ShouldIterateOneHundredTwentyEightItems_WhileHavingPartitions()
+    {
+        var sut1 = Enumerable.Range(0, 1024).Chunk();
+        var sut2 = new List<int> { sut1.IteratedCount };
+
+        while (sut1.HasPartitions)
+        {
+            foreach (var item in sut1)
+            {
+
+            }
+            sut2.Add(sut1.IteratedCount);
+        }
+
+        Assert.False(sut1.HasPartitions);
+        Assert.Equal(128, sut1.PartitionSize);
+        Assert.Equal(PartitionerLifetime.Transient, sut1.PartitionLifetime);
+        Assert.Collection(sut2,
+            i => Assert.Equal(0, i),
+            i => Assert.Equal(128, i),
+            i => Assert.Equal(256, i),
+            i => Assert.Equal(384, i),
+            i => Assert.Equal(512, i),
+            i => Assert.Equal(640, i),
+            i => Assert.Equal(768, i),
+            i => Assert.Equal(896, i),
+            i => Assert.Equal(1024, i));
+    }
+
+    [Fact]
+    public void Chunk_ShouldIterateTwoHundredFiftySixItems_WhileHavingPartitions()
+    {
+        var sut1 = EnumerableExtensions.Chunk(Enumerable.Range(0, 1024), 256);
+        var sut2 = new List<int> { sut1.IteratedCount };
+
+        while (sut1.HasPartitions)
+        {
+            foreach (var item in sut1)
+            {
+
+            }
+            sut2.Add(sut1.IteratedCount);
+        }
+
+        Assert.False(sut1.HasPartitions);
+        Assert.Equal(256, sut1.PartitionSize);
+        Assert.Equal(PartitionerLifetime.Transient, sut1.PartitionLifetime);
+        Assert.Collection(sut2,
+            i => Assert.Equal(0, i),
+            i => Assert.Equal(256, i),
+            i => Assert.Equal(512, i),
+            i => Assert.Equal(768, i),
+            i => Assert.Equal(1024, i));
+    }
+
+    [Fact]
+    public void Chunk_ShouldUseTransient_AndDefaultSize128_WhenCalledWithoutSize()
+    {
+        var opened = 0;
+        var sut = Source().Chunk();
+
+        Assert.Equal(128, sut.PartitionSize);
+        Assert.Equal(PartitionerLifetime.Transient, sut.PartitionLifetime);
+        Assert.Equal(128, sut.ToList().Count);
+        Assert.Equal(new[] { 129 }, sut.ToList());
+        Assert.Equal(2, opened);
+
+        IEnumerable<int> Source()
+        {
+            opened++;
+            for (var i = 1; i <= 129; i++) { yield return i; }
+        }
+    }
+
     [Fact]
     public void ChunkAndToPartitioner_ShouldUseTransient_UsingObsoleteOverloads()
     {
-        foreach (var create in new Func<IEnumerable<int>, PartitionerEnumerable<int>>[] { source => source.Chunk(size: 3), source => source.ToPartitioner(partitionSize: 3) })
+        foreach (var create in new Func<IEnumerable<int>, PartitionerEnumerable<int>>[] { source => source.Chunk(size: 3), source => EnumerableExtensions.Chunk(source, 3), source => source.ToPartitioner(partitionSize: 3) })
         {
             var opened = 0;
             var sut = create(Source());
@@ -294,7 +328,7 @@ public class EnumerableExtensionsTest : Test
     {
         var sut1 = Enumerable.Range(0, 1024).ToList();
         var sut2 = sut1.Shuffle().ToList();
-        var sut3 = sut2.Chunk(o => o.PartitionSize = 16);
+        var sut3 = sut2.ToPartitioner(o => o.PartitionSize = 16);
 
         while (sut3.HasPartitions)
         {
@@ -519,13 +553,16 @@ public class EnumerableExtensionsTest : Test
             i => Assert.Equal(1022, i),
             i => Assert.Equal(1023, i));
     }
+#pragma warning disable CS0618 // Type or member is obsolete
     [Fact]
     public void Chunk_ShouldThrowArgumentNullException_WhenSourceIsNull()
     {
         IEnumerable<int> sut = null;
 
-        Assert.Throws<ArgumentNullException>(() => sut.Chunk());
+        var ex = Assert.Throws<ArgumentNullException>(() => sut.Chunk());
+        Assert.Equal("source", ex.ParamName);
     }
+#pragma warning restore CS0618 // Type or member is obsolete
 
     [Fact]
     public void Shuffle_ShouldThrowArgumentNullException_WhenSourceIsNull()

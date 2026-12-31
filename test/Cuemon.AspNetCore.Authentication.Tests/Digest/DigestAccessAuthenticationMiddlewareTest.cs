@@ -386,4 +386,133 @@ public class DigestAccessAuthenticationMiddlewareTest : Test
             }
         }
     }
+
+    [Fact]
+    public async Task InvokeAsync_ShouldAcceptEveryNonceCountOnlyOnce()
+    {
+        using (var middleware = WebHostTestFactory.Create(services =>
+        {
+            services.Configure<DigestAuthenticationOptions>(o =>
+            {
+                o.Authenticator = (string username, out string password) =>
+                {
+                    password = "Test";
+                    return new ClaimsPrincipal(new ClaimsIdentity(Arguments.Yield(new Claim("Name", username))));
+                };
+                o.Realm = "unittest";
+                o.RequireSecureConnection = false;
+            });
+            services.AddFakeHttpContextAccessor(ServiceLifetime.Singleton);
+            services.AddInMemoryDigestAuthenticationNonceTracker();
+        }, app =>
+               {
+                   app.UseDigestAccessAuthentication();
+                   app.Run(_ => Task.CompletedTask);
+               }))
+        {
+            var context = middleware.Host.Services.GetRequiredService<IHttpContextAccessor>().HttpContext;
+            var options = middleware.Host.Services.GetRequiredService<IOptions<DigestAuthenticationOptions>>();
+            var pipeline = middleware.Application.Build();
+            await Assert.ThrowsAsync<UnauthorizedException>(() => pipeline(context));
+            var challenge = new HeaderDictionary { { HeaderNames.WWWAuthenticate, context.Response.Headers[HeaderNames.WWWAuthenticate] } };
+
+            Task SendAsync(int nonceCount)
+            {
+                var header = new DigestAuthorizationHeaderBuilder(options.Value.DigestAlgorithm)
+                    .AddRealm(options.Value.Realm)
+                    .AddUserName("Agent")
+                    .AddUri("/")
+                    .AddNc(nonceCount)
+                    .AddCnonce()
+                    .AddQopAuthentication()
+                    .AddFromWwwAuthenticateHeader(challenge)
+                    .AddResponse("Test", "GET")
+                    .Build();
+                context.Items.Clear();
+                context.Request.Body = new MemoryStream();
+                context.Request.Headers[HeaderNames.Authorization] = header.ToString();
+                return pipeline(context);
+            }
+
+            await SendAsync(1);
+            await SendAsync(3);
+            await SendAsync(2); // concurrent requests can arrive in any order
+
+            await Assert.ThrowsAsync<UnauthorizedException>(() => SendAsync(1));
+            await Assert.ThrowsAsync<UnauthorizedException>(() => SendAsync(2));
+            await Assert.ThrowsAsync<UnauthorizedException>(() => SendAsync(3));
+        }
+    }
+
+    [Fact]
+    public async Task InvokeAsync_ShouldThrowBadRequestException_WhenUriIsNotTheOneRequested()
+    {
+        var (sut, authorization) = await CreateAsync();
+
+        var bre = await Assert.ThrowsAsync<BadRequestException>(() => sut.InvokeAsync(CreateContext("/other", authorization), null));
+        Assert.Equal(StatusCodes.Status400BadRequest, bre.StatusCode);
+
+        await sut.InvokeAsync(CreateContext("/", authorization), null); // the nonce count was not used
+    }
+
+    [Theory]
+    [InlineData("http:///")]
+    [InlineData("http://example.com/")]
+    public async Task InvokeAsync_ShouldThrowBadRequestException_WhenUriIsAbsoluteAndRequestHasNoHost(string uri) // HTTP/1.0 does not require a host
+    {
+        var (sut, authorization) = await CreateAsync();
+        Assert.Contains("uri=\"/\"", authorization);
+        var context = CreateContext("/", authorization.Replace("uri=\"/\"", $"uri=\"{uri}\""));
+        context.Request.Scheme = "http";
+
+        await Assert.ThrowsAsync<BadRequestException>(() => sut.InvokeAsync(context, null));
+    }
+
+    [Fact]
+    public async Task InvokeAsync_ShouldThrowUnauthorizedException_WhenRepeatedWithoutNonceTracker()
+    {
+        var (sut, authorization) = await CreateAsync();
+        var context = CreateContext("/", authorization);
+
+        await sut.InvokeAsync(context, null);
+        Assert.Equal("Agent", context.User.FindFirst("Name")!.Value);
+
+        var ue = await Assert.ThrowsAsync<UnauthorizedException>(() => sut.InvokeAsync(CreateContext("/", authorization), null));
+        Assert.Contains("Nonce replay detected.", ue.ToString());
+    }
+
+    private static async Task<(DigestAuthenticationMiddleware Middleware, string Authorization)> CreateAsync()
+    {
+        var middleware = new DigestAuthenticationMiddleware(_ => Task.CompletedTask, o =>
+        {
+            o.Authenticator = (string username, out string password) =>
+            {
+                password = "Test";
+                return new ClaimsPrincipal(new ClaimsIdentity(Arguments.Yield(new Claim("Name", username))));
+            };
+            o.RequireSecureConnection = false;
+        });
+        var challenge = CreateContext("/", null);
+        await Assert.ThrowsAsync<UnauthorizedException>(() => middleware.InvokeAsync(challenge, null));
+        return (middleware, new DigestAuthorizationHeaderBuilder(middleware.Options.DigestAlgorithm)
+            .AddRealm(middleware.Options.Realm)
+            .AddUserName("Agent")
+            .AddUri("/")
+            .AddNc(1)
+            .AddCnonce()
+            .AddQopAuthentication()
+            .AddFromWwwAuthenticateHeader(challenge.Response.Headers)
+            .AddResponse("Test", "GET")
+            .Build()
+            .ToString());
+    }
+
+    private static DefaultHttpContext CreateContext(string path, string authorization)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = path;
+        if (authorization != null) { context.Request.Headers[HeaderNames.Authorization] = authorization; }
+        return context;
+    }
 }

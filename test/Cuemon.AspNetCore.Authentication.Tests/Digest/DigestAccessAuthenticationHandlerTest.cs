@@ -80,7 +80,7 @@ public class DigestAccessAuthenticationHandlerTest : Test
             var db = new DigestAuthorizationHeaderBuilder(options.DigestAlgorithm)
                 .AddRealm(options.Realm)
                 .AddUserName("Agent")
-                .AddUri("/")
+                .AddUri("/fake")
                 .AddNc(1)
                 .AddCnonce()
                 .AddQopAuthentication()
@@ -163,7 +163,7 @@ public class DigestAccessAuthenticationHandlerTest : Test
             var db = new DigestAuthorizationHeaderBuilder(options.DigestAlgorithm)
                 .AddRealm(options.Realm)
                 .AddUserName("Agent")
-                .AddUri("/")
+                .AddUri("/fake")
                 .AddNc(1)
                 .AddCnonce()
                 .AddQopAuthenticationIntegrity()
@@ -242,7 +242,7 @@ public class DigestAccessAuthenticationHandlerTest : Test
             var db = new DigestAuthorizationHeaderBuilder(options.DigestAlgorithm)
                 .AddRealm(options.Realm)
                 .AddUserName("Agent")
-                .AddUri("/")
+                .AddUri("/fake")
                 .AddNc(1)
                 .AddCnonce()
                 .AddQopAuthentication()
@@ -395,7 +395,7 @@ public class DigestAccessAuthenticationHandlerTest : Test
             var header = (DigestAuthorizationHeader)new DigestAuthorizationHeaderBuilder(options.DigestAlgorithm)
                 .AddRealm(options.Realm)
                 .AddUserName("Agent")
-                .AddUri("/")
+                .AddUri("/fake")
                 .AddNc(1)
                 .AddCnonce()
                 .AddQopAuthentication()
@@ -408,6 +408,63 @@ public class DigestAccessAuthenticationHandlerTest : Test
             result = await client.GetAsync("/fake");
 
             Assert.Equal(expected, (int)result.StatusCode);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "/fake", StatusCodes.Status400BadRequest)]
+    [InlineData(true, "/fake", StatusCodes.Status401Unauthorized)] // AuthorizationResponseHandler only responds with 401 to a challenge
+    [InlineData(false, "/fake/anonymous", StatusCodes.Status200OK)]
+    public async Task HandleChallengeAsync_ShouldRefuseRequest_WhenUriIsNotTheOneRequested(bool useAuthorizationResponseHandler, string requested, int expected)
+    {
+        using (var webApp = WebHostTestFactory.Create(services =>
+               {
+                   if (useAuthorizationResponseHandler) { services.AddAuthorizationResponseHandler(); }
+                   services.AddControllers().AddApplicationPart(typeof(FakeController).Assembly);
+                   services
+                       .AddAuthentication(DigestAuthorizationHeader.Scheme)
+                       .AddDigestAccess(o =>
+                       {
+                           o.Authenticator = (string username, out string password) =>
+                           {
+                               password = "Test";
+                               return new ClaimsPrincipal(new ClaimsIdentity(Arguments.Yield(new Claim("Name", "Test Agent")), DigestAuthorizationHeader.Scheme));
+                           };
+                           o.RequireSecureConnection = false;
+                       });
+               }, app =>
+               {
+                   app.UseAuthentication();
+
+                   app.UseRouting();
+
+                   app.UseAuthorization();
+
+                   app.UseEndpoints(routes => { routes.MapControllers(); });
+               }))
+        {
+            var options = webApp.Host.Services.GetRequiredScopedService<IOptionsSnapshot<DigestAuthenticationOptions>>().Get(DigestAuthorizationHeader.Scheme);
+            var client = webApp.Host.GetTestClient();
+
+            var result = await client.GetAsync("/fake");
+
+            client.DefaultRequestHeaders.Add(HeaderNames.Authorization, new DigestAuthorizationHeaderBuilder(options.DigestAlgorithm)
+                .AddRealm(options.Realm)
+                .AddUserName("Agent")
+                .AddUri("/other")
+                .AddNc(1)
+                .AddCnonce()
+                .AddQopAuthentication()
+                .AddFromWwwAuthenticateHeader(result.Headers)
+                .AddResponse("Test", "GET")
+                .Build()
+                .ToString());
+
+            result = await client.GetAsync(requested);
+
+            Assert.Equal(expected, (int)result.StatusCode);
+            Assert.Equal(expected != StatusCodes.Status200OK, result.Headers.WwwAuthenticate.Count == 1);
+            Assert.DoesNotContain("stale=true", result.Headers.WwwAuthenticate.ToString());
         }
     }
 }

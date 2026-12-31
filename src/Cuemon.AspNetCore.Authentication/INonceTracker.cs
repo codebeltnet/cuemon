@@ -4,6 +4,10 @@ namespace Cuemon.AspNetCore.Authentication;
 /// <summary>
 /// Represents tracking of server-generated nonce values.
 /// </summary>
+/// <remarks>
+/// A request is accepted when <see cref="TryGetEntry"/> fails and <see cref="TryAddEntry"/> succeeds; hence an implementation must guarantee that an identifier can be added only once, also for concurrent requests. When an application runs on more than one instance, a shared implementation is needed to detect a request that is repeated on another instance.
+/// The identifier is opaque and of constant size; it is derived from the nonce and the nonce count of a request with valid credentials. An entry can be removed after 5 minutes.
+/// </remarks>
 /// <seealso cref="IDisposable" />
 public interface INonceTracker
 {

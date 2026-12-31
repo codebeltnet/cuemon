@@ -178,7 +178,7 @@ public class DigestAuthorizationHeaderBuilder : AuthorizationHeaderBuilder<Diges
 
     private static DigestCryptoAlgorithm ParseAlgorithm(string algorithm)
     {
-        if (algorithm.Equals("MD5", StringComparison.OrdinalIgnoreCase)) { return DigestCryptoAlgorithm.Md5; }
+        if (algorithm == null || algorithm.Equals("MD5", StringComparison.OrdinalIgnoreCase)) { return DigestCryptoAlgorithm.Md5; }
         if (algorithm.Equals("SHA-256", StringComparison.OrdinalIgnoreCase)) { return DigestCryptoAlgorithm.Sha256; }
         if (algorithm.Equals("SHA-512-256", StringComparison.OrdinalIgnoreCase)) { return DigestCryptoAlgorithm.Sha512Slash256; }
         if (algorithm.Equals("MD5-sess", StringComparison.OrdinalIgnoreCase)) { return DigestCryptoAlgorithm.Md5Session; }
@@ -241,6 +241,11 @@ public class DigestAuthorizationHeaderBuilder : AuthorizationHeaderBuilder<Diges
     /// <returns>A <see cref="string"/> in the format of H(<paramref name="method"/>:<see cref="DigestFields.DigestUri"/>) OR H(<paramref name="method"/>:<see cref="DigestFields.DigestUri"/>:H(<paramref name="entityBody"/>)). H is determined by <see cref="DigestAlgorithm"/>.</returns>
     public virtual string ComputeHash2(string method, string entityBody = null)
     {
+        return ComputeHash2Core(method, entityBody == null ? null : Convertible.GetBytes(entityBody, o => o.Encoding = Encoding.UTF8));
+    }
+
+    internal string ComputeHash2Core(string method, byte[] entityBody)
+    {
         Validator.ThrowIfNullOrWhitespace(method);
         method = method.ToUpperInvariant();
         ValidateData(DigestFields.QualityOfProtection, DigestFields.DigestUri);
@@ -250,7 +255,7 @@ public class DigestAuthorizationHeaderBuilder : AuthorizationHeaderBuilder<Diges
 
         var hashFields = !hasIntegrityProtection
             ? string.Create(CultureInfo.InvariantCulture, $"{method}:{Data[DigestFields.DigestUri]}")
-            : string.Create(CultureInfo.InvariantCulture, $"{method}:{Data[DigestFields.DigestUri]}:{DigestHashFactory.CreateCrypto(DigestAlgorithm).ComputeHash(entityBody, o => o.Encoding = Encoding.UTF8).ToHexadecimalString()}");
+            : string.Create(CultureInfo.InvariantCulture, $"{method}:{Data[DigestFields.DigestUri]}:{DigestHashFactory.CreateCrypto(DigestAlgorithm).ComputeHash(entityBody).ToHexadecimalString()}");
         return DigestHashFactory.CreateCrypto(DigestAlgorithm).ComputeHash(hashFields, o =>
         {
             o.Encoding = Encoding.UTF8;

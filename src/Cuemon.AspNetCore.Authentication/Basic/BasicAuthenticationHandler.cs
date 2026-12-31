@@ -32,7 +32,7 @@ public class BasicAuthenticationHandler : AuthenticationHandler<BasicAuthenticat
     /// <returns>A <see cref="Task{TResult}"/> representing the asynchronous operation.</returns>
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        Context.Items.TryAdd(nameof(BasicAuthenticationOptions), Options);
+        Context.Items[nameof(BasicAuthenticationOptions)] = Options;
 
         if (!Authenticator.TryAuthenticate(Context, Options.RequireSecureConnection, BasicAuthenticationMiddleware.AuthorizationHeaderParser, BasicAuthenticationMiddleware.TryAuthenticate, out var principal))
         {

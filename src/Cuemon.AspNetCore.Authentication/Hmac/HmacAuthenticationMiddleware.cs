@@ -46,7 +46,7 @@ public class HmacAuthenticationMiddleware : ConfigurableMiddleware<HmacAuthentic
     {
         if (Options.Authenticator == null) { throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"The {nameof(Options.Authenticator)} cannot be null.")); }
 
-        context.Items.TryAdd(nameof(HmacAuthenticationOptions), Options);
+        context.Items[nameof(HmacAuthenticationOptions)] = Options;
 
         if (!Authenticator.TryAuthenticate(context, Options.RequireSecureConnection, AuthorizationHeaderParser, TryAuthenticate, out var principal))
         {

@@ -42,7 +42,7 @@ public class BasicAuthenticationMiddleware : ConfigurableMiddleware<BasicAuthent
     {
         if (Options.Authenticator == null) { throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"The {nameof(Options.Authenticator)} cannot be null.")); }
 
-        context.Items.TryAdd(nameof(BasicAuthenticationOptions), Options);
+        context.Items[nameof(BasicAuthenticationOptions)] = Options;
 
         if (!Authenticator.TryAuthenticate(context, Options.RequireSecureConnection, AuthorizationHeaderParser, TryAuthenticate, out var principal))
         {

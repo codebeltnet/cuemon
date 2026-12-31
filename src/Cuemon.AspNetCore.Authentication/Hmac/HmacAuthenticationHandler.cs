@@ -31,7 +31,7 @@ public class HmacAuthenticationHandler : AuthenticationHandler<HmacAuthenticatio
     /// <returns>A <see cref="Task{TResult}"/> representing the asynchronous operation.</returns>
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        Context.Items.TryAdd(nameof(HmacAuthenticationOptions), Options);
+        Context.Items[nameof(HmacAuthenticationOptions)] = Options;
 
         if (!Authenticator.TryAuthenticate(Context, Options.RequireSecureConnection, HmacAuthenticationMiddleware.AuthorizationHeaderParser, HmacAuthenticationMiddleware.TryAuthenticate, out var principal))
         {

@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Codebelt.Extensions.Xunit;
 using Xunit;
@@ -171,6 +173,58 @@ public class FileWatcherTest : Test
         finally
         {
             File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task HandleSignalingAsync_ShouldHaveTimeOfLatestWrite_WhenFileIsWrittenWhileItIsRead()
+    {
+        const int attempts = 24;
+        var path = System.IO.Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(path, new byte[8 * 1024 * 1024]);
+            using (var sut = new SignalingFileWatcher(path))
+            {
+                await sut.SignalAsync();
+                var stopwatch = Stopwatch.StartNew();
+                await sut.SignalAsync();
+                var duration = stopwatch.Elapsed;
+
+                for (var i = 0; i < attempts; i++) // nothing signals that the file is being read; hence the write is made at different times
+                {
+                    Append(path);
+                    File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddHours(-1));
+                    using (var started = new ManualResetEventSlim())
+                    {
+                        var observation = Task.Run(() =>
+                        {
+                            started.Set();
+                            return sut.SignalAsync();
+                        });
+                        Assert.True(started.Wait(TimeSpan.FromSeconds(30)));
+                        stopwatch.Restart();
+                        SpinWait.SpinUntil(() => stopwatch.Elapsed.Ticks >= duration.Ticks * i / attempts);
+                        Append(path);
+                        await observation;
+                    }
+                    await sut.SignalAsync(); // a write that was too late to be read is a change of its own
+
+                    Assert.Equal(File.GetLastWriteTimeUtc(path), sut.UtcLastModified);
+                }
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static void Append(string path)
+    {
+        using (var writer = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+        {
+            writer.WriteByte(42);
         }
     }
 

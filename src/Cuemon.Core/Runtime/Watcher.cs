@@ -162,6 +162,7 @@ public abstract class Watcher : Disposable, IWatcher
     {
         lock (_lock)
         {
+            if (Disposed) { return; } // the callback was already queued
             UtcLastSignaled = DateTime.UtcNow;
             _isSignalingPending = true;
             if (_isSignaling) { return; } // the callback in progress takes over

@@ -551,6 +551,25 @@ public class WatcherTest : Test
     }
 
     [Fact]
+    public void Dispose_ShouldKeepTimeOfLastSignaling()
+    {
+        DateTime expected = default;
+        var sut = new DisposingWatcher(watcher =>
+        {
+            Thread.Sleep(QuietPeriod); // the timer still runs, which has the same effect as callbacks that were already queued
+            expected = watcher.UtcLastSignaled;
+            Thread.Sleep(QuietPeriod);
+        });
+        sut.StartMonitoring();
+        Assert.True(SpinWait.SpinUntil(() => sut.UtcLastSignaled != default, SignalTimeout));
+
+        sut.Dispose();
+
+        Assert.NotEqual(default, expected);
+        Assert.Equal(expected, sut.UtcLastSignaled);
+    }
+
+    [Fact]
     public void Dispose_ShouldReleaseDataOfPostponedEvent()
     {
         var sut = new FakeWatcher(o => o.DueTimeOnChanged = TimeSpan.FromHours(1));
@@ -804,6 +823,31 @@ public class WatcherTest : Test
             }
             _state = state;
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class DisposingWatcher : Watcher
+    {
+        private readonly Action<DisposingWatcher> _onDisposing;
+
+        public DisposingWatcher(Action<DisposingWatcher> onDisposing) : base(o =>
+        {
+            o.DueTime = TimeSpan.Zero;
+            o.Period = TimeSpan.FromMilliseconds(1);
+        })
+        {
+            _onDisposing = onDisposing;
+        }
+
+        protected override Task HandleSignalingAsync()
+        {
+            return Task.CompletedTask;
+        }
+
+        protected override void OnDisposeManagedResources()
+        {
+            _onDisposing(this);
+            base.OnDisposeManagedResources();
         }
     }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Codebelt.Extensions.Xunit;
 using Xunit;
@@ -52,10 +53,12 @@ public class DependencyTest : Test
     public void Start_ShouldBreakTie_WhenChangeOccursBeforeAllWatchersAreAssociated()
     {
         Task change = null;
-        var sut = new FakeDependency(true, watcher =>
+        FakeDependency sut = null;
+        sut = new FakeDependency(true, watcher =>
         {
             change = Task.Run(watcher.Signal);
-            change.Wait(TimeSpan.FromMilliseconds(200)); // the change must wait for the association, so there is no gate to open
+            Assert.True(SpinWait.SpinUntil(() => sut.HasChanged, TimeSpan.FromSeconds(30))); // the change has reached the dependency
+            change.Wait(TimeSpan.FromMilliseconds(200)); // from here on it must wait for the association, so there is no gate to open
         });
 
         sut.Start();

@@ -77,7 +77,8 @@ public class FileWatcher : Watcher
                 Checksum ??= currentChecksum;
                 if (!Checksum.Equals(currentChecksum, StringComparison.OrdinalIgnoreCase))
                 {
-                    SetUtcLastModified(utcLastModified);
+                    var utcLastModifiedAfterRead = File.GetLastWriteTimeUtc(Path); // what was read can include a write made in the meantime
+                    SetUtcLastModified(utcLastModifiedAfterRead > utcLastModified ? utcLastModifiedAfterRead : utcLastModified); // the former is in the year 1601 if the file was deleted in the meantime
                     OnChangedRaised();
                 }
                 Checksum = currentChecksum;

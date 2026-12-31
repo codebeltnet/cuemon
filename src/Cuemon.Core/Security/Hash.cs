@@ -48,6 +48,10 @@ public abstract class Hash<TOptions> : Hash, IConfigurable<TOptions> where TOpti
 /// <seealso cref="IHash" />
 public abstract class Hash : IHash
 {
+    private const int MaximumArrayLength = 0x7FFFFFC7;
+    private const int MinimumBufferSize = 4096;
+    private const int MaximumBufferSize = 81920;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="Hash"/> class.
     /// </summary>
@@ -258,13 +262,67 @@ public abstract class Hash : IHash
     /// </summary>
     /// <param name="input">The <see cref="Stream"/> to compute the hash code for.</param>
     /// <returns>A <see cref="HashResult"/> containing the computed hash code of the specified <paramref name="input"/>.</returns>
+    /// <remarks>
+    /// When <paramref name="input"/> supports seeking, the hash code covers the entire stream regardless of its position, which is restored afterwards, also when an exception is thrown; otherwise the hash code covers what remains to be read. The <paramref name="input"/> is left open.<br/>
+    /// Unless overridden by a derived class, the content of <paramref name="input"/> is loaded into memory and passed to <see cref="ComputeHash(byte[])"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="input"/> cannot be null.
+    /// </exception>
     public virtual HashResult ComputeHash(Stream input)
     {
-        return ComputeHash(Patterns.SafeInvoke(() => new MemoryStream(), destination =>
+        Validator.ThrowIfNull(input);
+        using (var destination = new MemoryStream(GetInitialCapacity(input)))
         {
-            Decorator.Enclose(input).CopyStream(destination);
-            return destination;
-        }).ToArray());
+            CopyStream(input, destination);
+            return ComputeHash(ToByteArray(destination));
+        }
+    }
+
+    private static void CopyStream(Stream input, MemoryStream destination)
+    {
+        var canSeek = input.CanSeek;
+        var initialPosition = canSeek ? input.Position : 0;
+        try
+        {
+            var bufferSize = destination.Capacity == 0 ? MaximumBufferSize : Math.Max(MinimumBufferSize, Math.Min(MaximumBufferSize, destination.Capacity));
+            Decorator.Enclose(input).CopyStream(destination, bufferSize);
+        }
+        catch
+        {
+            if (canSeek) { TryRestorePosition(input, initialPosition); }
+            throw;
+        }
+    }
+
+    private static void TryRestorePosition(Stream input, long initialPosition)
+    {
+        try
+        {
+            input.Position = initialPosition;
+        }
+        catch (Exception)
+        {
+            // the caller is about to rethrow the exception that explains what went wrong; do not replace it
+        }
+    }
+
+    private static int GetInitialCapacity(Stream input)
+    {
+        try
+        {
+            var length = input.CanSeek ? input.Length : 0;
+            return length > 0 && length <= MaximumArrayLength ? (int)length : 0;
+        }
+        catch (Exception e) when (e is NotSupportedException || e is NotImplementedException) // the length only saves memory; any other exception says something about the state of the stream
+        {
+            return 0;
+        }
+    }
+
+    private static byte[] ToByteArray(MemoryStream source)
+    {
+        return source.Length == source.Capacity ? source.GetBuffer() : source.ToArray(); // a buffer that is filled to the last byte needs no copy
     }
 
     /// <summary>

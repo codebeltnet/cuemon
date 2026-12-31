@@ -19,16 +19,4 @@ public abstract class KeyedCryptoHash<TAlgorithm> : UnkeyedCryptoHash<TAlgorithm
     protected KeyedCryptoHash(byte[] secret, Action<ConvertibleOptions> setup) : base(() => (TAlgorithm)Activator.CreateInstance(typeof(TAlgorithm), secret), setup)
     {
     }
-
-    /// <summary>
-    /// Computes the hash value for the specified <see cref="byte"/> array.
-    /// </summary>
-    /// <param name="input">The <see cref="byte"/> array to compute the hash code for.</param>
-    /// <returns>A <see cref="HashResult" /> containing the computed hash code of the specified <paramref name="input" />.</returns>
-    public override HashResult ComputeHash(byte[] input)
-    {
-        Validator.ThrowIfNull(input);
-        using var h = Initializer();
-        return new HashResult(h.ComputeHash(input));
-    }
 }

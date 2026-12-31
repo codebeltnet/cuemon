@@ -248,6 +248,7 @@ public class AwaiterTest : Test
         var first = new InvalidOperationException("first");
         var second = new ArgumentException("second");
         var third = new ApplicationException("third");
+        AsyncRunOptions options = null;
         var callCount = 0;
 
         Task<ConditionalValue> Method()
@@ -255,10 +256,17 @@ public class AwaiterTest : Test
             callCount++;
             if (callCount == 1) { throw first; }
             if (callCount == 2) { throw second; }
-            return ThrowAfterAsync(third, TimeSpan.FromMilliseconds(200));
+            options.Timeout = TimeSpan.Zero; // closes the window during the third attempt, no matter how long the first two took
+            throw third;
         }
 
-        var result = await Run(Method, TimeSpan.FromMilliseconds(100), TimeSpan.Zero, maximumAttempts: 3);
+        var result = await Awaiter.RunUntilSuccessfulOrTimeoutAsync(Method, o =>
+        {
+            o.Timeout = TimeSpan.FromMinutes(1);
+            o.Delay = TimeSpan.Zero;
+            o.MaximumAttempts = 5; // more than expected, so that only the timeout can end the policy after three
+            options = o;
+        });
         var aggregate = Assert.IsType<AggregateException>(result.Failure);
 
         Assert.False(result.Succeeded);

@@ -20,6 +20,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -279,6 +280,73 @@ public class DigestAccessAuthenticationConformanceTest : Test
             credentials.Uri = uri;
 
             Assert.Equal(expected, await server.SendAsync(credentials, requested));
+        }
+    }
+
+    [Theory]
+    [InlineData("http://example.com/fake", "http://example.com/fake", HttpStatusCode.OK)]
+    [InlineData("http://EXAMPLE.com:80/fake", "http://example.com/fake", HttpStatusCode.OK)] // equivalent; https://www.rfc-editor.org/rfc/rfc9110#section-4.2.3
+    [InlineData("HTTP://example.com:/fake", "http://example.com/fake", HttpStatusCode.OK)]
+    [InlineData("https://example.com:443/fake", "https://example.com/fake", HttpStatusCode.OK)]
+    [InlineData("http://example.com:8080/fake", "http://example.com:8080/fake", HttpStatusCode.OK)]
+    [InlineData("http://[::1]:8080/fake", "http://[::1]:8080/fake", HttpStatusCode.OK)]
+    [InlineData("http://xn--bcher-kva.example/fake", "http://b\u00FCcher.example/fake", HttpStatusCode.OK)]
+    [InlineData("/fake", "http://example.com/fake", HttpStatusCode.OK)] // relative to the origin of the request
+    [InlineData("http://other.example/fake", "http://example.com/fake", HttpStatusCode.BadRequest)]
+    [InlineData("http://example.com.other.example/fake", "http://example.com/fake", HttpStatusCode.BadRequest)]
+    [InlineData("http://example.com@other.example/fake", "http://example.com/fake", HttpStatusCode.BadRequest)]
+    [InlineData("http://other.example@example.com/fake", "http://example.com/fake", HttpStatusCode.BadRequest)] // https://www.rfc-editor.org/rfc/rfc9110#section-4.2.4
+    [InlineData("http://example.com:8080/fake", "http://example.com/fake", HttpStatusCode.BadRequest)]
+    [InlineData("http://example.com/fake", "http://example.com:8080/fake", HttpStatusCode.BadRequest)]
+    [InlineData("http://example.com:443/fake", "http://example.com/fake", HttpStatusCode.BadRequest)] // the default port of another scheme
+    [InlineData("https://example.com/fake", "http://example.com/fake", HttpStatusCode.BadRequest)] // no shared identity; https://www.rfc-editor.org/rfc/rfc9110#section-4.2.2
+    [InlineData("http://example.com/fake", "https://example.com/fake", HttpStatusCode.BadRequest)]
+    [InlineData("http:///fake", "http://example.com/fake", HttpStatusCode.BadRequest)]
+    public async Task Request_ShouldOnlyBeAuthenticated_WhenAbsoluteUriHasOriginOfRequest(string uri, string requested, HttpStatusCode expected)
+    {
+        using (var server = CreateServer())
+        {
+            var credentials = await server.ChallengeAsync("/fake");
+            credentials.Uri = uri;
+
+            Assert.Equal(expected, await server.SendAsync(credentials, requested));
+        }
+    }
+
+    [Theory]
+    [InlineData("UseAuthentication")]
+    [InlineData("UseAuthorization")]
+    [InlineData("UseDigestAccessAuthentication")]
+    public async Task Request_ShouldBeRejected_WhenUnusedCredentialsWereMadeForAnotherAuthority(string pipeline)
+    {
+        using (var server = await CreateKestrelServerAsync(pipeline, useAbsoluteForm: true))
+        {
+            var credentials = await server.ChallengeAsync("http://example.com/fake");
+            var authorization = credentials.ToString("GET", null);
+
+            Assert.Equal(HttpStatusCode.BadRequest, await server.SendAsync(authorization, "http://other.example/fake"));
+            Assert.Equal(HttpStatusCode.OK, await server.SendAsync(authorization, "http://example.com/fake")); // the very same credentials are valid and were not used before; hence only the authority can be the reason that they were refused
+            Assert.Equal("Agent:0", server.LastContent);
+        }
+    }
+
+    [Theory]
+    [InlineData("https://example.com/base/fake", HttpStatusCode.OK)]
+    [InlineData("https://example.com:443/base/fake", HttpStatusCode.OK)]
+    [InlineData("/base/fake", HttpStatusCode.OK)]
+    [InlineData("https://example.com/fake", HttpStatusCode.BadRequest)] // without the prefix
+    [InlineData("http://example.com/base/fake", HttpStatusCode.BadRequest)]
+    [InlineData("https://other.example/base/fake", HttpStatusCode.BadRequest)]
+    [InlineData("http://backend.example/base/fake", HttpStatusCode.BadRequest)] // what the proxy requested, but not what the client requested
+    [InlineData("http://backend.example/fake", HttpStatusCode.BadRequest)]
+    public async Task Request_ShouldOnlyBeAuthenticated_WhenAbsoluteUriHasOriginForwardedByProxy(string uri, HttpStatusCode expected)
+    {
+        using (var server = await CreateKestrelServerAsync("UseForwardedHeaders", useAbsoluteForm: true))
+        {
+            var credentials = await server.ChallengeAsync("http://backend.example/fake");
+            credentials.Uri = uri;
+
+            Assert.Equal(expected, await server.SendAsync(credentials, "http://backend.example/fake"));
         }
     }
 
@@ -761,7 +829,7 @@ public class DigestAccessAuthenticationConformanceTest : Test
         }, ConfigureApplication));
     }
 
-    private static async Task<Server> CreateKestrelServerAsync(string pipeline) // unlike TestServer, Kestrel provides the request target as it was sent
+    private static async Task<Server> CreateKestrelServerAsync(string pipeline, bool useAbsoluteForm = false) // unlike TestServer, Kestrel provides the request target as it was sent
     {
         var host = new HostBuilder().ConfigureWebHost(builder => builder
             .UseKestrelCore()
@@ -795,6 +863,16 @@ public class DigestAccessAuthenticationConformanceTest : Test
                             return next(context);
                         });
                         goto case "UseAuthorization";
+                    case "UseForwardedHeaders": // a proxy that ends TLS, removes the prefix and requests another host
+                        app.Use((context, next) =>
+                        {
+                            context.Request.Headers["X-Forwarded-Proto"] = "https";
+                            context.Request.Headers["X-Forwarded-Host"] = "example.com:443";
+                            context.Request.Headers["X-Forwarded-Prefix"] = "/base";
+                            return next(context);
+                        });
+                        app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.All });
+                        goto case "UseAuthorization";
                     case "UseAuthorization": // the endpoint requires it
                         app.UseRouting();
                         app.UseAuthentication();
@@ -811,7 +889,9 @@ public class DigestAccessAuthenticationConformanceTest : Test
                 }
             })).Build();
         await host.StartAsync(TestContext.Current.CancellationToken);
-        return new Server(host, new HttpClient { BaseAddress = new Uri(host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>().Addresses.Single()) });
+        var address = new Uri(host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>().Addresses.Single());
+        var handler = new SocketsHttpHandler { UseProxy = useAbsoluteForm, Proxy = useAbsoluteForm ? new WebProxy(address) : null }; // a client sends the absolute-form to a proxy, for any authority
+        return new Server(host, new HttpClient(handler) { BaseAddress = address });
     }
 
     private sealed class RecordingNonceTracker : INonceTracker

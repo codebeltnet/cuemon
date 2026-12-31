@@ -198,8 +198,9 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
     private static bool IsTargetOfRequest(HttpContext context, string uri)
     {
         var request = context.Request;
-        var target = ToOriginForm(uri);
-        var receivedTarget = ToOriginForm(context.Features.Get<IHttpRequestFeature>()?.RawTarget ?? string.Empty); // not every server provides it
+        var target = ToOriginForm(uri, out var origin);
+        if (origin != null && !IsOriginOfRequest(request, origin)) { return false; }
+        var receivedTarget = ToOriginForm(context.Features.Get<IHttpRequestFeature>()?.RawTarget ?? string.Empty, out _); // not every server provides it
         if (receivedTarget.Length > 0 && target.Equals(receivedTarget, StringComparison.Ordinal) && !IsPrefixRemoved(request, receivedTarget)) { return true; }
         if (!target.StartsWith('/')) { return false; }
 
@@ -209,6 +210,20 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
         var query = queryIndex < 0 ? string.Empty : target.Substring(queryIndex);
         return PathString.FromUriComponent(path).Equals(requestedPath.HasValue ? requestedPath : new PathString("/"), StringComparison.Ordinal) && // decoded, as a proxy can change the encoding of a path
                query.Equals(request.QueryString.Value ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    private static bool IsOriginOfRequest(HttpRequest request, string origin)
+    {
+        if (!request.Host.HasValue) { return false; }
+        var requestedOrigin = string.Concat(request.Scheme, "://", request.Host.ToUriComponent()); // a scheme or host that was changed by a proxy is restored by the middleware for forwarded headers
+        return RemoveDefaultPort(origin).Equals(RemoveDefaultPort(requestedOrigin), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string RemoveDefaultPort(string origin) // https://www.rfc-editor.org/rfc/rfc9110#section-4.2.3
+    {
+        var defaultPort = origin.StartsWith("https:", StringComparison.OrdinalIgnoreCase) ? ":443" : ":80";
+        if (origin.EndsWith(defaultPort, StringComparison.Ordinal)) { return origin.Substring(0, origin.Length - defaultPort.Length); }
+        return origin.EndsWith(':') ? origin.Substring(0, origin.Length - 1) : origin; // an empty port is the default port
     }
 
     private static bool IsPrefixRemoved(HttpRequest request, string receivedTarget)
@@ -240,13 +255,15 @@ public class DigestAuthenticationMiddleware : ConfigurableMiddleware<INonceTrack
         return new PathString(string.Concat("/", string.Join("/", result)));
     }
 
-    private static string ToOriginForm(string target)
+    private static string ToOriginForm(string target, out string origin)
     {
+        origin = null;
         if (!target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !target.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) { return target; }
-        var authority = target.Substring(target.IndexOf("://", StringComparison.Ordinal) + 3);
-        var index = authority.AsSpan().IndexOfAny('/', '?');
-        if (index < 0) { return "/"; }
-        return authority[index] == '/' ? authority.Substring(index) : string.Concat("/", authority.Substring(index));
+        var authorityIndex = target.IndexOf("://", StringComparison.Ordinal) + 3;
+        var length = target.AsSpan(authorityIndex).IndexOfAny('/', '?');
+        origin = length < 0 ? target : target.Substring(0, authorityIndex + length);
+        var pathAndQuery = target.Substring(origin.Length);
+        return pathAndQuery.StartsWith('/') ? pathAndQuery : string.Concat("/", pathAndQuery);
     }
 
     private static byte[] ReadBody(HttpContext context)

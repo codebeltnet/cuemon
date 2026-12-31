@@ -455,6 +455,19 @@ public class DigestAccessAuthenticationMiddlewareTest : Test
         await sut.InvokeAsync(CreateContext("/", authorization), null); // the nonce count was not used
     }
 
+    [Theory]
+    [InlineData("http:///")]
+    [InlineData("http://example.com/")]
+    public async Task InvokeAsync_ShouldThrowBadRequestException_WhenUriIsAbsoluteAndRequestHasNoHost(string uri) // HTTP/1.0 does not require a host
+    {
+        var (sut, authorization) = await CreateAsync();
+        Assert.Contains("uri=\"/\"", authorization);
+        var context = CreateContext("/", authorization.Replace("uri=\"/\"", $"uri=\"{uri}\""));
+        context.Request.Scheme = "http";
+
+        await Assert.ThrowsAsync<BadRequestException>(() => sut.InvokeAsync(context, null));
+    }
+
     [Fact]
     public async Task InvokeAsync_ShouldThrowUnauthorizedException_WhenRepeatedWithoutNonceTracker()
     {

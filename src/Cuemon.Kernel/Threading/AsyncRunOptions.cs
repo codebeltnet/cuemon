@@ -92,7 +92,7 @@ public class AsyncRunOptions : AsyncOptions, IValidatableParameterObject
     /// </summary>
     /// <value>The delegate that is invoked when a retry is scheduled after an unsuccessful attempt, right before the delay. The default is <c>null</c>.</value>
     /// <remarks>
-    /// Intended for diagnostics, such as logging. The delegate is invoked at most once per unsuccessful attempt, and not when <see cref="MaximumAttempts"/> is reached or <see cref="Delay"/> exceeds what remains of the <see cref="Timeout"/> window.
+    /// Intended for diagnostics, such as logging. The delegate is invoked at most once per unsuccessful attempt, and not when <see cref="MaximumAttempts"/> is reached, cancellation is already requested, or <see cref="Delay"/> exceeds what remains of the <see cref="Timeout"/> window.
     /// A scheduled retry is not a guarantee of another attempt: the <see cref="Timeout"/> window may close, or cancellation may be requested, before the delay has passed.
     /// The delegate is invoked synchronously and the time it takes counts towards the <see cref="Timeout"/> window. Do not assign an asynchronous lambda expression; it is not awaited and its exceptions cannot be observed.
     /// An exception thrown by the delegate propagates to the caller without further attempts.

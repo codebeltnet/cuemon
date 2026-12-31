@@ -34,7 +34,7 @@ public static class Awaiter
     /// No new invocation begins after the timeout deadline or once <see cref="AsyncRunOptions.MaximumAttempts"/> is reached. After an unsuccessful attempt or a caught exception, the next delay is capped to the smaller of <see cref="AsyncRunOptions.Delay"/> and the remaining timeout window. When the configured delay exceeds the remaining timeout window, the operation waits out the remainder of the window and completes without starting another invocation. Positive fractional-millisecond retry delays are rounded up to the next whole millisecond when the delay is scheduled.
     /// When <see cref="AsyncRunOptions.Delay"/> is <see cref="TimeSpan.Zero"/>, <see cref="AsyncRunOptions.MaximumAttempts"/> must be configured with a positive value.
     /// <para>
-    /// Cancellation is resolved from <see cref="AsyncOptions.CancellationToken"/> immediately before each attempt and immediately before each retry delay.
+    /// Cancellation is resolved from <see cref="AsyncOptions.CancellationToken"/> immediately before each attempt, immediately before each invocation of <see cref="AsyncRunOptions.RetryCallback"/>, and immediately before each retry delay.
     /// Because this overload does not pass a <see cref="System.Threading.CancellationToken"/> into <paramref name="method"/>, timeout and cancellation cannot terminate work that is already executing inside the delegate; they only prevent additional retries or delays once the current invocation completes.
     /// </para>
     /// <para>
@@ -123,13 +123,7 @@ public static class Awaiter
                 failure = conditionalValue.Failure;
             }
 
-            if (!TryGetRetryDelay(startedAt, options, attemptCount, out var retryDelay, out var stopAfterDelay)) { break; }
-            if (!stopAfterDelay && options.RetryCallback != null)
-            {
-                options.RetryCallback(new AsyncRunAttempt(attemptCount, GetElapsedTime(startedAt), retryDelay, failure));
-                // The callback spends time of the retry window; cap the delay to what is left of it.
-                if (!TryGetRetryDelay(startedAt, options, attemptCount, out retryDelay, out stopAfterDelay)) { break; }
-            }
+            if (!TryScheduleRetry(startedAt, options, attemptCount, failure, out var retryDelay, out var stopAfterDelay)) { break; }
             await DelayAsync(options, retryDelay).ConfigureAwait(false);
             if (stopAfterDelay) { break; }
         }
@@ -145,6 +139,19 @@ public static class Awaiter
     private static bool HasReachedTimeout(long startedAt, TimeSpan timeout)
     {
         return GetElapsedTime(startedAt) >= timeout;
+    }
+
+    private static bool TryScheduleRetry(long startedAt, AsyncRunOptions options, int attemptCount, Exception failure, out TimeSpan delay, out bool stopAfterDelay)
+    {
+        if (!TryGetRetryDelay(startedAt, options, attemptCount, out delay, out stopAfterDelay)) { return false; }
+        if (stopAfterDelay || options.RetryCallback == null) { return true; }
+
+        var callbackToken = options.CancellationToken;
+        callbackToken.ThrowIfCancellationRequested();
+        options.RetryCallback(new AsyncRunAttempt(attemptCount, GetElapsedTime(startedAt), delay, failure));
+
+        // The callback spends time of the retry window; cap the delay to what is left of it.
+        return TryGetRetryDelay(startedAt, options, attemptCount, out delay, out stopAfterDelay);
     }
 
     private static bool TryGetRetryDelay(long startedAt, AsyncRunOptions options, int attemptCount, out TimeSpan delay, out bool stopAfterDelay)
@@ -166,12 +173,12 @@ public static class Awaiter
 
         if (options.Delay > remaining)
         {
-            delay = remaining;
+            delay = NormalizeDelay(remaining);
             stopAfterDelay = true;
             return true;
         }
 
-        delay = options.Delay;
+        delay = NormalizeDelay(options.Delay);
         return true;
     }
 
@@ -201,7 +208,7 @@ public static class Awaiter
 
         var delayToken = options.CancellationToken;
         delayToken.ThrowIfCancellationRequested();
-        return Task.Delay(NormalizeDelay(delay), delayToken);
+        return Task.Delay(delay, delayToken);
     }
 
     private static TimeSpan NormalizeDelay(TimeSpan delay)

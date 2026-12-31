@@ -745,7 +745,54 @@ public class AwaiterTest : Test
         Assert.False(result.Succeeded);
         Assert.Equal(1, callCount);
         Assert.Equal(1, callbacks);
-        Assert.Equal(1, resolvedTokens); // resolved for the attempt; a delay would have resolved it once more
+        Assert.Equal(2, resolvedTokens); // resolved for the attempt and the callback; a delay would have resolved it once more
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldNotInvokeRetryCallback_WhenAttemptRequestsCancellation()
+    {
+        var callbacks = 0;
+        var callCount = 0;
+
+        using (var cts = new CancellationTokenSource())
+        {
+            Task<ConditionalValue> Method()
+            {
+                callCount++;
+                cts.Cancel();
+                return Task.FromResult<ConditionalValue>(new UnsuccessfulValue());
+            }
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Awaiter.RunUntilSuccessfulOrTimeoutAsync(Method, o =>
+            {
+                o.Timeout = TimeSpan.FromMinutes(1);
+                o.CancellationToken = cts.Token;
+                o.RetryCallback = _ =>
+                {
+                    callbacks++;
+                    throw new InvalidOperationException("hides the cancellation");
+                };
+            }));
+        }
+
+        Assert.Equal(1, callCount);
+        Assert.Equal(0, callbacks);
+    }
+
+    [Fact]
+    public async Task RunUntilSuccessfulOrTimeoutAsync_ShouldReportDelayInWholeMilliseconds_WhenDelayIsFractional()
+    {
+        var delays = new List<TimeSpan>();
+
+        await Awaiter.RunUntilSuccessfulOrTimeoutAsync(() => Task.FromResult<ConditionalValue>(new UnsuccessfulValue()), o =>
+        {
+            o.Timeout = TimeSpan.FromMinutes(1);
+            o.Delay = TimeSpan.FromTicks(1);
+            o.MaximumAttempts = 2;
+            o.RetryCallback = attempt => delays.Add(attempt.Delay);
+        });
+
+        Assert.Equal(new[] { TimeSpan.FromMilliseconds(1) }, delays);
     }
 
     [Fact]

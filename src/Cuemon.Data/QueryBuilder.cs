@@ -115,11 +115,21 @@ public abstract class QueryBuilder
     /// <param name="values">The <see cref="IEnumerable{String}"/> to convert into the desired <paramref name="format"/> of fragments.</param>
     /// <param name="distinct">if set to <c>true</c>, <paramref name="values"/> will be filtered for doublets.</param>
     /// <returns>A query fragment in the desired format.</returns>
+    /// <remarks>
+    /// When <paramref name="format"/> is <see cref="QueryFormat.DelimitedString"/>, each element is enclosed in single quotation marks and any embedded single quotation mark (<c>'</c>) is doubled (<c>''</c>) to produce valid ANSI SQL / T-SQL string literals; a <c>null</c> element is rendered as an empty string literal (<c>''</c>).<br/>
+    /// <br/>
+    /// When <paramref name="format"/> is <see cref="QueryFormat.Delimited"/> or <see cref="QueryFormat.DelimitedSquareBracket"/>, elements are written as-is (comma-delimited tokens or bracket-delimited identifiers) without escaping.<br/>
+    /// <br/>
+    /// This method formats SQL text fragments and does not create database parameters. For user-supplied or untrusted input, prefer parameterized queries using <see cref="DataStatement"/> parameters or <see cref="InOperator{T}"/>.
+    /// </remarks>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="values"/> cannot be null.
     /// </exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="values"/> contains no elements.
+    /// </exception>
+    /// <exception cref="InvalidEnumArgumentException">
+    /// <paramref name="format"/> is not a valid <see cref="QueryFormat"/> value.
     /// </exception>
     public static string EncodeFragment(QueryFormat format, IEnumerable<string> values, bool distinct = false)
     {
@@ -133,7 +143,7 @@ public abstract class QueryBuilder
                 return DelimitedString.Create(values, o =>
                 {
                     o.Delimiter = ",";
-                    o.StringConverter = s => FormattableString.Invariant($"'{s}'");
+                    o.StringConverter = s => FormattableString.Invariant($"'{s?.Replace("'", "''")}'");
                 });
             case QueryFormat.DelimitedSquareBracket:
                 return DelimitedString.Create(values, o =>

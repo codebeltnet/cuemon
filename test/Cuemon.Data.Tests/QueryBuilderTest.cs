@@ -99,4 +99,36 @@ public class QueryBuilderTest : Test
             return $"{queryType}:{tableName ?? TableName}";
         }
     }
+
+    [Theory]
+    [InlineData("O'Brien", "'O''Brien'")]
+    [InlineData("'", "''''")]
+    [InlineData("plain", "'plain'")]
+    [InlineData("", "''")]
+    [InlineData(null, "''")]
+    [InlineData("a''b", "'a''''b'")]
+    [InlineData("'leading and trailing'", "'''leading and trailing'''")]
+    [InlineData("C:\\Users\\O'Brien", "'C:\\Users\\O''Brien'")]
+    [InlineData("a,b", "'a,b'")]
+    [InlineData("{0}", "'{0}'")]
+    public void EncodeFragment_ShouldEscapeQuotes_WhenFormatIsDelimitedString(string value, string expected)
+    {
+        Assert.Equal(expected, QueryBuilder.EncodeFragment(QueryFormat.DelimitedString, new[] { value }));
+    }
+
+    [Fact]
+    public void EncodeFragment_ShouldEscapeQuotesAcrossMultipleElementsAndRespectDistinct_WhenFormatIsDelimitedString()
+    {
+        Assert.Equal("'O''Brien','D''Angelo','Smith'", QueryBuilder.EncodeFragment(QueryFormat.DelimitedString, new[] { "O'Brien", "D'Angelo", "Smith" }));
+        Assert.Equal("'O''Brien','','','Smith'", QueryBuilder.EncodeFragment(QueryFormat.DelimitedString, new[] { "O'Brien", null, "", "Smith" }));
+        Assert.Equal("'O''Brien','Smith',''''", QueryBuilder.EncodeFragment(QueryFormat.DelimitedString, new[] { "O'Brien", "Smith", "O'Brien", "'" }, distinct: true));
+    }
+
+    [Fact]
+    public void EncodeFragment_ShouldLeaveNonStringFormatsUnchanged_WhenValuesContainApostrophes()
+    {
+        Assert.Equal("@id,NULL,O'Brien", QueryBuilder.EncodeFragment(QueryFormat.Delimited, new[] { "@id", "NULL", "O'Brien" }));
+        Assert.Equal("[Id],[O'Brien],[Name]", QueryBuilder.EncodeFragment(QueryFormat.DelimitedSquareBracket, new[] { "Id", "O'Brien", "Name" }));
+        Assert.Equal("1,2", QueryBuilder.EncodeFragment(QueryFormat.Delimited, new[] { "1", "2", "1" }, distinct: true));
+    }
 }

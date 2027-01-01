@@ -10,36 +10,11 @@ namespace Cuemon.Extensions.Collections.Generic;
 public static class EnumerableExtensions
 {
     /// <summary>
-    /// Returns a chunked <see cref="IEnumerable{T}"/> sequence with a maximum of <see cref="PartitionerOptions.PartitionSize"/> elements per chunk.
-    /// </summary>
-    /// <typeparam name="T">The type of the elements of <paramref name="source" />.</typeparam>
-    /// <param name="source">An <see cref="IEnumerable{T}" /> to extend.</param>
-    /// <param name="setup">The <see cref="PartitionerOptions"/> which may be configured.</param>
-    /// <returns>A <see cref="PartitionerEnumerable{T}" /> that, each time it is iterated, provides the next elements from the <paramref name="source" /> sequence; never more than <see cref="PartitionerOptions.PartitionSize"/>.</returns>
-    /// <exception cref="ArgumentNullException">
-    /// <paramref name="source"/> cannot be null.
-    /// </exception>
-    /// <exception cref="ArgumentException">
-    /// <paramref name="setup"/> failed to configure an instance of <see cref="PartitionerOptions"/> in a valid state.
-    /// </exception>
-    /// <remarks>
-    /// Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first chunk only.<br/>
-    /// With <see cref="PartitionerLifetime.Transient"/>, the <paramref name="source"/> is enumerated once per chunk and is released when the iteration of the chunk ends. It must provide the same elements each time; elements are lost if reading consumes it, e.g., a queue that is emptied.<br/>
-    /// Set <see cref="PartitionerOptions.PartitionLifetime"/> to <see cref="PartitionerLifetime.Scoped"/> for a <paramref name="source"/> that can only be read once, and dispose the returned sequence if the remaining chunks are abandoned.<br/>
-    /// This is not equivalent to the method of the same name from <c>System.Linq</c> (.NET 6 and later), which returns a sequence of arrays. In contrast, this method provides the elements of a chunk one at a time without buffering them. Both namespaces can be imported when this method is called without arguments or with a <paramref name="setup"/>.
-    /// </remarks>
-    public static PartitionerEnumerable<T> Chunk<T>(this IEnumerable<T> source, Action<PartitionerOptions> setup = null)
-    {
-        Validator.ThrowIfNull(source);
-        return new PartitionerEnumerable<T>(source, setup);
-    }
-
-    /// <summary>
     /// Returns a chunked <see cref="IEnumerable{T}"/> sequence with a maximum of the specified <paramref name="size"/> that uses <see cref="PartitionerLifetime.Transient"/>.
     /// </summary>
     /// <typeparam name="T">The type of the elements of <paramref name="source" />.</typeparam>
     /// <param name="source">An <see cref="IEnumerable{T}" /> to extend.</param>
-    /// <param name="size">The amount of elements to process at a time.</param>
+    /// <param name="size">The amount of elements to process at a time. The default value is 128.</param>
     /// <returns>A <see cref="PartitionerEnumerable{T}" /> that, each time it is iterated, provides the next elements from the <paramref name="source" /> sequence; never more than the specified <paramref name="size" />.</returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="source"/> cannot be null.
@@ -47,9 +22,14 @@ public static class EnumerableExtensions
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="size"/> is lower than or equal to 0.
     /// </exception>
-    /// <remarks>When <c>System.Linq</c> is also imported (.NET 6 and later), a call to this method as an extension is ambiguous to the compiler; the overload accepting <see cref="PartitionerOptions"/> does not have this limitation.</remarks>
-    [Obsolete("Use the overload accepting Action<PartitionerOptions> and configure the PartitionSize property instead.")]
-    public static PartitionerEnumerable<T> Chunk<T>(this IEnumerable<T> source, int size)
+    /// <remarks>
+    /// This method is obsolete. Use <see cref="ToPartitioner{T}(IEnumerable{T}, Action{PartitionerOptions})"/> for lazy partitioning, or <c>System.Linq.Enumerable.Chunk</c> (.NET 6 and later) when buffered arrays are wanted.<br/>
+    /// Note that this method throws <see cref="ArgumentNullException"/> when <paramref name="source"/> is <c>null</c>, whereas <see cref="ToPartitioner{T}(IEnumerable{T}, Action{PartitionerOptions})"/> treats a <c>null</c> sequence as empty and <see cref="CollectionExtensions.ToPartitioner{T}(ICollection{T}, Action{PartitionerOptions})"/> throws <see cref="ArgumentNullException"/> and returns a <see cref="PartitionerCollection{T}"/>.<br/>
+    /// This method always uses <see cref="PartitionerLifetime.Transient"/> and is not affected by <see cref="PartitionerOptions.DefaultPartitionSize"/> or <see cref="PartitionerOptions.DefaultPartitionLifetime"/>.<br/>
+    /// When <c>System.Linq</c> is also imported (.NET 6 and later), calling this method as an extension with an explicit <paramref name="size"/> is ambiguous to the compiler; <see cref="ToPartitioner{T}(IEnumerable{T}, Action{PartitionerOptions})"/> does not have this limitation.
+    /// </remarks>
+    [Obsolete("Use ToPartitioner(Action<PartitionerOptions>) and configure PartitionSize for lazy partitioning, or System.Linq.Enumerable.Chunk (.NET 6 and later) for buffered arrays.")]
+    public static PartitionerEnumerable<T> Chunk<T>(this IEnumerable<T> source, int size = 128)
     {
         Validator.ThrowIfNull(source);
         Validator.ThrowIfLowerThanOrEqual(size, 0, nameof(size));
@@ -221,7 +201,9 @@ public static class EnumerableExtensions
     /// </exception>
     /// <remarks>
     /// Iterate the returned sequence for as long as <see cref="PartitionerEnumerable{T}.HasPartitions"/> is <c>true</c>. A single iteration, e.g., by means of <c>ToList</c>, provides the first partition only. If <paramref name="source"/> is <c>null</c>, it is treated as an empty sequence.<br/>
-    /// Set <see cref="PartitionerOptions.PartitionLifetime"/> to <see cref="PartitionerLifetime.Scoped"/> for a <paramref name="source"/> that can only be read once, and dispose the returned sequence if the remaining partitions are abandoned.
+    /// With <see cref="PartitionerLifetime.Transient"/>, the <paramref name="source"/> is enumerated once per partition and is released when the iteration of the partition ends. It must provide the same elements each time; elements are lost if reading consumes it, e.g., a queue that is emptied.<br/>
+    /// Set <see cref="PartitionerOptions.PartitionLifetime"/> to <see cref="PartitionerLifetime.Scoped"/> for a <paramref name="source"/> that can only be read once, and dispose the returned sequence if the remaining partitions are abandoned.<br/>
+    /// Unlike <c>System.Linq.Enumerable.Chunk</c> (.NET 6 and later), which buffers each chunk into an array, this method provides the elements of a partition one at a time without buffering them.
     /// </remarks>
     public static PartitionerEnumerable<T> ToPartitioner<T>(this IEnumerable<T> source, Action<PartitionerOptions> setup = null)
     {

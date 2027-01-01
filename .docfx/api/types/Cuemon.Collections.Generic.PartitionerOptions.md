@@ -45,7 +45,7 @@ static void Report(string name, PartitionerCollection<int> partitioner)
 <div class="docfx-run-actions" data-example-id="a584b0a3ad10122e98e128c7"><a href="~/run-actions/a584b0a3ad10122e98e128c7/native.ps1" data-transport="native">View Native Script</a> · <a href="~/run-actions/a584b0a3ad10122e98e128c7/docker.ps1" data-transport="docker">View Docker Script</a></div>
 <!-- docfx-run-actions:end -->
 
-The overloads that accept the size as an integer are obsolete. They keep working, always use `PartitionerLifetime.Transient`, and are not affected by the static defaults. To migrate, move the size to `setup`. State the lifetime as well if the application changes `DefaultPartitionLifetime` and the code depends on `Transient`. An invalid size is then reported as an `ArgumentException` for `setup`, instead of an `ArgumentOutOfRangeException` for the size.
+The overloads that accept the size as an integer — including `EnumerableExtensions.Chunk` — are obsolete. They keep working, always use `PartitionerLifetime.Transient`, and are not affected by the static defaults. To migrate, move the size to `setup` (and migrate `EnumerableExtensions.Chunk` to `ToPartitioner`, noting that `EnumerableExtensions.ToPartitioner` treats a `null` sequence as empty whereas `Chunk` throws `ArgumentNullException`). State the lifetime as well if the application changes `DefaultPartitionLifetime` and the code depends on `Transient`. An invalid size is then reported as an `ArgumentException` for `setup`, instead of an `ArgumentOutOfRangeException` for the size.
 
 ```csharp
 // Program.cs
@@ -65,7 +65,7 @@ var enumerable = new PartitionerEnumerable<int>(numbers, o => o.PartitionSize = 
 var partitioner = collection.ToPartitioner(o => o.PartitionSize = 2);
 
 // Before: EnumerableExtensions.Chunk(numbers, 2)
-var chunks = numbers.Chunk(o =>
+var chunks = numbers.ToPartitioner(o =>
 {
     o.PartitionSize = 2;
     o.PartitionLifetime = PartitionerLifetime.Transient; // regardless of the default

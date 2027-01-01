@@ -119,8 +119,9 @@ public class HmacAuthenticationMiddleware : ConfigurableMiddleware<HmacAuthentic
 
     private static HmacAuthorizationHeader AuthorizationHeaderParser(HmacAuthenticationOptions options, string authorizationHeader)
     {
-        return HasAuthenticationScheme(authorizationHeader, options?.AuthenticationScheme)
-            ? HmacAuthorizationHeader.Create(options.AuthenticationScheme, authorizationHeader)
+        var authenticationScheme = options?.AuthenticationScheme;
+        return HasAuthenticationScheme(authorizationHeader, authenticationScheme)
+            ? HmacAuthorizationHeader.Create(authenticationScheme, authorizationHeader)
             : null;
     }
 

@@ -29,7 +29,13 @@ public static class DataIntegrityFactory
             var checksumBytes = new byte[buffer];
             using (var openFile = file.OpenRead())
             {
-                openFile.Read(checksumBytes, 0, (int)buffer);
+                var offset = 0;
+                int read;
+                while (offset < checksumBytes.Length && (read = openFile.Read(checksumBytes, offset, checksumBytes.Length - offset)) > 0)
+                {
+                    offset += read;
+                }
+                if (offset < checksumBytes.Length) { Array.Resize(ref checksumBytes, offset); }
             }
             return options.IntegrityConverter(file, checksumBytes);
         }

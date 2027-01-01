@@ -96,16 +96,24 @@ public class CacheValidator : ChecksumBuilder, IEntityInfo
             case EntityDataIntegrityMethod.Unaltered:
                 break;
             case EntityDataIntegrityMethod.Timestamp:
-                Bytes = new List<byte>(Convertible.GetBytes(Created.Ticks ^ Modified?.Ticks ?? DateTime.MinValue.Ticks));
+                Bytes = GetTimestampBytes();
                 break;
             case EntityDataIntegrityMethod.Combined:
                 var checksumValue = entity.Checksum.HasValue ? Generate.HashCode64(Bytes.Cast<IConvertible>()) : NullOrZeroLengthChecksum;
-                Bytes = new List<byte>(Convertible.GetBytes(Created.Ticks ^ Modified?.Ticks ?? DateTime.MinValue.Ticks ^ checksumValue));
+                Bytes = GetTimestampBytes();
+                Bytes.AddRange(Convertible.GetBytes(checksumValue));
                 break;
             default:
                 throw new InvalidEnumArgumentException(nameof(method), (int)method, typeof(EntityDataIntegrityMethod));
         }
 
+    }
+
+    private List<byte> GetTimestampBytes() // the timestamps are kept apart; combined with exclusive or, equal timestamps would cancel each other out
+    {
+        var bytes = new List<byte>(Convertible.GetBytes(Created.Ticks));
+        bytes.AddRange(Convertible.GetBytes(Modified?.Ticks ?? DateTime.MinValue.Ticks));
+        return bytes;
     }
 
     /// <summary>
@@ -137,10 +145,10 @@ public class CacheValidator : ChecksumBuilder, IEntityInfo
     /// </summary>
     /// <param name="additionalChecksum">A <see cref="byte"/> array containing a checksum of the additional data this instance must represent.</param>
     /// <returns>A reference to this instance after the operation has completed.</returns>
+    /// <remarks>An <paramref name="additionalChecksum"/> that is null or empty leaves this instance unchanged, including its <see cref="Validation"/>.</remarks>
     public override ChecksumBuilder CombineWith(byte[] additionalChecksum)
     {
-        var isChecksumNullOrZeroLength = (additionalChecksum == null || additionalChecksum.Length == 0);
-        if (isChecksumNullOrZeroLength) { Validation = EntityDataIntegrityValidation.Strong; }
+        if (additionalChecksum == null || additionalChecksum.Length == 0) { return this; } // nothing was added, hence neither the checksum nor its strength may change
         return base.CombineWith(additionalChecksum);
     }
 

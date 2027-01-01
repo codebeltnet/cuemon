@@ -5,10 +5,10 @@ using System.Net;
 using System.Net.Http;
 using System.Security.Claims;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using Codebelt.Extensions.Xunit;
 using Codebelt.Extensions.Xunit.Hosting.AspNetCore;
+using Cuemon.AspNetCore.Authentication.Assets;
 using Cuemon.AspNetCore.Http;
 using Cuemon.Extensions.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication;
@@ -230,60 +230,7 @@ public class HmacAuthenticationSchemeTest : Test
 
     private static HttpRequestMessage CreatePostRequest(string path, string scheme, string clientId, string body)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, $"http://localhost{path}")
-        {
-            Content = new StringContent(body, Encoding.UTF8)
-        };
-        request.Headers.Host = "localhost";
-        request.Headers.Date = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
-        request.Headers.TryAddWithoutValidation("Authorization", new HmacAuthorizationHeaderBuilder(scheme)
-            .AddFromRequest(request)
-            .AddClientId(clientId)
-            .AddClientSecret(clientId)
-            .AddCredentialScope("scope")
-            .Build().ToString());
-        return request;
-    }
-
-    private sealed class NonSeekableAsyncOnlyStream : Stream
-    {
-        private readonly Stream _inner;
-
-        public NonSeekableAsyncOnlyStream(Stream inner)
-        {
-            _inner = inner;
-        }
-
-        public override bool CanRead => _inner.CanRead;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override void Flush() => throw new NotSupportedException();
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            throw new InvalidOperationException("Synchronous operations are disallowed. Call ReadAsync or set AllowSynchronousIO to true instead.");
-        }
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-        {
-            return _inner.ReadAsync(buffer, offset, count, cancellationToken);
-        }
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            return _inner.ReadAsync(buffer, cancellationToken);
-        }
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        return HmacRequestFactory.CreateSignedPostRequest(body, query: "", scheme: scheme, path: path, clientId: clientId, clientSecret: clientId);
     }
 
     private static HttpRequestMessage CreateRequest(string path, string scheme, string clientId)

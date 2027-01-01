@@ -5,7 +5,6 @@ using System.Net.Http;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using Cuemon.AspNetCore.Authentication.Assets;
 using Cuemon.Collections.Generic;
@@ -261,7 +260,7 @@ public class HmacAuthenticationHandlerTest : Test
         const string body = "{\"text\":\"bl\u00E5b\u00E6r\"}";
         using (var filter = CreateBodyHost(enableBufferingBeforeAuth: false, requireSecureConnection: false, out _))
         {
-            var response = await filter.Host.GetTestClient().SendAsync(CreateSignedPostRequest(body));
+            var response = await filter.Host.GetTestClient().SendAsync(HmacRequestFactory.CreateSignedPostRequest(body));
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal(body, await response.Content.ReadAsStringAsync());
@@ -274,7 +273,7 @@ public class HmacAuthenticationHandlerTest : Test
         const string body = "{\"text\":\"bl\u00E5b\u00E6r\"}";
         using (var filter = CreateBodyHost(enableBufferingBeforeAuth: true, requireSecureConnection: false, out _))
         {
-            var response = await filter.Host.GetTestClient().SendAsync(CreateSignedPostRequest(body));
+            var response = await filter.Host.GetTestClient().SendAsync(HmacRequestFactory.CreateSignedPostRequest(body));
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal(body, await response.Content.ReadAsStringAsync());
@@ -298,7 +297,7 @@ public class HmacAuthenticationHandlerTest : Test
                    }
                }))
         {
-            var request = CreateSignedPostRequest(body);
+            var request = HmacRequestFactory.CreateSignedPostRequest(body);
             request.Content = new StringContent(altered, Encoding.UTF8);
 
             var response = await filter.Host.GetTestClient().SendAsync(request);
@@ -331,7 +330,7 @@ public class HmacAuthenticationHandlerTest : Test
                    return Task.CompletedTask;
                }))
         {
-            var request = CreateSignedPostRequest(body);
+            var request = HmacRequestFactory.CreateSignedPostRequest(body);
             switch (format)
             {
                 case "hex-lower":
@@ -423,7 +422,7 @@ public class HmacAuthenticationHandlerTest : Test
         using (var filter = CreateBodyHost(enableBufferingBeforeAuth: false, requireSecureConnection: false, out _))
         {
             var date = new DateTimeOffset(2026, 1, 2, 3, 4, 5, milliseconds, TimeSpan.FromHours(offsetHours));
-            var response = await filter.Host.GetTestClient().SendAsync(CreateSignedPostRequest(body, date: date));
+            var response = await filter.Host.GetTestClient().SendAsync(HmacRequestFactory.CreateSignedPostRequest(body, date: date));
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal(body, await response.Content.ReadAsStringAsync());
@@ -441,7 +440,7 @@ public class HmacAuthenticationHandlerTest : Test
         const string body = "{\"text\":\"bl\u00E5b\u00E6r\"}";
         using (var filter = CreateBodyHost(enableBufferingBeforeAuth: false, requireSecureConnection: false, out _))
         {
-            var response = await filter.Host.GetTestClient().SendAsync(CreateSignedPostRequest(body, query: query));
+            var response = await filter.Host.GetTestClient().SendAsync(HmacRequestFactory.CreateSignedPostRequest(body, query: query));
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal(body, await response.Content.ReadAsStringAsync());
@@ -482,29 +481,11 @@ public class HmacAuthenticationHandlerTest : Test
                    });
                }))
         {
-            var response = await filter.Host.GetTestClient().SendAsync(CreateSignedPostRequest(body));
+            var response = await filter.Host.GetTestClient().SendAsync(HmacRequestFactory.CreateSignedPostRequest(body));
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.False(hasOptionsItem);
         }
-    }
-
-    private static HttpRequestMessage CreateSignedPostRequest(string body, DateTimeOffset? date = null, string query = "?a=1", string scheme = HmacFields.Scheme)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Post, "http://localhost/echo" + query)
-        {
-            Content = new StringContent(body, Encoding.UTF8)
-        };
-        request.Headers.Host = "localhost";
-        request.Headers.Date = date ?? new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
-        var header = new HmacAuthorizationHeaderBuilder(scheme)
-            .AddFromRequest(request)
-            .AddClientId("unit")
-            .AddClientSecret("secret")
-            .AddCredentialScope("scope")
-            .Build();
-        request.Headers.TryAddWithoutValidation(HeaderNames.Authorization, header.ToString());
-        return request;
     }
 
     private static IWebHostTest CreateBodyHost(bool enableBufferingBeforeAuth, bool requireSecureConnection, out AsyncOnlyStreamState streamState, Func<HttpContext, Task> onFailedAuth = null)
@@ -551,57 +532,5 @@ public class HmacAuthenticationHandlerTest : Test
                 }
             });
         });
-    }
-
-    private sealed class AsyncOnlyStreamState
-    {
-        public bool SyncReadCalled { get; set; }
-        public bool AsyncReadCalled { get; set; }
-    }
-
-    private sealed class NonSeekableAsyncOnlyStream : Stream
-    {
-        private readonly Stream _inner;
-        private readonly AsyncOnlyStreamState _state;
-
-        public NonSeekableAsyncOnlyStream(Stream inner, AsyncOnlyStreamState state)
-        {
-            _inner = inner;
-            _state = state;
-        }
-
-        public override bool CanRead => _inner.CanRead;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override void Flush() => throw new NotSupportedException();
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            _state.SyncReadCalled = true;
-            throw new InvalidOperationException("Synchronous operations are disallowed. Call ReadAsync or set AllowSynchronousIO to true instead.");
-        }
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-        {
-            _state.AsyncReadCalled = true;
-            return _inner.ReadAsync(buffer, offset, count, cancellationToken);
-        }
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            _state.AsyncReadCalled = true;
-            return _inner.ReadAsync(buffer, cancellationToken);
-        }
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

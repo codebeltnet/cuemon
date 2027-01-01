@@ -57,40 +57,18 @@ public class HmacAuthenticationMiddleware : ConfigurableMiddleware<HmacAuthentic
         await Next.Invoke(context).ConfigureAwait(false);
     }
 
-    internal static async Task<ConditionalValue<ClaimsPrincipal>> TryAuthenticateAsync(HttpContext context, HmacAuthenticationOptions options)
+    internal static Task<ConditionalValue<ClaimsPrincipal>> TryAuthenticateAsync(HttpContext context, HmacAuthenticationOptions options)
     {
-        try
+        if (options == null)
         {
-            Validator.ThrowIfNull(context);
-
-            if (options == null)
-            {
-                return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{nameof(HmacAuthenticationOptions)} was unexpectedly set to null."));
-            }
-
-            if (options.RequireSecureConnection && !context.Request.IsHttps)
-            {
-                return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException("An SSL connection is required for the request."));
-            }
-
-            string authorizationHeader = context.Request.Headers[HeaderNames.Authorization];
-            if (string.IsNullOrEmpty(authorizationHeader))
-            {
-                return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{HeaderNames.Authorization} header missing."));
-            }
-
-            var header = AuthorizationHeaderParser(options, authorizationHeader);
-            if (header == null)
-            {
-                return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException("Invalid credentials."));
-            }
-
-            return await AuthenticateAsync(context, options, header).ConfigureAwait(false);
+            return Task.FromResult<ConditionalValue<ClaimsPrincipal>>(new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{nameof(HmacAuthenticationOptions)} was unexpectedly set to null.")));
         }
-        catch (Exception ex)
-        {
-            return new UnsuccessfulValue<ClaimsPrincipal>(ex);
-        }
+
+        return Authenticator.TryAuthenticateAsync(
+            context,
+            options.RequireSecureConnection,
+            (_, authorizationHeader) => AuthorizationHeaderParser(options, authorizationHeader),
+            (c, h) => AuthenticateAsync(c, options, h));
     }
 
     private static async Task<ConditionalValue<ClaimsPrincipal>> AuthenticateAsync(HttpContext context, HmacAuthenticationOptions options, HmacAuthorizationHeader header)

@@ -360,6 +360,69 @@ public class HmacAuthenticationMiddlewareTest : Test
         }
     }
 
+    [Fact]
+    public async Task InvokeAsync_ShouldPropagateBadHttpRequestExceptionAndRewindBufferedBytes_WhenBodyExceedsMaxRequestBodySize()
+    {
+        const string partialBody = "{\"part\":1";
+        var partialBytes = Encoding.UTF8.GetBytes(partialBody);
+        BadHttpRequestException observedException = null;
+        string wwwAuthenticate = null;
+        long? observedPosition = null;
+        string observedBufferedPrefix = null;
+        var nextCalled = false;
+
+        using (var filter = WebHostTestFactory.Create(_ => { }, app =>
+               {
+                   app.Use(async (context, next) =>
+                   {
+                       context.Request.Body = new NonSeekableAsyncOnlyStream(
+                           new MemoryStream(partialBytes),
+                           failOnAsyncRead: readCount => readCount == 2
+                               ? new BadHttpRequestException("Request body too large.", StatusCodes.Status413PayloadTooLarge)
+                               : null);
+                       try
+                       {
+                           await next(context);
+                       }
+                       catch (BadHttpRequestException ex)
+                       {
+                           observedException = ex;
+                           wwwAuthenticate = context.Response.Headers[HeaderNames.WWWAuthenticate].ToString();
+                           observedPosition = context.Request.Body.CanSeek ? context.Request.Body.Position : -1;
+                           var buffer = new byte[partialBytes.Length];
+                           var read = await context.Request.Body.ReadAsync(buffer, 0, buffer.Length);
+                           observedBufferedPrefix = Encoding.UTF8.GetString(buffer, 0, read);
+                           context.Response.StatusCode = ex.StatusCode;
+                       }
+                   });
+                   app.UseHmacAuthentication(o =>
+                   {
+                       o.RequireSecureConnection = false;
+                       o.Authenticator = (string clientId, out string clientSecret) =>
+                       {
+                           clientSecret = "secret";
+                           return new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("name", clientId) }, HmacFields.Scheme));
+                       };
+                   });
+                   app.Run(_ =>
+                   {
+                       nextCalled = true;
+                       return Task.CompletedTask;
+                   });
+               }))
+        {
+            var response = await filter.Host.GetTestClient().SendAsync(HmacRequestFactory.CreateSignedPostRequest(partialBody));
+
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+            Assert.NotNull(observedException);
+            Assert.Equal(StatusCodes.Status413PayloadTooLarge, observedException.StatusCode);
+            Assert.False(nextCalled);
+            Assert.Equal(string.Empty, wwwAuthenticate);
+            Assert.Equal(0L, observedPosition);
+            Assert.Equal(partialBody, observedBufferedPrefix);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

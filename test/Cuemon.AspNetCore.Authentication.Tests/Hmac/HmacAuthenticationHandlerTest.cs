@@ -469,6 +469,55 @@ public class HmacAuthenticationHandlerTest : Test
         }
     }
 
+    [Fact]
+    public async Task HandleAuthenticateAsync_ShouldPropagateBadHttpRequestExceptionAndRewindBufferedBytes_WhenBodyExceedsMaxRequestBodySize()
+    {
+        const string partialBody = "{\"part\":1";
+        var partialBytes = Encoding.UTF8.GetBytes(partialBody);
+        BadHttpRequestException observedException = null;
+        long? observedPosition = null;
+        string observedBufferedPrefix = null;
+
+        using (var filter = WebHostTestFactory.Create(services =>
+               {
+                   services.AddAuthentication(HmacFields.Scheme).AddHmac(o =>
+                   {
+                       o.RequireSecureConnection = false;
+                       o.Authenticator = (string clientId, out string clientSecret) =>
+                       {
+                           clientSecret = "secret";
+                           return new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("name", clientId) }, HmacFields.Scheme));
+                       };
+                   });
+               }, app =>
+               {
+                   app.Run(async context =>
+                   {
+                       context.Request.Body = new NonSeekableAsyncOnlyStream(
+                           new MemoryStream(partialBytes),
+                           failOnAsyncRead: readCount => readCount == 2
+                               ? new BadHttpRequestException("Request body too large.", StatusCodes.Status413PayloadTooLarge)
+                               : null);
+
+                       observedException = await Assert.ThrowsAsync<BadHttpRequestException>(() => context.AuthenticateAsync());
+                       observedPosition = context.Request.Body.CanSeek ? context.Request.Body.Position : -1;
+                       var buffer = new byte[partialBytes.Length];
+                       var read = await context.Request.Body.ReadAsync(buffer, 0, buffer.Length);
+                       observedBufferedPrefix = Encoding.UTF8.GetString(buffer, 0, read);
+                       context.Response.StatusCode = observedException.StatusCode;
+                   });
+               }))
+        {
+            var response = await filter.Host.GetTestClient().SendAsync(HmacRequestFactory.CreateSignedPostRequest(partialBody));
+
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+            Assert.NotNull(observedException);
+            Assert.Equal(StatusCodes.Status413PayloadTooLarge, observedException.StatusCode);
+            Assert.Equal(0L, observedPosition);
+            Assert.Equal(partialBody, observedBufferedPrefix);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

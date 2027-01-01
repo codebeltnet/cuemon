@@ -132,7 +132,7 @@ public class TypeExtensionsTest : Test
         var expected = 40;
 
 #if NET48_OR_GREATER
-        expected = 49;
+        expected = 50; // Exception has a private overload of ToString on .NET Framework
 #endif
 
 #if NET11_0_OR_GREATER

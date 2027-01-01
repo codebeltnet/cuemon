@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security;
@@ -47,10 +46,8 @@ public class HmacAuthenticationMiddleware : ConfigurableMiddleware<HmacAuthentic
         if (Options.Authenticator == null) { throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"The {nameof(Options.Authenticator)} cannot be null.")); }
 
         var options = Options;
-
-        await BufferBodyAsync(context, options).ConfigureAwait(false);
-
-        if (!TryAuthenticate(context, options, out var principal))
+        var principal = await TryAuthenticateAsync(context, options).ConfigureAwait(false);
+        if (!principal.Succeeded)
         {
             await Decorator.Enclose(context).InvokeUnauthorizedExceptionAsync(options, principal.Failure, dc => Decorator.Enclose(dc.Response.Headers).TryAdd(HeaderNames.WWWAuthenticate, options.AuthenticationScheme)).ConfigureAwait(false);
         }
@@ -60,63 +57,86 @@ public class HmacAuthenticationMiddleware : ConfigurableMiddleware<HmacAuthentic
         await Next.Invoke(context).ConfigureAwait(false);
     }
 
-    internal static bool TryAuthenticate(HttpContext context, HmacAuthenticationOptions options, out ConditionalValue<ClaimsPrincipal> principal)
+    internal static async Task<ConditionalValue<ClaimsPrincipal>> TryAuthenticateAsync(HttpContext context, HmacAuthenticationOptions options)
     {
-        return Authenticator.TryAuthenticate(context, options.RequireSecureConnection, (_, authorizationHeader) => AuthorizationHeaderParser(options, authorizationHeader), (HttpContext c, HmacAuthorizationHeader h, out ConditionalValue<ClaimsPrincipal> r) => TryAuthenticate(c, options, h, out r), out principal);
+        try
+        {
+            Validator.ThrowIfNull(context);
+
+            if (options == null)
+            {
+                return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{nameof(HmacAuthenticationOptions)} was unexpectedly set to null."));
+            }
+
+            if (options.RequireSecureConnection && !context.Request.IsHttps)
+            {
+                return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException("An SSL connection is required for the request."));
+            }
+
+            string authorizationHeader = context.Request.Headers[HeaderNames.Authorization];
+            if (string.IsNullOrEmpty(authorizationHeader))
+            {
+                return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{HeaderNames.Authorization} header missing."));
+            }
+
+            var header = AuthorizationHeaderParser(options, authorizationHeader);
+            if (header == null)
+            {
+                return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException("Invalid credentials."));
+            }
+
+            return await AuthenticateAsync(context, options, header).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            return new UnsuccessfulValue<ClaimsPrincipal>(ex);
+        }
     }
 
-    private static bool TryAuthenticate(HttpContext context, HmacAuthenticationOptions options, HmacAuthorizationHeader header, out ConditionalValue<ClaimsPrincipal> result)
+    private static async Task<ConditionalValue<ClaimsPrincipal>> AuthenticateAsync(HttpContext context, HmacAuthenticationOptions options, HmacAuthorizationHeader header)
     {
-        if (options?.Authenticator == null)
+        if (options.Authenticator == null)
         {
-            result = new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{nameof(options.Authenticator)} was unexpectedly set to null."));
-            return false;
+            return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{nameof(options.Authenticator)} was unexpectedly set to null."));
         }
 
-        if (header == null)
-        {
-            result = new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{nameof(HmacAuthorizationHeader)} was unexpectedly passed as null."));
-            return false;
-        }
-
+        var bodyBuffered = false;
         var requestBodyMd5 = context.Request.Headers[HeaderNames.ContentMD5].ToString();
-        if (!string.IsNullOrWhiteSpace(requestBodyMd5) && !HasBody(context, requestBodyMd5.Trim()))
+        if (!string.IsNullOrWhiteSpace(requestBodyMd5))
         {
-            result = new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{HeaderNames.ContentMD5} header mismatch."));
-            return false;
+            await BufferBodyAsync(context).ConfigureAwait(false);
+            bodyBuffered = true;
+            if (!HasBody(context, requestBodyMd5.Trim()))
+            {
+                return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{HeaderNames.ContentMD5} header mismatch."));
+            }
         }
 
         var clientId = header.ClientId;
         var presult = options.Authenticator(clientId, out var clientSecret);
         if (presult != null && clientSecret != null)
         {
-            var signature = header.Signature;
+            if (!bodyBuffered)
+            {
+                await BufferBodyAsync(context).ConfigureAwait(false);
+            }
 
-            HmacAuthorizationHeaderBuilder hb;
-            try
-            {
-                hb = new HmacAuthorizationHeaderBuilder(options.AuthenticationScheme)
-                    .AddCredentialScope(header.CredentialScope)
-                    .AddClientId(clientId)
-                    .AddClientSecret(clientSecret)
-                    .AddSignedHeaders(header.SignedHeaders)
-                    .AddFromRequest(context.Request);
-            }
-            finally
-            {
-                RewindBody(context);
-            }
+            var signature = header.Signature;
+            var hb = new HmacAuthorizationHeaderBuilder(options.AuthenticationScheme)
+                .AddCredentialScope(header.CredentialScope)
+                .AddClientId(clientId)
+                .AddClientSecret(clientSecret)
+                .AddSignedHeaders(header.SignedHeaders)
+                .AddFromRequest(context.Request);
 
             var computedSignature = hb.ComputeSignature();
             if (computedSignature != null && CryptographicOperations.FixedTimeEquals(MemoryMarshal.AsBytes(signature.AsSpan()), MemoryMarshal.AsBytes(computedSignature.AsSpan())))
             {
-                result = new SuccessfulValue<ClaimsPrincipal>(presult);
-                return true;
+                return new SuccessfulValue<ClaimsPrincipal>(presult);
             }
         }
 
-        result = new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"Unable to authenticate {header.ClientId}."));
-        return false;
+        return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"Unable to authenticate {header.ClientId}."));
     }
 
     private static HmacAuthorizationHeader AuthorizationHeaderParser(HmacAuthenticationOptions options, string authorizationHeader)
@@ -126,13 +146,19 @@ public class HmacAuthenticationMiddleware : ConfigurableMiddleware<HmacAuthentic
             : null;
     }
 
-    internal static async Task BufferBodyAsync(HttpContext context, HmacAuthenticationOptions options) // the body is part of the signature, but belongs to the application
+    private static async Task BufferBodyAsync(HttpContext context) // the body is part of the signature, but belongs to the application
     {
-        if (options?.Authenticator == null || (options.RequireSecureConnection && !context.Request.IsHttps)) { return; }
-        if (!HasAuthenticationScheme(context.Request.Headers.Authorization.ToString(), options.AuthenticationScheme)) { return; }
+        var body = context.Request.Body;
+        var initialPosition = body != null && body.CanSeek ? body.Position : 0L;
         context.Request.EnableBuffering();
-        await context.Request.Body.DrainAsync(context.RequestAborted).ConfigureAwait(false);
-        RewindBody(context);
+        try
+        {
+            await context.Request.Body.DrainAsync(context.RequestAborted).ConfigureAwait(false);
+        }
+        finally
+        {
+            TryRestoreBodyPosition(context, initialPosition);
+        }
     }
 
     private static bool HasAuthenticationScheme(string authorizationHeader, string authenticationScheme)
@@ -146,19 +172,19 @@ public class HmacAuthenticationMiddleware : ConfigurableMiddleware<HmacAuthentic
 
     private static bool HasBody(HttpContext context, string md5)
     {
-        try
-        {
-            var hash = UnkeyedHashFactory.CreateCrypto(UnkeyedCryptoAlgorithm.Md5).ComputeHash(context.Request.Body);
-            return hash.ToHexadecimalString().Equals(md5, StringComparison.OrdinalIgnoreCase) || hash.ToBase64String().Equals(md5, StringComparison.Ordinal); // https://www.rfc-editor.org/rfc/rfc1864 specifies base64
-        }
-        finally
-        {
-            RewindBody(context);
-        }
+        var hash = UnkeyedHashFactory.CreateCrypto(UnkeyedCryptoAlgorithm.Md5).ComputeHash(context.Request.Body);
+        return hash.ToHexadecimalString().Equals(md5, StringComparison.OrdinalIgnoreCase) || hash.ToBase64String().Equals(md5, StringComparison.Ordinal); // https://www.rfc-editor.org/rfc/rfc1864 specifies base64
     }
 
-    private static void RewindBody(HttpContext context)
+    private static void TryRestoreBodyPosition(HttpContext context, long position)
     {
-        if (context.Request.Body.CanSeek) { context.Request.Body.Position = 0; }
+        try
+        {
+            if (context.Request.Body != null && context.Request.Body.CanSeek) { context.Request.Body.Position = position; }
+        }
+        catch (Exception)
+        {
+            // do not mask the original failure when restoring the body position fails
+        }
     }
 }

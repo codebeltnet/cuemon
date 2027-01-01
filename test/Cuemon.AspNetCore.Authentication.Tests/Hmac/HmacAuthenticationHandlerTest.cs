@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using Cuemon.AspNetCore.Authentication.Assets;
+using Cuemon.AspNetCore.Http;
 using Cuemon.Collections.Generic;
 using Cuemon.Extensions.AspNetCore.Authentication;
 using Codebelt.Extensions.Xunit;
@@ -382,6 +383,8 @@ public class HmacAuthenticationHandlerTest : Test
     [InlineData("Basic dXNlcjpwYXNz", false)]
     [InlineData("HMAC2 Credential=unit/scope, SignedHeaders=host;date, Signature=abc", false)]
     [InlineData("HMAC", false)]
+    [InlineData("HMAC malformed-header", false)]
+    [InlineData("HMAC Credential=retired/scope, SignedHeaders=host;date, Signature=abc", false)]
     [InlineData("HMAC Credential=unit/scope, SignedHeaders=host;date, Signature=abc", true)]
     public async Task HandleAuthenticateAsync_ShouldNotBufferBody_WhenRequestDoesNotMatchAuthenticationRequirements(string authorizationHeader, bool requireSecureConnection)
     {
@@ -391,7 +394,7 @@ public class HmacAuthenticationHandlerTest : Test
                {
                    canSeekAfterAuth = context.Request.Body.CanSeek;
                    return Task.CompletedTask;
-               }))
+               }, acceptClientId: clientId => clientId == "unit"))
         {
             var request = new HttpRequestMessage(HttpMethod.Post, "http://localhost/echo")
             {
@@ -410,6 +413,110 @@ public class HmacAuthenticationHandlerTest : Test
             Assert.False(canSeekAfterAuth);
             Assert.False(streamState.SyncReadCalled);
             Assert.False(streamState.AsyncReadCalled);
+        }
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(OperationCanceledException))]
+    public async Task HandleAuthenticateAsync_ShouldReturnFailAndRewindBufferedBytes_WhenBodyDrainThrows(Type exceptionType)
+    {
+        const string partialBody = "{\"part\":1";
+        var partialBytes = Encoding.UTF8.GetBytes(partialBody);
+        AuthenticateResult observedResult = null;
+        long? observedPosition = null;
+        string observedBufferedPrefix = null;
+
+        using (var filter = WebHostTestFactory.Create(services =>
+               {
+                   services.AddAuthentication(HmacFields.Scheme).AddHmac(o =>
+                   {
+                       o.RequireSecureConnection = false;
+                       o.Authenticator = (string clientId, out string clientSecret) =>
+                       {
+                           clientSecret = "secret";
+                           return new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("name", clientId) }, HmacFields.Scheme));
+                       };
+                   });
+               }, app =>
+               {
+                   app.Run(async context =>
+                   {
+                       context.Request.Body = new NonSeekableAsyncOnlyStream(
+                           new MemoryStream(partialBytes),
+                           failOnAsyncRead: readCount => readCount == 2
+                               ? (Exception)Activator.CreateInstance(exceptionType, "Simulated drain failure.")
+                               : null);
+
+                       observedResult = await context.AuthenticateAsync();
+                       observedPosition = context.Request.Body.CanSeek ? context.Request.Body.Position : -1;
+                       var buffer = new byte[partialBytes.Length];
+                       var read = await context.Request.Body.ReadAsync(buffer, 0, buffer.Length);
+                       observedBufferedPrefix = Encoding.UTF8.GetString(buffer, 0, read);
+                       context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                   });
+               }))
+        {
+            var response = await filter.Host.GetTestClient().SendAsync(HmacRequestFactory.CreateSignedPostRequest(partialBody));
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            Assert.NotNull(observedResult);
+            Assert.False(observedResult.Succeeded);
+            var unauthorized = Assert.IsType<UnauthorizedException>(observedResult.Failure);
+            Assert.IsType(exceptionType, unauthorized.InnerException);
+            Assert.Equal(0L, observedPosition);
+            Assert.Equal(partialBody, observedBufferedPrefix);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAuthenticateAsync_ShouldPreserveSeekableBodyPosition_WhenCallerAlreadyReadPrefix(bool validSignature)
+    {
+        const string body = "{\"text\":\"bl\u00E5b\u00E6r\"}";
+        var bodyBytes = Encoding.UTF8.GetBytes(body);
+        const int prefixLength = 4;
+        long? positionAfterAuth = null;
+        string remainingBody = null;
+
+        using (var filter = WebHostTestFactory.Create(services =>
+               {
+                   services.AddAuthentication(HmacFields.Scheme).AddHmac(o =>
+                   {
+                       o.RequireSecureConnection = false;
+                       o.Authenticator = (string clientId, out string clientSecret) =>
+                       {
+                           clientSecret = "secret";
+                           return new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("name", clientId) }, HmacFields.Scheme));
+                       };
+                   });
+               }, app =>
+               {
+                   app.Run(async context =>
+                   {
+                       context.Request.Body = new MemoryStream(bodyBytes);
+                       var prefix = new byte[prefixLength];
+                       var prefixRead = await context.Request.Body.ReadAsync(prefix, 0, prefix.Length);
+                       Assert.Equal(prefixLength, prefixRead);
+
+                       var result = await context.AuthenticateAsync();
+                       positionAfterAuth = context.Request.Body.Position;
+                       using (var reader = new StreamReader(context.Request.Body, Encoding.UTF8, leaveOpen: true))
+                       {
+                           remainingBody = await reader.ReadToEndAsync();
+                       }
+
+                       context.Response.StatusCode = result.Succeeded ? StatusCodes.Status200OK : StatusCodes.Status401Unauthorized;
+                   });
+               }))
+        {
+            var request = HmacRequestFactory.CreateSignedPostRequest(validSignature ? body : "{\"text\":\"different\"}");
+            var response = await filter.Host.GetTestClient().SendAsync(request);
+
+            Assert.Equal(validSignature ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, response.StatusCode);
+            Assert.Equal(prefixLength, positionAfterAuth);
+            Assert.Equal(Encoding.UTF8.GetString(bodyBytes, prefixLength, bodyBytes.Length - prefixLength), remainingBody);
         }
     }
 
@@ -488,7 +595,7 @@ public class HmacAuthenticationHandlerTest : Test
         }
     }
 
-    private static IWebHostTest CreateBodyHost(bool enableBufferingBeforeAuth, bool requireSecureConnection, out AsyncOnlyStreamState streamState, Func<HttpContext, Task> onFailedAuth = null)
+    private static IWebHostTest CreateBodyHost(bool enableBufferingBeforeAuth, bool requireSecureConnection, out AsyncOnlyStreamState streamState, Func<HttpContext, Task> onFailedAuth = null, Func<string, bool> acceptClientId = null)
     {
         var state = new AsyncOnlyStreamState();
         streamState = state;
@@ -499,6 +606,11 @@ public class HmacAuthenticationHandlerTest : Test
                 o.RequireSecureConnection = requireSecureConnection;
                 o.Authenticator = (string clientId, out string clientSecret) =>
                 {
+                    if (acceptClientId != null && !acceptClientId(clientId))
+                    {
+                        clientSecret = null;
+                        return null;
+                    }
                     clientSecret = "secret";
                     return new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("name", clientId) }, HmacFields.Scheme));
                 };

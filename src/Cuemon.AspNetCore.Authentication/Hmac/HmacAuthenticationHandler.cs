@@ -32,9 +32,8 @@ public class HmacAuthenticationHandler : AuthenticationHandler<HmacAuthenticatio
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var options = Options;
-        await HmacAuthenticationMiddleware.BufferBodyAsync(Context, options).ConfigureAwait(false);
-
-        if (!HmacAuthenticationMiddleware.TryAuthenticate(Context, options, out var principal))
+        var principal = await HmacAuthenticationMiddleware.TryAuthenticateAsync(Context, options).ConfigureAwait(false);
+        if (!principal.Succeeded)
         {
             var unathorized = new UnauthorizedException(options.UnauthorizedMessage, principal.Failure);
             return AuthenticateResult.Fail(unathorized);

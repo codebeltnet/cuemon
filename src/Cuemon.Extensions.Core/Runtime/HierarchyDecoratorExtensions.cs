@@ -406,8 +406,16 @@ public static class HierarchyDecoratorExtensions
         var text = Convert.ToString(rawValue, CultureInfo.InvariantCulture) ?? string.Empty;
         if (underlyingType != null && string.IsNullOrEmpty(text)) { return null; }
 
-        if (type == typeof(DateTime) && !string.IsNullOrWhiteSpace(text)) { return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind); }
-        if (type == typeof(TimeSpan) && text.IndexOf('P') >= 0) { return XmlConvert.ToTimeSpan(text); } // ISO 8601 duration, as written by XmlWriter
+        return ConvertText(text, type);
+    }
+
+    private static object ConvertText(string text, Type type)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            if (type == typeof(DateTime)) { return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind); }
+            if (type == typeof(TimeSpan) && text.IndexOf('P') >= 0) { return XmlConvert.ToTimeSpan(text); } // ISO 8601 duration, as written by XmlWriter
+        }
         return TypeDescriptor.GetConverter(type).ConvertFromInvariantString(text);
     }
 

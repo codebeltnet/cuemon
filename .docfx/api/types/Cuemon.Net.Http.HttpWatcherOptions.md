@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-The following example demonstrates how to configure <see cref="HttpWatcherOptions" /> before creating an <see cref="HttpWatcher" />.
+The following example demonstrates how to configure <see cref="HttpWatcherOptions" /> before creating an <see cref="HttpWatcher" />. Because <see cref="HttpWatcher" /> disposes the returned `HttpClient` after each poll, `ClientFactory` must return a new `HttpClient` on every call and pass `true` for `disposeHandler` when creating a per-call `HttpClientHandler`.
 
 ```csharp
 // Program.cs
@@ -15,7 +15,7 @@ using Cuemon.Security;
 
 var options = new HttpWatcherOptions
 {
-    ClientFactory = () => new HttpClient(new HttpClientHandler(), false),
+    ClientFactory = () => new HttpClient(new HttpClientHandler(), true),
     HashFactory = () => new CyclicRedundancyCheck64(),
     ReadResponseBody = true,
     Period = TimeSpan.FromSeconds(5)

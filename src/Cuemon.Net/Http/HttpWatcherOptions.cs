@@ -28,7 +28,7 @@ public class HttpWatcherOptions : WatcherOptions, IValidatableParameterObject
     /// {
     ///    AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
     ///    MaxAutomaticRedirections = 10
-    ///  }, false)
+    /// }, true)
     /// </code></description>
     ///     </item>
     ///     <item>
@@ -48,13 +48,19 @@ public class HttpWatcherOptions : WatcherOptions, IValidatableParameterObject
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             MaxAutomaticRedirections = 10
-        }, false);
+        }, true);
     }
 
     /// <summary>
     /// Gets or sets the function delegate that will resolve an instance of <see cref="HttpClient"/>.
     /// </summary>
     /// <value>The function delegate that will resolve an instance of <see cref="HttpClient"/>.</value>
+    /// <remarks>
+    /// <see cref="HttpWatcher"/> invokes this delegate on every poll and disposes the returned <see cref="HttpClient"/> when the poll completes.
+    /// The delegate must therefore return a new <see cref="HttpClient"/> instance on each call; returning a shared <see cref="HttpClient"/> instance causes subsequent polls to fail with an <see cref="ObjectDisposedException"/>.
+    /// The default factory creates a new <see cref="HttpClientHandler"/> per call with <c>disposeHandler</c> set to <c>true</c> so both client and handler are disposed after each poll.
+    /// When reusing an externally managed <see cref="HttpMessageHandler"/> (such as via <c>IHttpClientFactory</c> or a caller-owned handler), return a new <see cref="HttpClient"/> with <c>disposeHandler</c> set to <c>false</c> so the caller or factory retains handler ownership.
+    /// </remarks>
     public Func<HttpClient> ClientFactory { get; set; }
 
     /// <summary>

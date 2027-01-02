@@ -1086,6 +1086,486 @@ public class CacheEnumerableExtensionsTest : HostTest<ManagedHostFixture>
         Assert.Equal(2, cache.Count(CacheEnumerableExtensions.MemoizationScope));
     }
 
+    [Fact]
+    public void Memoize_ShouldDistinguishArguments_WhenOrderIsReversed()
+    {
+        var invalidation = new CacheInvalidation(TimeSpan.FromMinutes(1));
+        var two = CreateCacheForExtensionTests().Memoize(invalidation, new Func<int, int, string>((a, b) => $"{a}-{b}"));
+        var three = CreateCacheForExtensionTests().Memoize(invalidation, new Func<int, int, int, string>((a, b, c) => $"{a}-{b}-{c}"));
+        var four = CreateCacheForExtensionTests().Memoize(invalidation, new Func<int, int, int, int, string>((a, b, c, d) => $"{a}-{b}-{c}-{d}"));
+        var five = CreateCacheForExtensionTests().Memoize(invalidation, new Func<int, int, int, int, int, string>((a, b, c, d, e) => $"{a}-{b}-{c}-{d}-{e}"));
+
+        Assert.Equal(new[] { "1-2", "2-1" }, new[] { two(1, 2), two(2, 1) });
+        Assert.Equal(new[] { "1-2-3", "3-2-1" }, new[] { three(1, 2, 3), three(3, 2, 1) });
+        Assert.Equal(new[] { "1-2-3-4", "4-3-2-1" }, new[] { four(1, 2, 3, 4), four(4, 3, 2, 1) });
+        Assert.Equal(new[] { "1-2-3-4-5", "5-4-3-2-1" }, new[] { five(1, 2, 3, 4, 5), five(5, 4, 3, 2, 1) });
+    }
+
+    [Fact]
+    public void Memoize_ShouldDistinguishArguments_WhenValuesAreRepeated()
+    {
+        var invalidation = new CacheInvalidation(TimeSpan.FromMinutes(1));
+        var two = CreateCacheForExtensionTests().Memoize(invalidation, new Func<int, int, string>((a, b) => $"{a}-{b}"));
+        var three = CreateCacheForExtensionTests().Memoize(invalidation, new Func<int, int, int, string>((a, b, c) => $"{a}-{b}-{c}"));
+        var four = CreateCacheForExtensionTests().Memoize(invalidation, new Func<int, int, int, int, string>((a, b, c, d) => $"{a}-{b}-{c}-{d}"));
+        var five = CreateCacheForExtensionTests().Memoize(invalidation, new Func<int, int, int, int, int, string>((a, b, c, d, e) => $"{a}-{b}-{c}-{d}-{e}"));
+
+        Assert.Equal(new[] { "5-5", "6-6" }, new[] { two(5, 5), two(6, 6) });
+        Assert.Equal(new[] { "5-5-1", "6-6-1" }, new[] { three(5, 5, 1), three(6, 6, 1) });
+        Assert.Equal(new[] { "5-5-6-6", "7-7-8-8" }, new[] { four(5, 5, 6, 6), four(7, 7, 8, 8) });
+        Assert.Equal(new[] { "5-5-6-6-1", "7-7-8-8-1" }, new[] { five(5, 5, 6, 6, 1), five(7, 7, 8, 8, 1) });
+    }
+
+    [Fact]
+    public void Memoize_ShouldDistinguishArgumentsAtEveryPosition_WhenHashCodesCollideOrArgumentIsNull()
+    {
+        var invalidation = new CacheInvalidation(TimeSpan.FromMinutes(1));
+
+        AssertMemoizeArgumentIdentity(1, (cache, portray) =>
+        {
+            var sut = cache.Memoize(invalidation, new Func<CollidingArgument, string>(a => portray(new[] { a })));
+            return args => sut(args[0]);
+        });
+        AssertMemoizeArgumentIdentity(2, (cache, portray) =>
+        {
+            var sut = cache.Memoize(invalidation, new Func<CollidingArgument, CollidingArgument, string>((a, b) => portray(new[] { a, b })));
+            return args => sut(args[0], args[1]);
+        });
+        AssertMemoizeArgumentIdentity(3, (cache, portray) =>
+        {
+            var sut = cache.Memoize(invalidation, new Func<CollidingArgument, CollidingArgument, CollidingArgument, string>((a, b, c) => portray(new[] { a, b, c })));
+            return args => sut(args[0], args[1], args[2]);
+        });
+        AssertMemoizeArgumentIdentity(4, (cache, portray) =>
+        {
+            var sut = cache.Memoize(invalidation, new Func<CollidingArgument, CollidingArgument, CollidingArgument, CollidingArgument, string>((a, b, c, d) => portray(new[] { a, b, c, d })));
+            return args => sut(args[0], args[1], args[2], args[3]);
+        });
+        AssertMemoizeArgumentIdentity(5, (cache, portray) =>
+        {
+            var sut = cache.Memoize(invalidation, new Func<CollidingArgument, CollidingArgument, CollidingArgument, CollidingArgument, CollidingArgument, string>((a, b, c, d, e) => portray(new[] { a, b, c, d, e })));
+            return args => sut(args[0], args[1], args[2], args[3], args[4]);
+        });
+    }
+
+    [Fact]
+    public void Memoize_ShouldDistinguishArguments_WhenHashCodesCollide()
+    {
+        var cache = CreateCacheForExtensionTests();
+        var calls = 0;
+        var sut = cache.Memoize(TimeSpan.FromMinutes(1), new Func<CollidingArgument, string>(argument =>
+        {
+            calls++;
+            return argument.Value;
+        }));
+        var values = new[] { "a", "b", "c" };
+
+        Assert.Equal(new CollidingArgument("a").GetHashCode(), new CollidingArgument("b").GetHashCode());
+        Assert.Equal(values, values.Select(value => sut(new CollidingArgument(value))));
+        Assert.Equal(values, values.Select(value => sut(new CollidingArgument(value)))); // equal, but not the same instances
+        Assert.Equal(3, calls);
+        Assert.Equal(3, cache.Count(CacheEnumerableExtensions.MemoizationScope));
+
+        cache.Remove(cache.Single(pair => Equals(pair.Value.Value, "a")).Value.Key, CacheEnumerableExtensions.MemoizationScope);
+
+        Assert.Equal(values, values.Select(value => sut(new CollidingArgument(value))));
+    }
+
+    [Theory]
+    [InlineData("a", false)]
+    [InlineData("b", false)]
+    [InlineData("ab", false)]
+    [InlineData("a", true)]
+    [InlineData("b", true)]
+    [InlineData("ab", true)]
+    public void Memoize_ShouldReuseRemainingValues_WhenEntriesWithSameHashCodeAreGone(string gone, bool expired)
+    {
+        var cache = CreateCacheForExtensionTests();
+        var calls = 0;
+        var valueFactory = new Func<CollidingArgument, string>(argument =>
+        {
+            calls++;
+            return argument.Value;
+        });
+        var dependency = new SwitchableDependency();
+        var values = new[] { "a", "b", "c" };
+        var remaining = values.Where(value => !gone.Contains(value)).ToArray();
+        var sut = cache.Memoize(TimeSpan.FromMinutes(1), valueFactory);
+        var sutWithDependency = cache.Memoize(dependency, valueFactory);
+
+        Assert.Equal(values, values.Select(value => expired && gone.Contains(value) ? sutWithDependency(new CollidingArgument(value)) : sut(new CollidingArgument(value))));
+        Assert.Equal(3, cache.Count(CacheEnumerableExtensions.MemoizationScope));
+
+        if (expired)
+        {
+            dependency.Change();
+        }
+        else
+        {
+            foreach (var entry in cache.Select(pair => pair.Value).Where(entry => gone.Contains((string)entry.Value)).ToList()) { cache.Remove(entry.Key, CacheEnumerableExtensions.MemoizationScope); }
+        }
+
+        Assert.Equal(remaining.Length, cache.Count(CacheEnumerableExtensions.MemoizationScope));
+        Assert.Equal(remaining, remaining.Select(value => sut(new CollidingArgument(value))));
+        Assert.Equal(3, calls);
+        Assert.Equal(remaining.Length, cache.Count(CacheEnumerableExtensions.MemoizationScope));
+
+        Assert.Equal(values, values.Select(value => sut(new CollidingArgument(value)))); // those that are gone are computed again, and only those
+        Assert.Equal(3 + gone.Length, calls);
+        Assert.Equal(3, cache.Count(CacheEnumerableExtensions.MemoizationScope));
+    }
+
+    [Fact]
+    public void Memoize_ShouldReuseRemainingValues_WhenArgumentsWithAnotherHashCodeCollideAfterwards()
+    {
+        var cache = CreateCacheForExtensionTests();
+        var calls = 0;
+        var sut = cache.Memoize(TimeSpan.FromMinutes(1), new Func<CollidingArgument, string>(argument =>
+        {
+            calls++;
+            return argument.Value;
+        }));
+        var three = new[] { "a", "b", "c" };
+        var two = new[] { "d", "e" };
+        const int another = 42 + 256; // differs from the default, but not in the lower 8 bits
+
+        Assert.Equal(three, three.Select(value => sut(new CollidingArgument(value))));
+        Assert.Equal(two, two.Select(value => sut(new CollidingArgument(value, another))));
+
+        foreach (var entry in cache.Select(pair => pair.Value).Where(entry => "abd".Contains((string)entry.Value)).ToList()) { cache.Remove(entry.Key, CacheEnumerableExtensions.MemoizationScope); }
+
+        Assert.Equal("c", sut(new CollidingArgument("c")));
+        Assert.Equal("e", sut(new CollidingArgument("e", another)));
+        Assert.Equal(5, calls);
+        Assert.Equal(2, cache.Count(CacheEnumerableExtensions.MemoizationScope));
+    }
+
+    [Fact]
+    public void Memoize_ShouldNotAccumulateEntriesOrLookups_WhenCacheReturnsCopies()
+    {
+        var copying = new CopyingCache();
+        ICacheEnumerable<long> cache = copying;
+        var calls = 0;
+        var sut = cache.Memoize(TimeSpan.FromMinutes(1), new Func<CollidingArgument, string>(argument =>
+        {
+            calls++;
+            return argument.Value;
+        }));
+
+        Assert.Equal("a", sut(new CollidingArgument("a")));
+        var lookups = copying.Lookups;
+        for (var i = 0; i < 100; i++)
+        {
+            Assert.Equal("a", sut(new CollidingArgument("a")));
+            Assert.Equal(i.ToString(), sut(new CollidingArgument(i.ToString())));
+        }
+
+        Assert.Equal(201, calls); // a copy cannot be verified; hence the value is computed again
+        Assert.Equal(201 * lookups, copying.Lookups);
+        Assert.Equal(1, cache.Count(CacheEnumerableExtensions.MemoizationScope));
+    }
+
+    [Fact]
+    public void Memoize_ShouldDistinguishArguments_WhenNull()
+    {
+        var invalidation = new CacheInvalidation(TimeSpan.FromMinutes(1));
+        var calls = 0;
+        var text = CreateCacheForExtensionTests().Memoize(invalidation, new Func<string, string, string>((a, b) =>
+        {
+            calls++;
+            return $"{a ?? "null"}-{b ?? "null"}";
+        }));
+        var number = CreateCacheForExtensionTests().Memoize(invalidation, new Func<long?, string>(value => value?.ToString() ?? "null"));
+        var expected = new[] { "null-a", "a-null", "null-null", "a-a" };
+
+        Assert.Equal(expected, new[] { text(null, "a"), text("a", null), text(null, null), text("a", "a") });
+        Assert.Equal(expected, new[] { text(null, "a"), text("a", null), text(null, null), text("a", "a") });
+        Assert.Equal(4, calls);
+        Assert.Equal("null", number(null));
+        Assert.Equal("854726591", number(854726591)); // used to be the substitute of null
+    }
+
+    [Fact]
+    public void Memoize_ShouldDistinguishArguments_WhenTypesDiffer()
+    {
+        var sut = CreateCacheForExtensionTests().Memoize(TimeSpan.FromMinutes(1), new Func<object, string>(value => value.GetType().Name));
+
+        Assert.Equal(nameof(Int32), sut(1));
+        Assert.Equal(nameof(Int64), sut(1L));
+    }
+
+    [Fact]
+    public void Memoize_ShouldDistinguishArguments_WhenArraysOfDifferentTypesHaveSameContent()
+    {
+        var sut = CreateCacheForExtensionTests().Memoize(TimeSpan.FromMinutes(1), new Func<object, string>(value => value.GetType().Name));
+
+        Assert.Equal("Byte[]", sut(new byte[] { 1, 2 }));
+        Assert.Equal("SByte[]", sut(new sbyte[] { 1, 2 }));
+        Assert.Equal("ByteSizedEnum[]", sut(new[] { ByteSizedEnum.One, ByteSizedEnum.Two })); // the runtime considers this to be a byte[]
+    }
+
+    [Fact]
+    public void Memoize_ShouldDistinguishConstructedGenericMethods()
+    {
+        var cache = CreateCacheForExtensionTests();
+
+        Assert.Equal(nameof(Int32), cache.Memoize(TimeSpan.FromMinutes(1), new Func<string>(NameOf<int>))());
+        Assert.Equal(nameof(Int64), cache.Memoize(TimeSpan.FromMinutes(1), new Func<string>(NameOf<long>))());
+        Assert.Equal(nameof(String), cache.Memoize(TimeSpan.FromMinutes(1), new Func<string>(NameOf<string>))());
+        Assert.Equal(nameof(Version), cache.Memoize(TimeSpan.FromMinutes(1), new Func<string>(NameOf<Version>))());
+    }
+
+    [Fact]
+    public void Memoize_ShouldShareCachedValue_WhenSameMethodIsMemoizedMoreThanOnce()
+    {
+        var cache = CreateCacheForExtensionTests();
+        var calls = 0;
+        string Concatenate(string a, string b)
+        {
+            calls++;
+            return a + b;
+        }
+
+        Assert.Equal("ab", cache.Memoize(TimeSpan.FromMinutes(1), new Func<string, string, string>(Concatenate))("a", "b"));
+        Assert.Equal("ab", cache.Memoize(TimeSpan.FromMinutes(1), new Func<string, string, string>(Concatenate))(new string('a', 1), new string('b', 1)));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void Memoize_ShouldShareCachedValue_WhenSameMethodHasDifferentTargets()
+    {
+        var closures = CreateCacheForExtensionTests();
+        var instances = CreateCacheForExtensionTests();
+        string ValueOf(int captured) => closures.Memoize(TimeSpan.FromMinutes(1), new Func<string>(() => captured.ToString()))();
+        string AppendTo(string prefix) => instances.Memoize(TimeSpan.FromMinutes(1), new Func<string, string>(new CollidingArgument(prefix).Append))("x");
+
+        Assert.Equal(new[] { "1", "1" }, new[] { ValueOf(1), ValueOf(2) }); // by design; the target is not part of the identity
+        Assert.Equal(new[] { "ax", "ax" }, new[] { AppendTo("a"), AppendTo("b") });
+    }
+
+    [Fact]
+    public void Memoize_ShouldNotCache_WhenFunctionDelegateThrows()
+    {
+        var cache = CreateCacheForExtensionTests();
+        var calls = 0;
+        var sut = cache.Memoize(TimeSpan.FromMinutes(1), new Func<int, int>(value =>
+        {
+            calls++;
+            if (calls == 1) { throw new InvalidOperationException("first"); }
+            return value;
+        }));
+
+        Assert.Equal("first", Assert.Throws<InvalidOperationException>(() => sut(1)).Message);
+        Assert.Equal(0, cache.Count(CacheEnumerableExtensions.MemoizationScope));
+        Assert.Equal(1, sut(1));
+        Assert.Equal(1, sut(1));
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public void Memoize_ShouldComputeOncePerArgument_WhenHashCodesCollideRecursively()
+    {
+        var cache = CreateCacheForExtensionTests();
+        var calls = 0;
+        Func<CollidingArgument, string> sut = null;
+        sut = cache.Memoize(TimeSpan.FromMinutes(1), new Func<CollidingArgument, string>(argument =>
+        {
+            calls++;
+            return argument.Value.Length == 1 ? argument.Value : argument.Value[0] + sut(new CollidingArgument(argument.Value.Substring(1)));
+        }));
+
+        Assert.Equal("abcd", sut(new CollidingArgument("abcd")));
+        Assert.Equal("abcd", sut(new CollidingArgument("abcd")));
+        Assert.Equal("bcd", sut(new CollidingArgument("bcd")));
+        Assert.Equal(4, calls);
+        Assert.Equal(4, cache.Count(CacheEnumerableExtensions.MemoizationScope));
+    }
+
+    [Fact]
+    public void Memoize_ShouldCacheNull()
+    {
+        var calls = 0;
+        var sut = CreateCacheForExtensionTests().Memoize(TimeSpan.FromMinutes(1), new Func<int, string>(_ =>
+        {
+            calls++;
+            return null;
+        }));
+
+        Assert.Null(sut(1));
+        Assert.Null(sut(1));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void Memoize_ShouldUseOriginalContent_WhenByteArrayIsAlteredAfterwards()
+    {
+        var calls = 0;
+        var sut = CreateCacheForExtensionTests().Memoize(TimeSpan.FromMinutes(1), new Func<byte[], string>(value =>
+        {
+            calls++;
+            return BitConverter.ToString(value);
+        }));
+        var bytes = new byte[] { 1, 2, 3 };
+
+        Assert.Equal("01-02-03", sut(bytes));
+        bytes[0] = 9;
+        Assert.Equal("09-02-03", sut(bytes));
+        Assert.Equal("01-02-03", sut(new byte[] { 1, 2, 3 }));
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public void Memoize_ShouldNotReturnValueOfAnotherKey_WhenKeyProviderCollides()
+    {
+        var cache = new SlimMemoryCache(o =>
+        {
+            o.EnableCleanup = false;
+            o.KeyProvider = (_, _) => 42;
+        });
+        var sut = cache.Memoize(TimeSpan.FromMinutes(1), new Func<int, int>(value => value));
+
+        Assert.Equal(1, sut(1));
+        Assert.Equal(2, sut(2));
+        Assert.Equal(1, sut(1));
+    }
+
+    [Fact]
+    public void Memoize_ShouldNotReturnValueOfEntry_WhenEntryWasNotMemoized()
+    {
+        var cache = CreateCacheForExtensionTests();
+        var sut = cache.Memoize(TimeSpan.FromMinutes(1), new Func<int, int>(value => value));
+
+        Assert.Equal(1, sut(1));
+
+        var key = cache.Single().Value.Key;
+        cache.Remove(key, CacheEnumerableExtensions.MemoizationScope);
+        cache.Add(key, 2, TimeSpan.FromMinutes(1), CacheEnumerableExtensions.MemoizationScope);
+
+        Assert.Equal(1, sut(1));
+        Assert.Equal(2, cache.Get(key, CacheEnumerableExtensions.MemoizationScope));
+    }
+
+    [Fact]
+    public void Memoize_ShouldComputeOncePerArgument_WhenHashCodesCollideConcurrently()
+    {
+        var cache = CreateCacheForExtensionTests();
+        var calls = 0;
+
+        Parallel.For(0, 400, i =>
+        {
+            var expected = (i % 4).ToString();
+            var sut = cache.Memoize(TimeSpan.FromMinutes(1), new Func<CollidingArgument, string>(argument =>
+            {
+                Interlocked.Increment(ref calls);
+                return argument.Value;
+            }));
+
+            Assert.Equal(expected, sut(new CollidingArgument(expected)));
+        });
+
+        Assert.Equal(4, calls);
+        Assert.Equal(4, cache.Count(CacheEnumerableExtensions.MemoizationScope));
+    }
+
+    private static string NameOf<T>()
+    {
+        return typeof(T).Name;
+    }
+
+    private static void AssertMemoizeArgumentIdentity(int arity, Func<SlimMemoryCache, Func<CollidingArgument[], string>, Func<CollidingArgument[], string>> factory)
+    {
+        var cache = CreateCacheForExtensionTests();
+        var calls = 0;
+        string Portray(CollidingArgument[] arguments) => string.Join("-", arguments.Select(argument => argument?.Value ?? "null"));
+        var sut = factory(cache, arguments =>
+        {
+            calls++;
+            return Portray(arguments);
+        });
+        CollidingArgument[] CreateArguments(int position, string value) => Enumerable.Range(0, arity).Select(i => i == position ? value : "a").Select(s => s == null ? null : new CollidingArgument(s)).ToArray();
+        var combinations = 1 + arity * 2;
+
+        for (var pass = 0; pass < 2; pass++) // the second pass has arguments that are equal, but not the same instances
+        {
+            Assert.Equal(Portray(CreateArguments(-1, null)), sut(CreateArguments(-1, null)));
+            for (var position = 0; position < arity; position++)
+            {
+                Assert.Equal(Portray(CreateArguments(position, "b")), sut(CreateArguments(position, "b")));
+                Assert.Equal(Portray(CreateArguments(position, null)), sut(CreateArguments(position, null)));
+            }
+            Assert.Equal(combinations, calls);
+            Assert.Equal(combinations, cache.Count(CacheEnumerableExtensions.MemoizationScope));
+        }
+    }
+
+    private sealed class SwitchableDependency : Dependency
+    {
+        public SwitchableDependency() : base(_ => Array.Empty<IWatcher>(), false)
+        {
+        }
+
+        public void Change()
+        {
+            SetUtcLastModified(DateTime.UtcNow);
+        }
+    }
+
+    private sealed class CopyingCache : SlimMemoryCache, ICacheEnumerable<long>
+    {
+        public CopyingCache() : base(o => o.EnableCleanup = false)
+        {
+        }
+
+        public int Lookups { get; private set; }
+
+        bool ICacheEnumerable<long>.TryGetCacheEntry(string key, string ns, out CacheEntry cacheEntry)
+        {
+            Lookups++;
+            var success = TryGetCacheEntry(key, ns, out cacheEntry);
+            if (success) { cacheEntry = new CacheEntry(cacheEntry.Key, cacheEntry.Value, cacheEntry.Namespace); }
+            return success;
+        }
+    }
+
+    private enum ByteSizedEnum : byte
+    {
+        One = 1,
+        Two = 2
+    }
+
+    private sealed class CollidingArgument : IEquatable<CollidingArgument>
+    {
+        private readonly int _hashCode;
+
+        public CollidingArgument(string value, int hashCode = 42)
+        {
+            Value = value;
+            _hashCode = hashCode;
+        }
+
+        public string Value { get; }
+
+        public string Append(string suffix)
+        {
+            return Value + suffix;
+        }
+
+        public bool Equals(CollidingArgument other)
+        {
+            return other != null && Value == other.Value;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return Equals(obj as CollidingArgument);
+        }
+
+        public override int GetHashCode()
+        {
+            return _hashCode;
+        }
+    }
+
     private string ExpensiveRandomString()
     {
         Thread.Sleep(TimeSpan.FromSeconds(1));

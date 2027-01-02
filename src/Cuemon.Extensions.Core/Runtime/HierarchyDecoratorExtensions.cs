@@ -399,12 +399,13 @@ public static class HierarchyDecoratorExtensions
         var rawValue = hierarchy.Instance.Value;
         if (hierarchy.HasChildren && type.GetTypeInfo().IsPrimitive && (rawValue == null || (rawValue is string s && s.Length == 0)))
         {
-            rawValue = Decorator.Enclose(hierarchy).FindSingleInstance(IsConvertibleNode)?.Value ?? rawValue;
+            rawValue = Decorator.Enclose(hierarchy).FindSingleInstance(h => h.Instance.Name == type.Name)?.Value ?? rawValue;
         }
 
         if (rawValue == null && underlyingType != null) { return null; }
         if (type.IsInstanceOfType(rawValue)) { return rawValue; }
         if (type == typeof(DateTimeOffset) && rawValue is DateTime dateTime) { return new DateTimeOffset(dateTime); }
+        if (type.GetTypeInfo().IsPrimitive && rawValue is IConvertible && rawValue is not string) { return Convert.ChangeType(rawValue, type, CultureInfo.InvariantCulture); }
 
         var text = Convert.ToString(rawValue, CultureInfo.InvariantCulture);
         if (underlyingType != null && string.IsNullOrEmpty(text)) { return null; }

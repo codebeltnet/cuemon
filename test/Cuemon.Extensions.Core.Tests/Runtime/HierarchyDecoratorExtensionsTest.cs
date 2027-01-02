@@ -186,20 +186,27 @@ public class HierarchyDecoratorExtensionsTest : Test
         intHierarchy.Add(new DataPair("Items", null, typeof(string)));
         intHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Int32", (byte)42, typeof(byte)));
         intHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Int32", "84", typeof(string)));
+        var attributedItem = intHierarchy.Add(new DataPair("Item", null, typeof(string)));
+        attributedItem.Add(new DataPair("Boolean", true, typeof(bool)));
+        attributedItem.Add(new DataPair("Int32", (byte)99, typeof(byte)));
+        intHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Boolean", true, typeof(bool)));
         intHierarchy.Add(new DataPair("Item", null, typeof(string)));
         intHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Int32", null, typeof(string)));
         intHierarchy.Add(new DataPair("Item", "7", typeof(string)));
 
         var intValues = Decorator.Enclose(intHierarchy).UseCollection(typeof(int?)).Cast<int?>().ToArray();
-        Assert.Equal(new int?[] { 42, 84, null, null, 7 }, intValues);
+        Assert.Equal(new int?[] { 42, 84, 99, null, null, null, 7 }, intValues);
 
         var boolHierarchy = new Hierarchy<DataPair>();
         boolHierarchy.Add(new DataPair("Items", null, typeof(string)));
         boolHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Boolean", true, typeof(bool)));
+        boolHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Boolean", (byte)0, typeof(byte)));
+        boolHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Boolean", (byte)1, typeof(byte)));
+        boolHierarchy.Add(new DataPair("Item", (byte)0, typeof(byte)));
         boolHierarchy.Add(new DataPair("Item", "", typeof(string)));
 
         var boolValues = Decorator.Enclose(boolHierarchy).UseCollection(typeof(bool?)).Cast<bool?>().ToArray();
-        Assert.Equal(new bool?[] { true, null }, boolValues);
+        Assert.Equal(new bool?[] { true, false, true, false, null }, boolValues);
     }
 
     [Theory]

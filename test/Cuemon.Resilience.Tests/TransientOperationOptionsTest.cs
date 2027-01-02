@@ -53,5 +53,12 @@ public class TransientOperationOptionsTest : Test
         Assert.Equal(TransientOperationOptions.DefaultRetryAttempts, sut.RetryAttempts);
         Assert.True(sut.EnableRecovery);
         Assert.Equal(TimeSpan.FromMinutes(2), sut.MaximumAllowedLatency);
+        Assert.False(sut.DetectionStrategy(new InvalidOperationException()));
+        Assert.Equal(TimeSpan.FromSeconds(1), sut.RetryStrategy(0));
+        Assert.Equal(TimeSpan.FromSeconds(2), sut.RetryStrategy(1));
+        Assert.Equal(TimeSpan.FromSeconds(4), sut.RetryStrategy(2));
+        Assert.Equal(TimeSpan.FromSeconds(8), sut.RetryStrategy(3));
+        Assert.Equal(TimeSpan.FromSeconds(16), sut.RetryStrategy(4));
+        Assert.Equal(TimeSpan.FromSeconds(31), TimeSpan.FromSeconds(1 + 2 + 4 + 8 + 16));
     }
 }

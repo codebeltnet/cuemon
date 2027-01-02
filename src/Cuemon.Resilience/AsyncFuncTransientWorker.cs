@@ -12,15 +12,22 @@ internal sealed class AsyncFuncTransientWorker<TResult> : AsyncTransientWorker
 
     public async Task<TResult> ResilientFuncAsync(Func<CancellationToken, Task<TResult>> operation)
     {
+        if (!Options.EnableRecovery) { return await operation(Options.CancellationToken).ConfigureAwait(false); }
+
         var result = default(TResult);
         for (var attempts = 0; ;)
         {
+            Options.CancellationToken.ThrowIfCancellationRequested();
             var waitTime = Options.RetryStrategy(attempts);
             try
             {
                 ResilientTry();
                 result = await operation(Options.CancellationToken).ConfigureAwait(false);
                 break;
+            }
+            catch (OperationCanceledException) when (Options.CancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

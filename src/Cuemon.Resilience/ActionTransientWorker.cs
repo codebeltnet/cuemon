@@ -11,6 +11,12 @@ internal sealed class ActionTransientWorker : TransientWorker
 
     public void ResilientAction(Action operation)
     {
+        if (!Options.EnableRecovery)
+        {
+            operation();
+            return;
+        }
+
         for (var attempts = 0; ;)
         {
             var waitTime = Options.RetryStrategy(attempts);

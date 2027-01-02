@@ -17,6 +17,10 @@ internal class AsyncTransientWorker : Transient<AsyncTransientOperationOptions>
             await ResilientCatchInnerTry(attempts, waitTime, ex, awaiter).ConfigureAwait(false);
             return false;
         }
+        catch (OperationCanceledException) when (Options.CancellationToken.IsCancellationRequested)
+        {
+            throw; // the caller asked to stop; neither the operation nor the retries failed
+        }
         catch (Exception)
         {
             ResilientCatchInnerCatch(attempts);

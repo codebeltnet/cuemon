@@ -307,7 +307,26 @@ public sealed class Condition
     /// <returns><c>true</c> if the specified <paramref name="source"/> is a sequence of countable integrals (hence, integrals being either incremented or decremented with the same cardinality through out the sequence); otherwise, <c>false</c>.</returns>
     public static bool IsCountableSequence(IEnumerable<int> source)
     {
-        return IsCountableSequence(source.Select(Convert.ToInt64));
+        if (source is null) { return false; }
+        using (var enumerator = source.GetEnumerator())
+        {
+            if (!enumerator.MoveNext()) { return false; }
+            long previous = enumerator.Current;
+
+            if (!enumerator.MoveNext()) { return false; }
+            long current = enumerator.Current;
+
+            var difference = current - previous;
+            previous = current;
+
+            while (enumerator.MoveNext())
+            {
+                current = enumerator.Current;
+                if ((current - previous) != difference) { return false; }
+                previous = current;
+            }
+            return true;
+        }
     }
 
     /// <summary>
@@ -318,19 +337,25 @@ public sealed class Condition
     public static bool IsCountableSequence(IEnumerable<long> source)
     {
         if (source is null) { return false; }
-        var numbers = new List<long>(source);
-
-        var x = numbers[0];
-        var y = numbers[1];
-
-        var difference = y - x;
-        for (var i = 2; i < numbers.Count; i++)
+        using (var enumerator = source.GetEnumerator())
         {
-            x = numbers[i];
-            y = numbers[i - 1];
-            if ((x - y) != difference) { return false; }
+            if (!enumerator.MoveNext()) { return false; }
+            var previous = enumerator.Current;
+
+            if (!enumerator.MoveNext()) { return false; }
+            var current = enumerator.Current;
+
+            var difference = current - previous;
+            previous = current;
+
+            while (enumerator.MoveNext())
+            {
+                current = enumerator.Current;
+                if ((current - previous) != difference) { return false; }
+                previous = current;
+            }
+            return true;
         }
-        return true;
     }
 
     /// <summary>
@@ -342,7 +367,13 @@ public sealed class Condition
     {
         if (string.IsNullOrEmpty(value)) { return false; }
         if (value.Length < 2) { return false; }
-        return IsCountableSequence(value.Select(Convert.ToInt64));
+
+        var difference = value[1] - value[0];
+        for (var i = 2; i < value.Length; i++)
+        {
+            if ((value[i] - value[i - 1]) != difference) { return false; }
+        }
+        return true;
     }
 
     /// <summary>
@@ -594,10 +625,9 @@ public sealed class Condition
     public static bool IsNumeric(string value, NumberStyles styles = NumberStyles.Number, IFormatProvider provider = null)
     {
         if (string.IsNullOrWhiteSpace(value)) { return false; }
-        if (string.Equals(value, "NaN", StringComparison.OrdinalIgnoreCase)) { return false; }
-        if (string.Equals(value, "Infinity", StringComparison.OrdinalIgnoreCase)) { return false; }
         provider ??= CultureInfo.InvariantCulture;
-        return double.TryParse(value, styles, provider, out _);
+        if (!double.TryParse(value, styles, provider, out var number) || double.IsNaN(number)) { return false; }
+        return !double.IsInfinity(number) || !IsInfinitySymbol(value, provider);
     }
 
     /// <summary>
@@ -707,7 +737,7 @@ public sealed class Condition
                         case UriScheme.NetTcp:
                         case UriScheme.News:
                         case UriScheme.Nntp:
-                            isValid = value.StartsWith(CreateUriScheme(scheme), StringComparison.OrdinalIgnoreCase);
+                            isValid = HasUriScheme(value, scheme);
                             break;
                         default:
                             throw new InvalidEnumArgumentException(nameof(setup), (int)scheme, typeof(UriScheme));
@@ -963,6 +993,40 @@ public sealed class Condition
         if (character >= 97)
             return character <= 102;
         return false;
+    }
+
+    private static bool IsInfinitySymbol(string value, IFormatProvider provider)
+    {
+        var info = NumberFormatInfo.GetInstance(provider);
+        var trimmed = value.Trim();
+        if (string.Equals(trimmed, info.PositiveInfinitySymbol, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, info.NegativeInfinitySymbol, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        if (trimmed.StartsWith(info.PositiveSign, StringComparison.Ordinal) &&
+            string.Equals(trimmed.Substring(info.PositiveSign.Length), info.PositiveInfinitySymbol, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        if (trimmed.StartsWith(info.NegativeSign, StringComparison.Ordinal) &&
+            string.Equals(trimmed.Substring(info.NegativeSign.Length), info.PositiveInfinitySymbol, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        for (var i = 0; i < trimmed.Length; i++)
+        {
+            if (trimmed[i] >= '0' && trimmed[i] <= '9') { return false; }
+        }
+        return true;
+    }
+
+    private static bool HasUriScheme(string value, UriScheme scheme)
+    {
+        var validUriScheme = CreateUriScheme(scheme);
+        return value.Length > validUriScheme.Length
+               && value[validUriScheme.Length] == ':'
+               && value.StartsWith(validUriScheme, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string CreateUriScheme(UriScheme scheme)

@@ -659,4 +659,181 @@ public class ConditionTest : Test
     {
         Assert.False(Condition.IsBase64(null));
     }
+
+    [Theory]
+    [InlineData("-Infinity")]
+    [InlineData("+Infinity")]
+    [InlineData(" Infinity ")]
+    [InlineData(" -Infinity ")]
+    [InlineData(" +Infinity ")]
+    [InlineData("\tInfinity\r\n")]
+    [InlineData(" NaN ")]
+    [InlineData("-NaN")]
+    [InlineData("+NaN")]
+    public void IsNumeric_ShouldReturnFalse_WhenValueIsNotFinite(string value)
+    {
+        Assert.False(Condition.IsNumeric(value));
+    }
+
+    [Fact]
+    public void IsNumeric_ShouldReturnFalse_WhenValueIsSymbolOfProvider()
+    {
+        var provider = new NumberFormatInfo { NaNSymbol = "n/a", PositiveInfinitySymbol = "inf", NegativeInfinitySymbol = "neg" };
+
+        Assert.False(Condition.IsNumeric("n/a", provider: provider));
+        Assert.False(Condition.IsNumeric("inf", provider: provider));
+        Assert.False(Condition.IsNumeric("neg", provider: provider));
+        Assert.True(Condition.IsNumeric("-1", provider: provider));
+
+        var digitSymbolProvider = new NumberFormatInfo { NaNSymbol = "NaN1", PositiveInfinitySymbol = "INF1", NegativeInfinitySymbol = "NEG1" };
+
+        Assert.False(Condition.IsNumeric("NaN1", provider: digitSymbolProvider));
+        Assert.False(Condition.IsNumeric("INF1", provider: digitSymbolProvider));
+        Assert.False(Condition.IsNumeric("+INF1", provider: digitSymbolProvider));
+        Assert.False(Condition.IsNumeric("NEG1", provider: digitSymbolProvider));
+        Assert.False(Condition.IsNumeric(" INF1 ", provider: digitSymbolProvider));
+        Assert.True(Condition.IsNumeric("1", provider: digitSymbolProvider));
+
+        var danish = new CultureInfo("da-DK");
+        Assert.False(Condition.IsNumeric(danish.NumberFormat.PositiveInfinitySymbol, provider: danish));
+        Assert.False(Condition.IsNumeric(danish.NumberFormat.NegativeInfinitySymbol, provider: danish));
+        Assert.False(Condition.IsNumeric($" {danish.NumberFormat.PositiveInfinitySymbol} ", provider: danish));
+        Assert.True(Condition.IsNumeric("1,23", provider: danish));
+    }
+
+    [Theory]
+    [InlineData("1e999", NumberStyles.Float)]
+    [InlineData("-1e999", NumberStyles.Float)]
+    public void IsNumeric_ShouldPreserveFrameworkOverflowBehavior(string value, NumberStyles styles)
+    {
+        var expected = double.TryParse(value, styles, CultureInfo.InvariantCulture, out _);
+        Assert.Equal(expected, Condition.IsNumeric(value, styles, CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void IsNumeric_ShouldPreserveFrameworkOverflowBehavior_ForLargeDigitSequence()
+    {
+        var largeDigits = new string('9', 310);
+        var expected = double.TryParse(largeDigits, NumberStyles.Number, CultureInfo.InvariantCulture, out _);
+        Assert.Equal(expected, Condition.IsNumeric(largeDigits));
+    }
+
+    [Fact]
+    public void IsCountableSequence_ShouldReturnFalse_WhenSequenceHasFewerThanTwoIntegrals()
+    {
+        Assert.False(Condition.IsCountableSequence(Array.Empty<int>()));
+        Assert.False(Condition.IsCountableSequence(new[] { 1 }));
+        Assert.False(Condition.IsCountableSequence((IEnumerable<int>)null));
+        Assert.False(Condition.IsCountableSequence(Array.Empty<long>()));
+        Assert.False(Condition.IsCountableSequence(new[] { 1L }));
+        Assert.False(Condition.IsCountableSequence((IEnumerable<long>)null));
+    }
+
+    [Fact]
+    public void IsCountableSequence_ShouldEnumerateSingleUseSequenceOnceAndShortCircuitOnMismatch()
+    {
+        var intValid = new SingleUseEnumerable<int>(new[] { 2, 4, 6, 8 });
+        Assert.True(Condition.IsCountableSequence(intValid));
+        Assert.Equal(1, intValid.EnumerationCount);
+        Assert.Equal(4, intValid.YieldedCount);
+
+        var longValid = new SingleUseEnumerable<long>(new[] { 10L, 5L, 0L, -5L });
+        Assert.True(Condition.IsCountableSequence(longValid));
+        Assert.Equal(1, longValid.EnumerationCount);
+        Assert.Equal(4, longValid.YieldedCount);
+
+        var intShortCircuit = new SingleUseEnumerable<int>(new[] { 1, 2, 100, 4, 5, 6 });
+        Assert.False(Condition.IsCountableSequence(intShortCircuit));
+        Assert.Equal(1, intShortCircuit.EnumerationCount);
+        Assert.Equal(3, intShortCircuit.YieldedCount);
+
+        var longShortCircuit = new SingleUseEnumerable<long>(new[] { 1L, 2L, 100L, 4L, 5L, 6L });
+        Assert.False(Condition.IsCountableSequence(longShortCircuit));
+        Assert.Equal(1, longShortCircuit.EnumerationCount);
+        Assert.Equal(3, longShortCircuit.YieldedCount);
+    }
+
+    [Theory]
+    [InlineData("https://www.cuemon.net/", UriScheme.Http, false)]
+    [InlineData("http://www.cuemon.net/", UriScheme.Https, false)]
+    [InlineData("https://www.cuemon.net/", UriScheme.Https, true)]
+    [InlineData("HTTP://www.cuemon.net/", UriScheme.Http, true)]
+    [InlineData("Https://www.cuemon.net/", UriScheme.Https, true)]
+    [InlineData("httpfoo://www.cuemon.net/", UriScheme.Http, false)]
+    [InlineData("ftps://ftp.cuemon.net/", UriScheme.Ftp, false)]
+    [InlineData("custom://www.cuemon.net/", UriScheme.Http, false)]
+    [InlineData("http://www.cuemon.net/", UriScheme.Undefined, false)]
+    [InlineData("mailto:someone@example.com", UriScheme.Mailto, true)]
+    [InlineData("file:///C:/temp/file.txt", UriScheme.File, true)]
+    [InlineData("net.tcp://localhost/service", UriScheme.NetTcp, true)]
+    public void IsUri_ShouldOnlyAcceptSpecifiedScheme(string value, UriScheme scheme, bool expected)
+    {
+        Assert.Equal(expected, Condition.IsUri(value, o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(scheme);
+        }));
+    }
+
+    [Fact]
+    public void IsUri_ShouldPreserveDefaultsCombinationsAndRelativeUris()
+    {
+        Assert.True(Condition.IsUri("http://www.cuemon.net/"));
+        Assert.True(Condition.IsUri("https://www.cuemon.net/"));
+        Assert.False(Condition.IsUri("custom://www.cuemon.net/"));
+
+        Assert.True(Condition.IsUri("http://www.cuemon.net/", o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(UriScheme.Http);
+            o.Schemes.Add(UriScheme.Https);
+        }));
+        Assert.True(Condition.IsUri("https://www.cuemon.net/", o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(UriScheme.Http);
+            o.Schemes.Add(UriScheme.Https);
+        }));
+        Assert.False(Condition.IsUri("ftp://ftp.cuemon.net/", o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(UriScheme.Http);
+            o.Schemes.Add(UriScheme.Https);
+        }));
+        Assert.True(Condition.IsUri("/relative/path", o =>
+        {
+            o.Kind = UriKind.Relative;
+            o.Schemes.Clear();
+        }));
+    }
+
+    private sealed class SingleUseEnumerable<T> : IEnumerable<T>
+    {
+        private readonly T[] _items;
+
+        public SingleUseEnumerable(T[] items)
+        {
+            _items = items;
+        }
+
+        public int EnumerationCount { get; private set; }
+
+        public int YieldedCount { get; private set; }
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            if (EnumerationCount > 0) { throw new InvalidOperationException("Sequence can only be enumerated once."); }
+            EnumerationCount++;
+            foreach (var item in _items)
+            {
+                YieldedCount++;
+                yield return item;
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
+    }
 }

@@ -74,10 +74,10 @@ public readonly struct DateSpan : IEquatable<DateSpan>
 
         var daysPerYearsAverage = CalculateAverageDaysPerYear(lower, upper, years);
 
-        CalculateDifference(ref lower, upper, out var months, out var days, out var hours, out var milliseconds);
+        var remainder = CalculateDifference(lower, upper, out var months);
+        var days = remainder.Days;
 
-        var averageDaysPerMonth = months == 0 ? days : Convert.ToDouble(days) / Convert.ToDouble(months);
-        var remainder = new TimeSpan(days, hours, 0, 0, milliseconds);
+        var averageDaysPerMonth = months == 0 ? DateTime.DaysInMonth(lower.Year, lower.Month) : Convert.ToDouble(days) / Convert.ToDouble(months);
 
         Years = adjustYearsMinusOne ? --years : years;
         Months = months;
@@ -99,19 +99,9 @@ public readonly struct DateSpan : IEquatable<DateSpan>
 
     private static int GetYears(DateTime upper, DateTime lower, out bool adjustYearsMinusOne)
     {
-        adjustYearsMinusOne = false;
+        var years = upper.Year - lower.Year;
 
-        if (upper.Year == lower.Year) { return 0; }
-
-        var years = 0;
-
-        while (lower.Year < upper.Year)
-        {
-            lower = lower.AddYears(1);
-            years++;
-        }
-
-        adjustYearsMinusOne = lower > upper;
+        adjustYearsMinusOne = lower.AddYears(years) > upper; // always relative to the origin; 29 February would otherwise be lost after the first common year
 
         return years;
     }
@@ -129,66 +119,22 @@ public readonly struct DateSpan : IEquatable<DateSpan>
         return years == 0 ? daysPerYears : Convert.ToDouble(daysPerYears) / Convert.ToDouble(years);
     }
 
-    private void CalculateDifference(ref DateTime lower, DateTime upper, out int months, out int days, out int hours, out int milliseconds)
+    private TimeSpan CalculateDifference(DateTime lower, DateTime upper, out int months)
     {
         months = 0;
-        days = 0;
-        hours = 0;
-        milliseconds = 0;
+        var calendarDays = 0;
+        var current = lower;
 
-        while (!lower.Year.Equals(upper.Year) || !lower.Month.Equals(upper.Month))
+        while (current.Year != upper.Year || current.Month != upper.Month)
         {
-            var daysPerMonth = _calendar.GetDaysInMonth(lower.Year, lower.Month);
-            var peekNextLower = lower.AddMonths(1);
-            if (peekNextLower > upper)
-            {
-                CalculatePartialMonthDifference(ref lower, upper, ref days, ref hours, ref milliseconds);
-            }
-            else
-            {
-                days += daysPerMonth;
-                lower = lower.AddMonths(1);
-                months++;
-            }
+            var next = lower.AddMonths(months + 1); // always relative to the origin; the day of month would otherwise be lost after a shorter month
+            if (next > upper) { break; }
+            calendarDays += _calendar.GetDaysInMonth(current.Year, current.Month) - DateTime.DaysInMonth(current.Year, current.Month);
+            current = next;
+            months++;
         }
 
-        while (!lower.Day.Equals(upper.Day))
-        {
-            days++;
-            lower = lower.AddDays(1);
-        }
-    }
-
-    private static void CalculatePartialMonthDifference(ref DateTime lower, DateTime upper, ref int days, ref int hours, ref int milliseconds)
-    {
-        while (!lower.Month.Equals(upper.Month) || !lower.Day.Equals(upper.Day))
-        {
-            days++;
-            lower = lower.AddDays(1);
-        }
-
-        if (lower > upper)
-        {
-            lower = lower.AddDays(-1);
-            days--;
-
-            CalculateTimeDifference(ref lower, upper, ref hours, ref milliseconds);
-        }
-    }
-
-    private static void CalculateTimeDifference(ref DateTime lower, DateTime upper, ref int hours, ref int milliseconds)
-    {
-        while (!lower.Hour.Equals(upper.Hour))
-        {
-            hours++;
-            lower = lower.AddHours(1);
-        }
-
-        while (!lower.Minute.Equals(upper.Minute) || !lower.Second.Equals(upper.Second) || !lower.Millisecond.Equals(upper.Millisecond))
-        {
-            milliseconds++;
-            lower = lower.AddMilliseconds(1);
-        }
+        return upper - lower + TimeSpan.FromDays(calendarDays); // a whole month has the length given by the calendar; zero difference for a Gregorian calendar
     }
 
     /// <summary>
@@ -258,7 +204,7 @@ public readonly struct DateSpan : IEquatable<DateSpan>
     /// <returns><c>true</c> if the current object is equal to the other parameter; otherwise, <c>false</c>. </returns>
     public bool Equals(DateSpan other)
     {
-        if ((_upper != other._upper) || (_calendarId != other._calendarId)) { return false; }
+        if ((_upper != other._upper) || (_calendar?.GetType() != other._calendar?.GetType())) { return false; }
         return (_lower == other._lower);
     }
 
@@ -387,6 +333,10 @@ public readonly struct DateSpan : IEquatable<DateSpan>
     /// Gets the total number of months represented by the current <see cref="DateSpan"/> structure.
     /// </summary>
     /// <value>The total number of months represented by the current <see cref="DateSpan"/> structure.</value>
+    /// <remarks>
+    /// This is <see cref="TotalDays"/> divided by the average number of days per month, where the average is that of the range itself: <see cref="Days"/> divided by <see cref="Months"/>. Hence the days that follow the last whole month do not count towards a fraction; both 1 January to 1 February and 1 January to 20 February give 1.
+    /// When the range is shorter than a month, the number of days in the first month is used; 1 February to 15 February of a year that is not a leap year gives 0.5.
+    /// </remarks>
     public double TotalMonths { get; }
 
     /// <summary>

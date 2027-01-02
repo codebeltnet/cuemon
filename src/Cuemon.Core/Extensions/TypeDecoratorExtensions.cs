@@ -66,9 +66,41 @@ public static class TypeDecoratorExtensions
     /// <param name="decorator">The <see cref="Type"/> to extend.</param>
     /// <param name="setup">The <see cref="MemberReflectionOptions" /> which may be configured.</param>
     /// <returns>An <see cref="IEnumerable{T}"/> that contains all <see cref="MethodInfo"/> objects on the enclosed <see cref="Type"/> of the specified <paramref name="decorator"/> and its inheritance chain.</returns>
+    /// <remarks>Overloads are distinguished by name, generic arity and parameter types (including the target type of conversion operators). When the same signature occurs more than once, the first method encountered in the base-to-derived traversal is retained.</remarks>
     public static IEnumerable<MethodInfo> GetAllMethods(this IDecorator<Type> decorator, Action<MemberReflectionOptions> setup = null)
     {
-        return GetInheritedTypes(decorator).SelectMany(type => type.GetMethods(MemberReflection.CreateFlags(setup ?? DefaultMemberReflectionSetup))).Distinct(DynamicEqualityComparer.Create<MethodInfo>(pi => pi.Name.GetHashCode(), (pi1, pi2) => pi1.Name.Equals(pi2.Name, StringComparison.Ordinal)));
+        return GetInheritedTypes(decorator).SelectMany(type => type.GetMethods(MemberReflection.CreateFlags(setup ?? DefaultMemberReflectionSetup))).Distinct(DynamicEqualityComparer.Create<MethodInfo>(mi => mi.Name.GetHashCode(), HasSameSignature));
+    }
+
+    private static bool HasSameSignature(MethodInfo x, MethodInfo y)
+    {
+        if (!x.Name.Equals(y.Name, StringComparison.Ordinal) || x.GetGenericArguments().Length != y.GetGenericArguments().Length) { return false; }
+        // A variable argument list (__arglist) is part of the signature, but is not included in GetParameters.
+        if ((x.CallingConvention & CallingConventions.VarArgs) != (y.CallingConvention & CallingConventions.VarArgs)) { return false; }
+        // Conversion operators can overload on the target type as well as the source type.
+        if ((x.Name == "op_Implicit" || x.Name == "op_Explicit" || x.Name == "op_CheckedExplicit") && !HasSameSignatureType(x.ReturnType, y.ReturnType)) { return false; }
+        var xp = x.GetParameters();
+        var yp = y.GetParameters();
+        return xp.Length == yp.Length && xp.Zip(yp, (a, b) => HasSameSignatureType(a.ParameterType, b.ParameterType)).All(equal => equal);
+    }
+
+    private static bool HasSameSignatureType(Type x, Type y)
+    {
+        if (x == y) { return true; }
+        // Method type parameters are identified by their position, even when an override renames them.
+        if (x.IsGenericParameter && y.IsGenericParameter && x.DeclaringMethod != null && y.DeclaringMethod != null)
+        {
+            return x.GenericParameterPosition == y.GenericParameterPosition;
+        }
+        if (x.HasElementType && y.HasElementType && x.IsArray == y.IsArray && x.IsByRef == y.IsByRef && x.IsPointer == y.IsPointer)
+        {
+            var xe = x.GetElementType();
+            var ye = y.GetElementType();
+            if (x.IsArray && (x.GetArrayRank() != y.GetArrayRank() || (x == xe.MakeArrayType()) != (y == ye.MakeArrayType()))) { return false; }
+            return HasSameSignatureType(xe, ye);
+        }
+        return x.IsGenericType && y.IsGenericType && x.GetGenericTypeDefinition() == y.GetGenericTypeDefinition() &&
+               x.GetGenericArguments().Zip(y.GetGenericArguments(), HasSameSignatureType).All(equal => equal);
     }
 
     /// <summary>

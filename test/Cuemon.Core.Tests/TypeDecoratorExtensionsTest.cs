@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.Serialization;
 using System.Xml;
 using System.Xml.Serialization;
@@ -480,5 +481,204 @@ public class TypeDecoratorExtensionsTest : Test
         public NodeWithIndexer Next { get; set; }
 
         public NodeWithIndexer this[int index] => index == 0 ? this : Next;
+    }
+
+    [Fact]
+    public void GetAllMethods_ShouldIncludeOverloads_AndOneMethodPerSignature()
+    {
+        var sut = Decorator.Enclose(typeof(DerivedOverloads)).GetAllMethods().Where(mi => mi.Name == nameof(Overloads.Run)).ToList();
+
+        Assert.Equal(4, sut.Count);
+        Assert.Equal(typeof(Overloads), Assert.Single(sut, mi => mi.GetParameters().Length == 0 && !mi.IsGenericMethod).DeclaringType);
+        Assert.Contains(sut, mi => mi.GetParameters().Length == 1 && mi.GetParameters()[0].ParameterType == typeof(int));
+        Assert.Contains(sut, mi => mi.GetParameters().Length == 1 && mi.GetParameters()[0].ParameterType == typeof(string));
+        Assert.Equal(typeof(Overloads), Assert.Single(sut, mi => mi.IsGenericMethod).DeclaringType);
+    }
+
+    [Fact]
+    public void GetAllMethods_ShouldCompareGenericParametersByPositionAndShape()
+    {
+        var methods = Decorator.Enclose(typeof(DerivedOverloads)).GetAllMethods().Where(mi => mi.Name == nameof(Overloads.Generic)).ToArray();
+
+        Assert.Equal(4, methods.Length);
+        Assert.Equal(typeof(Overloads), Assert.Single(methods, mi => mi.GetGenericArguments().Length == 1).DeclaringType);
+        Assert.Contains(methods, mi => mi.GetGenericArguments().Length == 2 && mi.GetParameters()[0].ParameterType == mi.GetGenericArguments()[0]);
+        Assert.Contains(methods, mi => mi.GetGenericArguments().Length == 2 && mi.GetParameters()[0].ParameterType == mi.GetGenericArguments()[1]);
+        Assert.Contains(methods, mi => mi.GetGenericArguments().Length == 3);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GetAllMethods_ShouldRetainBaseSignatureForHiddenMethods_AndIncludeInheritedOverloads(bool declaredOnly)
+    {
+        var methods = Decorator.Enclose(typeof(DerivedOverloads)).GetAllMethods(o => o.ExcludeInheritancePath = declaredOnly).Where(mi => mi.Name == nameof(Overloads.Hidden)).ToArray();
+
+        Assert.Equal(2, methods.Length);
+        Assert.Equal(typeof(Overloads), Assert.Single(methods, mi => mi.GetParameters().Length == 0).DeclaringType);
+        Assert.Equal(typeof(DerivedOverloads), Assert.Single(methods, mi => mi.GetParameters().Length == 1).DeclaringType);
+    }
+
+    [Fact]
+    public void GetAllMethods_ShouldDistinguishValueAndByReferenceParameters()
+    {
+        var methods = Decorator.Enclose(typeof(DerivedOverloads)).GetAllMethods().Where(mi => mi.Name == nameof(Overloads.ByReference)).ToArray();
+
+        Assert.Equal(3, methods.Length);
+        Assert.Contains(methods, mi => mi.GetParameters()[0].ParameterType == typeof(int));
+        Assert.Equal(typeof(Overloads), Assert.Single(methods, mi => mi.GetParameters()[0].ParameterType == typeof(int).MakeByRefType()).DeclaringType);
+        Assert.True(Assert.Single(methods, mi => mi.GetParameters()[0].ParameterType == typeof(string).MakeByRefType()).GetParameters()[0].IsOut);
+    }
+
+    [Fact]
+    public void GetAllMethods_ShouldRetainDistinctTypesWithIdenticalDisplayNames()
+    {
+        var first = CreateParameterType("FirstParameterAssembly");
+        var second = CreateParameterType("SecondParameterAssembly");
+        var builder = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("OverloadAssembly"), AssemblyBuilderAccess.Run).DefineDynamicModule("OverloadModule").DefineType("OverloadType", TypeAttributes.Public);
+        foreach (var parameter in new[] { first, second })
+        {
+            builder.DefineMethod("Run", MethodAttributes.Public, typeof(void), new[] { parameter }).GetILGenerator().Emit(OpCodes.Ret);
+        }
+
+        var methods = Decorator.Enclose(builder.CreateTypeInfo().AsType()).GetAllMethods().Where(mi => mi.Name == "Run").ToArray();
+
+        Assert.Equal(first.ToString(), second.ToString());
+        Assert.NotEqual(first, second);
+        Assert.Equal(2, methods.Length);
+        Assert.Contains(methods, mi => mi.GetParameters()[0].ParameterType == first);
+        Assert.Contains(methods, mi => mi.GetParameters()[0].ParameterType == second);
+    }
+
+    [Fact]
+    public void GetAllMethods_ShouldHonorVisibilityAndStaticOptions()
+    {
+        var type = Decorator.Enclose(typeof(DerivedOverloads));
+        var defaults = type.GetAllMethods().ToArray();
+        Assert.Contains(defaults, mi => mi.Name == "PrivateMethod" && mi.DeclaringType == typeof(Overloads));
+        Assert.Contains(defaults, mi => mi.Name == "ProtectedMethod" && mi.DeclaringType == typeof(Overloads));
+        Assert.Contains(defaults, mi => mi.Name.EndsWith(".ExplicitMethod", StringComparison.Ordinal) && mi.IsPrivate);
+        Assert.DoesNotContain(defaults, mi => mi.IsStatic);
+
+        var publicMethods = type.GetAllMethods(o => o.ExcludePrivate = true).ToArray();
+        Assert.All(publicMethods, mi => Assert.True(mi.IsPublic));
+        Assert.Contains(publicMethods, mi => mi.Name == "StaticMethod" && mi.IsStatic && mi.DeclaringType == typeof(Overloads));
+
+        var nonPublicMethods = type.GetAllMethods(o => { o.ExcludePublic = true; o.ExcludeStatic = true; }).ToArray();
+        Assert.All(nonPublicMethods, mi => Assert.False(mi.IsPublic || mi.IsStatic));
+        Assert.Contains(nonPublicMethods, mi => mi.Name == "PrivateMethod" && mi.DeclaringType == typeof(Overloads));
+    }
+
+    [Fact]
+    public void GetAllMethods_ShouldIncludeConversionOverloadsWithDifferentTargetTypes()
+    {
+        var methods = Decorator.Enclose(typeof(Conversions)).GetAllMethods(o => o.ExcludeInheritancePath = true).Where(mi => mi.Name == "op_Implicit").ToArray();
+
+        Assert.Equal(2, methods.Length);
+        Assert.Contains(methods, mi => mi.ReturnType == typeof(int));
+        Assert.Contains(methods, mi => mi.ReturnType == typeof(string));
+    }
+
+    [Fact]
+    public void GetAllMethods_ShouldCompareArraysOfGenericParametersByRank()
+    {
+        var methods = Decorator.Enclose(typeof(DerivedOverloads)).GetAllMethods().Where(mi => mi.Name == nameof(Overloads.Arrays)).ToArray();
+
+        Assert.Equal(2, methods.Length);
+        Assert.All(methods, mi => Assert.Equal(typeof(Overloads), mi.DeclaringType));
+        Assert.Equal(new[] { 1, 2 }, methods.Select(mi => mi.GetParameters()[0].ParameterType.GetArrayRank()).OrderBy(rank => rank));
+    }
+
+#if NET48_OR_GREATER
+    [Fact]
+    public void GetAllMethods_ShouldDistinguishVariableArgumentLists()
+    {
+        var methods = Decorator.Enclose(typeof(VariableArguments)).GetAllMethods().Where(mi => mi.Name == nameof(VariableArguments.Run)).ToArray();
+
+        Assert.Equal(2, methods.Length);
+        Assert.Single(methods, mi => mi.CallingConvention.HasFlag(CallingConventions.VarArgs));
+    }
+
+    private sealed class VariableArguments
+    {
+        public void Run(int value) { }
+
+        public void Run(int value, __arglist) { }
+    }
+#endif
+
+    private sealed class Conversions
+    {
+        public static implicit operator int(Conversions value) { return 0; }
+
+        public static implicit operator string(Conversions value) { return string.Empty; }
+    }
+
+    private static Type CreateParameterType(string assemblyName)
+    {
+        return AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(assemblyName), AssemblyBuilderAccess.Run).DefineDynamicModule(assemblyName).DefineType("Parameter", TypeAttributes.Public).CreateTypeInfo().AsType();
+    }
+
+    private interface IExplicitMethod
+    {
+        void ExplicitMethod();
+    }
+
+    private class Overloads
+    {
+        public virtual void Run() { }
+
+        public void Run(int value) { }
+
+        public virtual void Run<T>(T value) { }
+
+        public virtual void Generic<T>(List<T[]> value) { }
+
+        public void Generic<T, U>(T value) { }
+
+        public void Generic<T, U>(U value) { }
+
+        public virtual void Arrays<T>(T[] value) { }
+
+        public virtual void Arrays<T>(T[,] value) { }
+
+        public void Hidden() { }
+
+        public void ByReference(int value) { }
+
+        public void ByReference(ref int value) { }
+
+        private void PrivateMethod() { }
+
+        protected void ProtectedMethod() { }
+
+        public static void StaticMethod() { }
+    }
+
+    private sealed class DerivedOverloads : Overloads, IExplicitMethod
+    {
+        public override void Run() { }
+
+        public void Run(string value) { }
+
+        public override void Run<T>(T value) { }
+
+        public override void Generic<TValue>(List<TValue[]> value) { }
+
+        public void Generic<T, U, V>(T value) { }
+
+        public override void Arrays<TValue>(TValue[] value) { }
+
+        public override void Arrays<TValue>(TValue[,] value) { }
+
+        public new void Hidden() { }
+
+        public void Hidden(int value) { }
+
+        public new void ByReference(out int value) { value = 0; }
+
+        public void ByReference(out string value) { value = null; }
+
+        void IExplicitMethod.ExplicitMethod() { }
     }
 }

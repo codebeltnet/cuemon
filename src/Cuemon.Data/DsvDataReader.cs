@@ -1,7 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
-using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using Cuemon.Text;
 
@@ -9,6 +10,7 @@ namespace Cuemon.Data;
 /// <summary>
 /// Provides a way of reading a forward-only stream of rows from a DSV (Delimiter Separated Values) based data source. This class cannot be inherited.
 /// </summary>
+/// <remarks>Field qualifiers and escaped qualifiers are preserved in the values supplied to the parser. Empty lines between records are skipped. Line breaks within qualified fields are normalized to a line feed (LF).</remarks>
 public sealed class DsvDataReader : DataReader<string[]>
 {
     /// <summary>
@@ -114,11 +116,14 @@ public sealed class DsvDataReader : DataReader<string[]>
     }
 
     /// <summary>
-    /// Advances this instance to the next line of the DSV data source.
+    /// Advances this instance to the next record of the DSV data source.
     /// </summary>
-    /// <returns><c>true</c> if there are more lines; otherwise, <c>false</c>.</returns>
+    /// <returns><c>true</c> if a record was read; otherwise, <c>false</c>.</returns>
     /// <exception cref="ObjectDisposedException">
     /// This instance has been disposed.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The record does not match the number of columns in the header or a qualified field is not closed before the end of the stream.
     /// </exception>
     public override bool Read()
     {
@@ -126,11 +131,14 @@ public sealed class DsvDataReader : DataReader<string[]>
     }
 
     /// <summary>
-    /// Asynchronously advances this instance to the next line of the DSV data source.
+    /// Asynchronously advances this instance to the next record of the DSV data source.
     /// </summary>
-    /// <returns><c>true</c> if there are more lines; otherwise, <c>false</c>.</returns>
+    /// <returns><c>true</c> if a record was read; otherwise, <c>false</c>.</returns>
     /// <exception cref="ObjectDisposedException">
     /// This instance has been disposed.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The record does not match the number of columns in the header or a qualified field is not closed before the end of the stream.
     /// </exception>
     public Task<bool> ReadAsync()
     {
@@ -141,23 +149,47 @@ public sealed class DsvDataReader : DataReader<string[]>
     {
         Validator.ThrowIfDisposed(Disposed, GetType());
         var line = await readLineAsyncCallback();
-        if (line != null)
+        while (line != null && line.Length == 0) { line = await readLineAsyncCallback(); }
+        if (line == null) { return false; }
+
+        var delimiter = char.Parse(Delimiter);
+        var qualifier = char.Parse(Qualifier);
+        var columns = new List<string>(Header.Length);
+        var field = new StringBuilder();
+        var insideQuotedField = false;
+        while (true)
         {
-            var tb = new TokenBuilder(Delimiter, Qualifier, Header.Length).Append(line);
-            while (!tb.IsValid && await readLineAsyncCallback() is { } nextLine)
+            insideQuotedField = AppendFields(line, delimiter, qualifier, columns, field, insideQuotedField);
+            if (!insideQuotedField) { break; }
+
+            // ReadLine removes the original line terminator. Only an open qualifier permits a continuation.
+            line = await readLineAsyncCallback();
+            if (line == null) { throw new InvalidOperationException(FormattableString.Invariant($"Line {RowCount + 1} contains a qualified field that is not closed before the end of the stream.")); }
+            field.Append('\n');
+        }
+
+        columns.Add(field.ToString());
+        ReadNext(columns.ToArray());
+        RowCount++;
+        return true;
+    }
+
+    private static bool AppendFields(string line, char delimiter, char qualifier, List<string> columns, StringBuilder field, bool insideQuotedField)
+    {
+        // Match DelimitedString.Split's single-character rules, including raw qualifiers and qualifiers within a field.
+        foreach (var current in line)
+        {
+            if (current == delimiter && !insideQuotedField)
             {
-                tb.Append(nextLine);
+                columns.Add(field.ToString());
+                field.Clear();
+                continue;
             }
 
-            RowCount++;
-
-            return ReadNext(DelimitedString.Split(tb.ToString(), o =>
-            {
-                o.Delimiter = Delimiter.ToString(CultureInfo.InvariantCulture);
-                o.Qualifier = Qualifier.ToString(CultureInfo.InvariantCulture);
-            })) != NullRead;
+            field.Append(current);
+            if (current == qualifier) { insideQuotedField = !insideQuotedField; }
         }
-        return false;
+        return insideQuotedField;
     }
 
     /// <summary>

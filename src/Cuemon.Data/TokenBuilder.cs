@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Text;
 
 namespace Cuemon.Data;
@@ -63,6 +62,7 @@ public sealed class TokenBuilder
     /// Returns a value indicating whether the current state of this builder is valid.
     /// </summary>
     /// <value><c>true</c> if the current state of this builder is valid; otherwise, <c>false</c>.</value>
+    /// <remarks>A token ending at the end of an appended value is provisional and may continue in a subsequent append.</remarks>
     public bool IsValid { get; private set; }
 
     /// <summary>
@@ -74,37 +74,37 @@ public sealed class TokenBuilder
     {
         if (value != null)
         {
-            Parse(value.ToCharArray());
+            Parse(value);
         }
         return this;
     }
 
-    private void Parse(char[] input)
+    private void Parse(string input)
     {
         for (int i = 0; i < input.Length; i++)
         {
             var current = input[i];
-            if ((current == Delimiter || i == (input.Length - 1)) && !InsideQuotedToken)
+            Result.Append(current);
+
+            if (current == Delimiter && !InsideQuotedToken)
             {
                 CurrentTokens++;
             }
-
-            if (current == Delimiter && input.ElementAtOrDefault(i + 1) == Qualifier)
+            else if (current == Qualifier)
             {
-                InsideQuotedToken = true;
+                InsideQuotedToken = !InsideQuotedToken;
             }
-
-            if (current == Qualifier && input.ElementAtOrDefault(i + 1) == Delimiter)
-            {
-                InsideQuotedToken = false;
-            }
-
-            Result.Append(current);
 
             if (CurrentTokens == Tokens)
             {
                 IsValid = true;
                 break;
+            }
+
+            // The final token of a chunk is provisional. A later append can continue it.
+            if (i == input.Length - 1)
+            {
+                IsValid = !InsideQuotedToken && current != Delimiter && CurrentTokens + 1 == Tokens;
             }
         }
     }

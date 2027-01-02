@@ -34,7 +34,11 @@ public class DateTimeConverter : JsonConverter<DateTime>
     /// <returns>The converted value.</returns>
     public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        return DateTime.TryParse(reader.GetString(), Provider, DateTimeStyles.RoundtripKind, out var value)
+        var text = reader.GetString();
+        var isDateTime = DateTime.TryParse(text, Provider, DateTimeStyles.RoundtripKind, out var value);
+        if (isDateTime && value.ToString(Format, Provider) == text) { return value; }
+        if (DateTime.TryParseExact(text, Format, Provider, DateTimeStyles.RoundtripKind, out var exactValue)) { return exactValue; } // what was written by this converter takes precedence over other interpretations
+        return isDateTime
             ? value
             : reader.GetDateTime(); // official fallback incl. possible thrown exceptions
     }

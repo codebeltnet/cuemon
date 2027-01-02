@@ -9,6 +9,7 @@ namespace Cuemon;
 /// <see cref="Years"/>, <see cref="Months"/> and <see cref="Days"/> are cumulative; each is the entire interval expressed in completed units, not what remains after the larger units. 1 January 2020 to 16 July 2021 is 1 year, 18 months and 562 days.
 /// <see cref="TotalYears"/>, <see cref="TotalMonths"/> and <see cref="TotalDays"/> are the same intervals including the fraction of the unit that is not yet completed.
 /// Years and months belong to the given <see cref="Calendar"/>; they are completed on the anniversaries that <see cref="Calendar.AddYears"/> and <see cref="Calendar.AddMonths"/> give for the earliest of the two dates. Hence a leap month counts as a month, and a year can have 12 or 13 months.
+/// For <see cref="JulianCalendar"/>, an anniversary on 29 February is also recognized in years such as 1900, where the calendar itself gives 28 February before .NET 12.
 /// Days and smaller units are the time elapsed between the two dates and do not depend on the calendar.
 /// </remarks>
 public readonly struct DateSpan : IEquatable<DateSpan>
@@ -185,7 +186,20 @@ public readonly struct DateSpan : IEquatable<DateSpan>
 
         var subMillisecond = _lower.Ticks % TimeSpan.TicksPerMillisecond; // EastAsianLunisolarCalendar leaves these out of the result
         var origin = _lower.AddTicks(-subMillisecond);
-        return (unit == CalendarUnit.Year ? _calendar.AddYears(origin, count) : _calendar.AddMonths(origin, count)).AddTicks(subMillisecond);
+        var anniversary = unit == CalendarUnit.Year ? _calendar.AddYears(origin, count) : _calendar.AddMonths(origin, count);
+        return AdjustJulianAnniversary(_calendar, origin, anniversary).AddTicks(subMillisecond);
+    }
+
+    // JulianCalendar.AddMonths, which AddYears uses, applies the leap years of the Gregorian calendar before .NET 12. It then ends February on the 28th in Julian leap years such as 1900.
+    // A later day of the month has its anniversary on the 29th; a runtime with the correction already returns that day. See https://github.com/dotnet/runtime/pull/138360.
+    private static DateTime AdjustJulianAnniversary(Calendar calendar, DateTime origin, DateTime anniversary)
+    {
+        var isCutShort = calendar.GetType() == typeof(JulianCalendar) &&
+                         calendar.GetMonth(anniversary) == 2 &&
+                         calendar.GetDayOfMonth(anniversary) == 28 &&
+                         calendar.GetDayOfMonth(origin) >= 29 &&
+                         calendar.IsLeapYear(calendar.GetYear(anniversary));
+        return isCutShort ? anniversary.AddDays(1) : anniversary;
     }
 
     private bool TryGetAnniversary(CalendarUnit unit, int count, out DateTime anniversary)

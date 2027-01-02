@@ -1104,20 +1104,107 @@ public class DateSpanTest : Test
     }
 
     [Theory]
-    [InlineData(100, 28)]
-    [InlineData(1900, 28)]
-    [InlineData(1900, 29)]
-    [InlineData(2000, 29)]
-    public void Months_ShouldFollowCalendar_WhenFebruaryOfJulianCenturyYearEnds(int year, int endDay)
+    [InlineData(100, 29, 29)] // leap years in which JulianCalendar.AddMonths gives 28 February before .NET 12, https://github.com/dotnet/runtime/pull/138360
+    [InlineData(1700, 31, 29)]
+    [InlineData(1900, 29, 29)]
+    [InlineData(1900, 30, 29)]
+    [InlineData(1900, 31, 29)]
+    [InlineData(2100, 31, 29)]
+    [InlineData(9900, 31, 29)]
+    [InlineData(400, 31, 29)] // divisible by 400
+    [InlineData(2000, 29, 29)]
+    [InlineData(2000, 31, 29)]
+    [InlineData(1904, 30, 29)] // ordinary leap years
+    [InlineData(2024, 31, 29)]
+    [InlineData(1901, 29, 28)] // common years
+    [InlineData(2023, 31, 28)]
+    [InlineData(100, 28, 28)] // 28 February is the anniversary of 28 January
+    [InlineData(1900, 28, 28)]
+    [InlineData(2000, 28, 28)]
+    public void Months_ShouldBeCompletedExactlyOnTick_WhenFebruaryOfJulianCalendarEnds(int year, int startDay, int expectedDay)
     {
-        var calendar = new JulianCalendar(); // AddMonths ends February of such a year a day early before .NET 12, https://github.com/dotnet/runtime/pull/138360; either result is valid here
-        var start = calendar.ToDateTime(year, 1, 31, 0, 0, 0, 0);
-        var end = calendar.ToDateTime(year, 2, endDay, 0, 0, 0, 0);
+        var calendar = new JulianCalendar();
+        var start = calendar.ToDateTime(year, 1, startDay, 13, 14, 15, 16).AddTicks(17);
+        var anniversary = calendar.ToDateTime(year, 2, expectedDay, 13, 14, 15, 16).AddTicks(17);
 
-        var sut = new DateSpan(start, end, calendar);
+        var before = new DateSpan(start, anniversary.AddTicks(-1), calendar);
+        var sut = new DateSpan(start, anniversary, calendar);
+        var after = new DateSpan(start, anniversary.AddTicks(1), calendar);
 
-        Assert.Equal(calendar.AddMonths(start, 1) <= end ? 1 : 0, sut.Months);
-        Assert.Equal((end - start).Ticks, sut.Ticks);
+        Assert.Equal(0, before.Months);
+        Assert.InRange(before.TotalMonths, 0.999999, 1);
+        Assert.Equal(1, sut.Months);
+        Assert.Equal(1, sut.TotalMonths);
+        Assert.Equal((anniversary - start).Ticks, sut.Ticks);
+        Assert.Equal(1, after.Months);
+        Assert.InRange(after.TotalMonths, 1, 1.000001);
+        Assert.Equal(sut, new DateSpan(anniversary, start, calendar));
+    }
+
+    [Theory]
+    [InlineData(96, 4, 29)] // to a leap year in which JulianCalendar.AddYears gives 28 February before .NET 12
+    [InlineData(1896, 4, 29)]
+    [InlineData(1704, 196, 29)]
+    [InlineData(2096, 4, 29)]
+    [InlineData(1996, 4, 29)] // to a year divisible by 400
+    [InlineData(1900, 4, 29)] // to an ordinary leap year
+    [InlineData(2020, 4, 29)]
+    [InlineData(1900, 1, 28)] // to a common year
+    [InlineData(2020, 3, 28)]
+    public void Years_ShouldBeCompletedExactlyOnTick_WhenStartIsLeapDayOfJulianCalendar(int year, int years, int expectedDay)
+    {
+        var calendar = new JulianCalendar();
+        var start = calendar.ToDateTime(year, 2, 29, 13, 14, 15, 16).AddTicks(17);
+        var anniversary = calendar.ToDateTime(year + years, 2, expectedDay, 13, 14, 15, 16).AddTicks(17);
+
+        var before = new DateSpan(start, anniversary.AddTicks(-1), calendar);
+        var sut = new DateSpan(start, anniversary, calendar);
+
+        Assert.Equal(years - 1, before.Years);
+        Assert.Equal(years * 12 - 1, before.Months);
+        Assert.Equal(years, sut.Years);
+        Assert.Equal(years, sut.TotalYears);
+        Assert.Equal(years * 12, sut.Months);
+        Assert.Equal(years * 12, sut.TotalMonths);
+    }
+
+    [Fact]
+    public void Years_ShouldBeCompletedOnTwentyEighthOfFebruary_WhenStartIsTwentyEighthOfFebruaryInJulianCalendar()
+    {
+        var calendar = new JulianCalendar();
+        var start = calendar.ToDateTime(1896, 2, 28, 0, 0, 0, 0);
+
+        var sut = new DateSpan(start, calendar.ToDateTime(1900, 2, 28, 0, 0, 0, 0), calendar);
+
+        Assert.Equal(4, sut.Years);
+        Assert.Equal(4, sut.TotalYears);
+        Assert.Equal(48, sut.Months);
+    }
+
+    [Theory]
+    [InlineData(1, 31, 2, 15, 15d / 29d)] // to 29 February
+    [InlineData(1, 31, 3, 15, 1 + 15d / 31d)] // from 29 February to 31 March
+    public void TotalMonths_ShouldUseLeapDay_WhenJulianYearIsNotLeapYearInGregorianCalendar(int startMonth, int startDay, int endMonth, int endDay, double expected)
+    {
+        var calendar = new JulianCalendar();
+
+        var sut = new DateSpan(calendar.ToDateTime(1900, startMonth, startDay, 0, 0, 0, 0), calendar.ToDateTime(1900, endMonth, endDay, 0, 0, 0, 0), calendar);
+
+        Assert.Equal(expected, sut.TotalMonths, 12);
+    }
+
+    [Fact]
+    public void Months_ShouldFollowCalendar_WhenCalendarDerivesFromJulianCalendar()
+    {
+        foreach (var calendar in new JulianCalendar[] { new DerivedJulianCalendar(), new ShortFebruaryCalendar() })
+        {
+            var start = calendar.ToDateTime(1900, 1, 31, 0, 0, 0, 0);
+            var anniversary = calendar.AddMonths(start, 1); // 28 or 29 February; the calendar decides
+
+            Assert.Equal(0, new DateSpan(start, anniversary.AddTicks(-1), calendar).Months);
+            Assert.Equal(1, new DateSpan(start, anniversary, calendar).Months);
+            Assert.Equal(1, new DateSpan(start, anniversary, calendar).TotalMonths);
+        }
     }
 
     public static IEnumerable<object[]> GetCalendars()
@@ -1280,6 +1367,15 @@ public class DateSpanTest : Test
 
     private sealed class DerivedJulianCalendar : JulianCalendar
     {
+    }
+
+    private sealed class ShortFebruaryCalendar : JulianCalendar // never uses 29 February as an anniversary
+    {
+        public override DateTime AddMonths(DateTime time, int months)
+        {
+            var result = base.AddMonths(time, months);
+            return GetMonth(result) == 2 && GetDayOfMonth(result) == 29 ? result.AddDays(-1) : result;
+        }
     }
 
     private sealed class SingleYearCalendar : GregorianCalendar // supports 2021 only

@@ -1004,12 +1004,12 @@ public sealed class Condition
         {
             return true;
         }
-        if (trimmed.StartsWith(info.PositiveSign, StringComparison.Ordinal) &&
+        if (trimmed.StartsWith(info.PositiveSign, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(trimmed.Substring(info.PositiveSign.Length), info.PositiveInfinitySymbol, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
-        if (trimmed.StartsWith(info.NegativeSign, StringComparison.Ordinal) &&
+        if (trimmed.StartsWith(info.NegativeSign, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(trimmed.Substring(info.NegativeSign.Length), info.PositiveInfinitySymbol, StringComparison.OrdinalIgnoreCase))
         {
             return true;

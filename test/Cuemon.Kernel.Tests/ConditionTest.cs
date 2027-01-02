@@ -694,6 +694,15 @@ public class ConditionTest : Test
         Assert.False(Condition.IsNumeric(" INF1 ", provider: digitSymbolProvider));
         Assert.True(Condition.IsNumeric("1", provider: digitSymbolProvider));
 
+        var signedDigitSymbolProvider = new NumberFormatInfo { PositiveSign = "plus", NegativeSign = "minus", PositiveInfinitySymbol = "INF1", NegativeInfinitySymbol = "minusINF1" };
+
+        Assert.False(Condition.IsNumeric("plusINF1", provider: signedDigitSymbolProvider));
+        Assert.False(Condition.IsNumeric("PLUSINF1", provider: signedDigitSymbolProvider));
+        Assert.False(Condition.IsNumeric(" PlusInf1 ", provider: signedDigitSymbolProvider));
+        Assert.False(Condition.IsNumeric("MINUSINF1", provider: signedDigitSymbolProvider));
+        Assert.True(Condition.IsNumeric("plus1", provider: signedDigitSymbolProvider));
+        Assert.True(Condition.IsNumeric("minus1", provider: signedDigitSymbolProvider));
+
         var danish = new CultureInfo("da-DK");
         Assert.False(Condition.IsNumeric(danish.NumberFormat.PositiveInfinitySymbol, provider: danish));
         Assert.False(Condition.IsNumeric(danish.NumberFormat.NegativeInfinitySymbol, provider: danish));

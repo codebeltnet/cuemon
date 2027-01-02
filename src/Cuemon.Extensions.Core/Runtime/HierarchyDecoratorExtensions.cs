@@ -394,11 +394,21 @@ public static class HierarchyDecoratorExtensions
 
     private static object ConvertValue(this IHierarchy<DataPair> hierarchy, Type valueType)
     {
-        var text = Convert.ToString(hierarchy.Instance.Value, CultureInfo.InvariantCulture);
         var underlyingType = Nullable.GetUnderlyingType(valueType);
+        var type = underlyingType ?? valueType;
+        var rawValue = hierarchy.Instance.Value;
+        if (hierarchy.HasChildren && type.GetTypeInfo().IsPrimitive && (rawValue == null || (rawValue is string s && s.Length == 0)))
+        {
+            rawValue = Decorator.Enclose(hierarchy).FindSingleInstance(IsConvertibleNode)?.Value ?? rawValue;
+        }
+
+        if (rawValue == null && underlyingType != null) { return null; }
+        if (type.IsInstanceOfType(rawValue)) { return rawValue; }
+        if (type == typeof(DateTimeOffset) && rawValue is DateTime dateTime) { return new DateTimeOffset(dateTime); }
+
+        var text = Convert.ToString(rawValue, CultureInfo.InvariantCulture);
         if (underlyingType != null && string.IsNullOrEmpty(text)) { return null; }
 
-        var type = underlyingType ?? valueType;
         if (type == typeof(DateTime) && text.Length > 0) { return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind); }
         if (type == typeof(TimeSpan) && text.IndexOf('P') >= 0) { return XmlConvert.ToTimeSpan(text); } // ISO 8601 duration, as written by XmlWriter
         return TypeDescriptor.GetConverter(type).ConvertFromInvariantString(text);

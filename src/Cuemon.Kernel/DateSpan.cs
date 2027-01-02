@@ -19,6 +19,7 @@ public readonly struct DateSpan : IEquatable<DateSpan>
     private readonly ulong _calendarId;
     private const ulong Hash = 14695981039346656037;
     private const ulong Prime = 1099511628211;
+    private const long LongestUnit = 2 * 366 * TimeSpan.TicksPerDay; // longer than any month or year; twice a year leaves room for the calendars of others
 
     /// <summary>
 	/// Initializes a new instance of the <see cref="DateSpan"/> structure with a default <see cref="DateTime"/> value set to <see cref="DateTime.Today"/>.
@@ -47,8 +48,11 @@ public readonly struct DateSpan : IEquatable<DateSpan>
     /// <paramref name="calendar"/> cannot be null.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="start"/> or <paramref name="end"/> is outside the range of dates supported by <paramref name="calendar"/>.
+    /// <paramref name="start"/> or <paramref name="end"/> is outside the range of dates supported by <paramref name="calendar"/>, or is at the start of that range and cannot be converted by <paramref name="calendar"/>.
     /// </exception>
+    /// <remarks>
+    /// An exception that <paramref name="calendar"/> throws from <see cref="Calendar.AddYears"/> or <see cref="Calendar.AddMonths"/> is passed on, unless it reports that the anniversary is later than the calendar supports.
+    /// </remarks>
     public DateSpan(DateTime start, DateTime end, Calendar calendar) : this()
     {
         Validator.ThrowIfNull(calendar);
@@ -111,6 +115,17 @@ public readonly struct DateSpan : IEquatable<DateSpan>
         if (value < calendar.MinSupportedDateTime || value > calendar.MaxSupportedDateTime)
         {
             throw new ArgumentOutOfRangeException(paramName, value, FormattableString.Invariant($"The date must be from {calendar.MinSupportedDateTime:s} to {calendar.MaxSupportedDateTime:s} to be supported by {calendar.GetType().Name}."));
+        }
+
+        if ((value - calendar.MinSupportedDateTime).Ticks > LongestUnit) { return; }
+
+        try
+        {
+            calendar.AddMonths(value, 0); // HijriCalendar does not move its first supported date along with a negative HijriAdjustment, and can then not convert the first one or two dates
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, FormattableString.Invariant($"The date cannot be converted by {calendar.GetType().Name}, although it is not before {calendar.MinSupportedDateTime:s}, the first date that the calendar claims to support."));
         }
     }
 
@@ -183,7 +198,7 @@ public readonly struct DateSpan : IEquatable<DateSpan>
             anniversary = GetAnniversary(unit, count);
             return !IsCutOff(anniversary);
         }
-        catch (ArgumentException) // the calendar does not support a date that late; there is no other way to ask
+        catch (ArgumentException e) when (e is ArgumentOutOfRangeException || e.GetType() == typeof(ArgumentException)) // how calendars report a date they do not support, yet also how they can report something else; see GetUnsupportedLength
         {
             return false;
         }
@@ -191,7 +206,7 @@ public readonly struct DateSpan : IEquatable<DateSpan>
 
     private bool IsCutOff(DateTime anniversary) // DateTime ends within a month of PersianCalendar, which then moves a later day of that month to the last date instead of rejecting it
     {
-        return _calendar is PersianCalendar && anniversary.Date == DateTime.MaxValue.Date && _calendar.GetDayOfMonth(anniversary) != _calendar.GetDayOfMonth(_lower);
+        return _calendar.GetType() == typeof(PersianCalendar) && anniversary.Date == DateTime.MaxValue.Date && _calendar.GetDayOfMonth(anniversary) != _calendar.GetDayOfMonth(_lower);
     }
 
     private long GetUnsupportedLength(CalendarUnit unit, int completed, DateTime previous) // of the unit that ends later than the calendar supports
@@ -200,7 +215,10 @@ public readonly struct DateSpan : IEquatable<DateSpan>
         if (cycle > 0) { return (GetAnniversary(unit, completed + 1 - cycle) - GetAnniversary(unit, completed - cycle)).Ticks; } // the same unit one cycle earlier has the same length
 
         var remaining = (_calendar.MaxSupportedDateTime - previous).Ticks + 1;
-        return TryGetAnniversary(unit, completed - 1, out var earlier) ? Math.Max(remaining, (previous - earlier).Ticks) : remaining; // the length is unknown; that of the previous unit is used, yet never so little that the next unit could be completed
+        if (remaining > LongestUnit) { return (GetAnniversary(unit, completed + 1) - previous).Ticks; } // the calendar supports that date, so it failed for another reason; asking again passes its exception on
+
+        var canStartEarlier = (previous - _calendar.MinSupportedDateTime).Ticks > LongestUnit || TryGetAnniversary(unit, completed - 1, out _);
+        return canStartEarlier ? Math.Max(remaining, (previous - GetAnniversary(unit, completed - 1)).Ticks) : remaining; // the length is unknown; that of the previous unit is used, yet never so little that the next unit could be completed
     }
 
     private int GetCycle(CalendarUnit unit) // the number of units after which the lengths of months and years repeat; zero when they do not or when it is not known
@@ -277,10 +295,18 @@ public readonly struct DateSpan : IEquatable<DateSpan>
     /// </summary>
     /// <param name="other">An object to compare with this object.</param>
     /// <returns><c>true</c> if the current object is equal to the other parameter; otherwise, <c>false</c>. </returns>
+    /// <remarks>
+    /// Two intervals are equal when they have the same dates, the same type of <see cref="Calendar"/> and the same <see cref="Years"/>, <see cref="Months"/>, <see cref="TotalYears"/> and <see cref="TotalMonths"/>. Calendars of the same type can be configured differently, such as by <see cref="HijriCalendar.HijriAdjustment"/>, and then give different results for the same dates.
+    /// The results are those of the time of construction; a later change of the calendar has no effect.
+    /// </remarks>
     public bool Equals(DateSpan other)
     {
         if ((_upper != other._upper) || (_calendar?.GetType() != other._calendar?.GetType())) { return false; }
-        return (_lower == other._lower);
+        if (_lower != other._lower) { return false; }
+        return Years == other.Years &&
+               Months == other.Months &&
+               BitConverter.DoubleToInt64Bits(TotalYears) == BitConverter.DoubleToInt64Bits(other.TotalYears) &&
+               BitConverter.DoubleToInt64Bits(TotalMonths) == BitConverter.DoubleToInt64Bits(other.TotalMonths);
     }
 
     /// <summary>
@@ -420,7 +446,8 @@ public readonly struct DateSpan : IEquatable<DateSpan>
     /// <value>The cumulative number of months represented by the current <see cref="DateSpan"/> structure, including fractional months.</value>
     /// <remarks>
     /// This is <see cref="Months"/> plus the time elapsed since the previous monthly anniversary divided by the time between the previous and the next monthly anniversary. 1 January to 15 February 2021 gives 1.5, because 14 of the 28 days between 1 February and 1 March have elapsed.
-    /// When the next anniversary is later than the calendar supports and its rules do not repeat, the length of the previous month is used for the fraction.
+    /// When the next anniversary is later than the calendar supports, the length of the current month is taken from an earlier month if the rules of the calendar are known to repeat, which is exact. Otherwise the fraction is an estimate: the length is that of the previous month or the remainder of the supported range, whichever is longer, or only that remainder when the calendar does not support an earlier anniversary either.
+    /// For the calendars of .NET the estimate differs from the actual fraction by less than a tenth of a month. When only the remainder is known, the fraction can be too high by almost a whole month. It never reaches the next whole number because of the estimate.
     /// The result is rounded to the nearest <see cref="double"/>; less than a millisecond before an anniversary it can therefore equal the next whole number. Use <see cref="Months"/> for the number of completed months.
     /// </remarks>
     public double TotalMonths { get; }
@@ -458,7 +485,8 @@ public readonly struct DateSpan : IEquatable<DateSpan>
     /// <value>The cumulative number of years represented by the current <see cref="DateSpan"/> structure, including fractional years.</value>
     /// <remarks>
     /// This is <see cref="Years"/> plus the time elapsed since the previous yearly anniversary divided by the time between the previous and the next yearly anniversary. 1 January 2020 to 16 July 2021 gives 1 + 196 / 365.
-    /// When the next anniversary is later than the calendar supports and its rules do not repeat, the length of the previous year is used for the fraction.
+    /// When the next anniversary is later than the calendar supports, the length of the current year is taken from an earlier year if the rules of the calendar are known to repeat, which is exact. Otherwise the fraction is an estimate: the length is that of the previous year or the remainder of the supported range, whichever is longer, or only that remainder when the calendar does not support an earlier anniversary either.
+    /// For the calendars of .NET the estimate differs from the actual fraction by less than a tenth of a year. When only the remainder is known, the fraction can be too high by almost a whole year. It never reaches the next whole number because of the estimate.
     /// The result is rounded to the nearest <see cref="double"/>; less than a millisecond before an anniversary it can therefore equal the next whole number. Use <see cref="Years"/> for the number of completed years.
     /// </remarks>
     public double TotalYears { get; }

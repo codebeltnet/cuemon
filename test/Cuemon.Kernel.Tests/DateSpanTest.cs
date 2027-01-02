@@ -535,6 +535,72 @@ public class DateSpanTest : Test
     }
 
     [Theory]
+    [InlineData("2021-09-06", "2021-10-05", 0, 0, 0, 1)] // the month ends on 6 October, or a day earlier when adjusted
+    [InlineData("2021-08-07", "2022-07-27", 0, 11, 1, 12)]
+    [InlineData("2021-08-07", "2021-08-08", 0, 0, 0, 0)] // only TotalYears differs
+    [InlineData("2021-01-12", "2021-01-13", 0, 0, 0, 0)] // only TotalMonths differs
+    public void Equals_ShouldReturnFalse_WhenCalendarsOfSameTypeGiveDifferentResults(string start, string end, int years, int months, int adjustedYears, int adjustedMonths)
+    {
+        var sut = new DateSpan(ParseDate(start), ParseDate(end), new HijriCalendar { HijriAdjustment = 0 });
+        var same = new DateSpan(ParseDate(end), ParseDate(start), new HijriCalendar { HijriAdjustment = 0 });
+        var adjusted = new DateSpan(ParseDate(start), ParseDate(end), new HijriCalendar { HijriAdjustment = 1 });
+
+        Assert.Equal(years, sut.Years);
+        Assert.Equal(months, sut.Months);
+        Assert.Equal(adjustedYears, adjusted.Years);
+        Assert.Equal(adjustedMonths, adjusted.Months);
+
+        Assert.False(sut.Equals(adjusted));
+        Assert.False(adjusted.Equals((object)sut));
+        Assert.False(sut == adjusted);
+        Assert.True(sut != adjusted);
+
+        Assert.True(sut == same);
+        Assert.Equal(sut.GetHashCode(), same.GetHashCode());
+
+        Assert.Equal(2, new HashSet<DateSpan> { sut, same, adjusted }.Count);
+
+        var names = new Dictionary<DateSpan, string> { { sut, "sut" }, { adjusted, "adjusted" } };
+        Assert.Equal("sut", names[same]);
+        Assert.Equal("adjusted", names[adjusted]);
+    }
+
+    [Fact]
+    public void Equals_ShouldReturnTrue_WhenDifferentConfigurationGivesSameResults()
+    {
+        var start = new DateTime(2021, 3, 5);
+        var end = new DateTime(2022, 4, 6);
+        var left = new DateSpan(start, end, new GregorianCalendar(GregorianCalendarTypes.Localized));
+        var right = new DateSpan(start, end, new GregorianCalendar(GregorianCalendarTypes.USEnglish) { TwoDigitYearMax = 1999 });
+
+        Assert.True(left == right);
+        Assert.Equal(left.GetHashCode(), right.GetHashCode());
+        Assert.Single(new HashSet<DateSpan> { left, right });
+    }
+
+    [Fact]
+    public void Equals_ShouldNotBeAffected_WhenCalendarIsChangedAfterConstruction()
+    {
+        var start = new DateTime(2021, 9, 6);
+        var end = new DateTime(2021, 10, 5);
+        var calendar = new HijriCalendar { HijriAdjustment = 0 };
+        var sut = new DateSpan(start, end, calendar);
+        var expected = new DateSpan(start, end, new HijriCalendar { HijriAdjustment = 0 });
+        var hashCode = sut.GetHashCode();
+        var spans = new HashSet<DateSpan> { sut };
+
+        calendar.HijriAdjustment = 1;
+        var adjusted = new DateSpan(start, end, calendar); // shares the calendar with the first one
+
+        Assert.Equal(hashCode, sut.GetHashCode());
+        Assert.True(sut == expected);
+        Assert.False(sut == adjusted);
+        Assert.Contains(sut, spans);
+        Assert.Contains(expected, spans);
+        Assert.DoesNotContain(adjusted, spans);
+    }
+
+    [Theory]
     [InlineData("2021-03-05T00:00:00", "2021-03-05T00:00:00", 0)]
     [InlineData("2021-03-05T00:00:00", "2021-03-05T05:00:00", 0)] // same day
     [InlineData("2021-03-05T22:00:00", "2021-03-06T01:00:00", 0)] // less than a day across midnight
@@ -916,6 +982,76 @@ public class DateSpanTest : Test
     }
 
     [Theory]
+    [InlineData("2021-01-15", "2022-01-20", 7, int.MaxValue)] // months 7 and later fail; 12 months are completed, not 6
+    [InlineData("2021-01-15", "2022-01-20", 13, 13)] // only the next anniversary fails
+    [InlineData("2021-01-15", "2021-01-20", 1, 1)]
+    [InlineData("9990-01-15", "9999-12-31", 7, int.MaxValue)]
+    [InlineData("9999-12-05", "9999-12-31", -1, -1)] // the next anniversary is not supported, the previous one fails
+    public void Constructor_ShouldThrowExceptionOfCalendar_WhenAnniversaryIsWithinSupportedRange(string start, string end, int firstFailure, int lastFailure)
+    {
+        var expected = new ArgumentException("The month table is corrupt.");
+        var calendar = new FailingCalendar(months => months >= firstFailure && months <= lastFailure, expected);
+
+        var actual = Assert.Throws<ArgumentException>(() => new DateSpan(ParseDate(start), ParseDate(end), calendar));
+
+        Assert.Same(expected, actual);
+    }
+
+    [Fact]
+    public void Constructor_ShouldThrowExceptionOfCalendar_WhenExceptionIsNotAboutRange()
+    {
+        var expected = new ArgumentNullException("table");
+        var calendar = new FailingCalendar(months => months > 0, expected);
+
+        var actual = Assert.Throws<ArgumentNullException>(() => new DateSpan(new DateTime(9999, 12, 5), new DateTime(9999, 12, 31), calendar));
+
+        Assert.Same(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TotalMonths_ShouldEstimate_WhenNextAnniversaryIsNotSupportedByCustomCalendar(bool isOutOfRange)
+    {
+        var exception = isOutOfRange ? new ArgumentOutOfRangeException("months") : new ArgumentException("The result is not supported."); // calendars of .NET use both
+        var calendar = new FailingCalendar(months => months > 0, exception);
+
+        var sut = new DateSpan(new DateTime(9999, 12, 5), new DateTime(9999, 12, 31), calendar);
+
+        Assert.Equal(0, sut.Months);
+        Assert.Equal(26d / 30d, sut.TotalMonths, 12); // 5 November to 5 December
+    }
+
+    [Theory]
+    [InlineData("9998-07-05", 1, 17)]
+    [InlineData("9999-12-05", 0, 0)]
+    public void Constructor_ShouldSupportLastDate_WhenCalendarDerivesFromSupportedCalendar(string start, int expectedYears, int expectedMonths)
+    {
+        foreach (var calendar in new Calendar[] { new DerivedJapaneseCalendar(), new DerivedTaiwanCalendar(), new DerivedJulianCalendar() }) // these report the end of their range with an ArgumentException
+        {
+            var sut = new DateSpan(ParseDate(start), DateTime.MaxValue, calendar);
+
+            Assert.Equal(expectedYears, sut.Years);
+            Assert.Equal(expectedMonths, sut.Months);
+            Assert.InRange(sut.TotalYears, expectedYears, expectedYears + 1);
+            Assert.InRange(sut.TotalMonths, expectedMonths, expectedMonths + 1);
+        }
+    }
+
+    [Fact]
+    public void Constructor_ShouldCountByDerivedCalendar_WhenAnniversaryIsLastDateOfPersianCalendar()
+    {
+        var calendar = new ThirtyDayMonthCalendar();
+        var start = DateTime.MaxValue.Date.AddDays(-120);
+
+        var sut = new DateSpan(start, DateTime.MaxValue.Date, calendar);
+
+        Assert.NotEqual(calendar.GetDayOfMonth(start), calendar.GetDayOfMonth(DateTime.MaxValue)); // the days of PersianCalendar say nothing about the months of this calendar
+        Assert.Equal(4, sut.Months);
+        Assert.Equal(4, sut.TotalMonths);
+    }
+
+    [Theory]
     [InlineData(typeof(HebrewCalendar), "1582-12-31T23:59:59", "2021-01-01T00:00:00", "start")]
     [InlineData(typeof(HebrewCalendar), "2021-01-01T00:00:00", "5343-03-05T00:00:00", "end")]
     [InlineData(typeof(UmAlQuraCalendar), "1400-03-05T00:00:00", "1400-03-06T00:00:00", "start")]
@@ -930,6 +1066,60 @@ public class DateSpanTest : Test
         Assert.Equal(expectedParamName, sut.ParamName);
     }
 
+    [Theory]
+    [InlineData(-2, "0622-07-18", "0622-07-20")] // HijriCalendar reads the first date as a day of year 0, and throws for the second
+    [InlineData(-2, "0622-07-19", "0622-07-20")]
+    [InlineData(-1, "0622-07-18", "0622-07-19")]
+    public void Constructor_ShouldThrowArgumentOutOfRangeException_WhenCalendarCannotConvertItsFirstDates(int adjustment, string unsupported, string firstSupported)
+    {
+        var calendar = new HijriCalendar { HijriAdjustment = adjustment };
+        var date = ParseDate(unsupported);
+
+        Assert.True(date >= calendar.MinSupportedDateTime);
+
+        var asStart = Assert.Throws<ArgumentOutOfRangeException>(() => new DateSpan(date, new DateTime(2021, 1, 1), calendar));
+        var asEnd = Assert.Throws<ArgumentOutOfRangeException>(() => new DateSpan(new DateTime(2021, 1, 1), date, calendar));
+
+        Assert.Equal("start", asStart.ParamName);
+        Assert.Equal("end", asEnd.ParamName);
+        Assert.Equal(date, asStart.ActualValue);
+        Assert.Contains(nameof(HijriCalendar), asStart.Message);
+        Assert.Equal(1, new DateSpan(ParseDate(firstSupported), ParseDate(firstSupported).AddDays(1), calendar).Days);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Constructor_ShouldSupportFirstDate_WhenHijriAdjustmentIsNotNegative(int adjustment)
+    {
+        var calendar = new HijriCalendar { HijriAdjustment = adjustment };
+        var start = calendar.MinSupportedDateTime;
+
+        var sut = new DateSpan(start, calendar.AddMonths(start, 13), calendar);
+
+        Assert.Equal(1, sut.Years);
+        Assert.Equal(13, sut.Months);
+        Assert.Equal(13, sut.TotalMonths);
+    }
+
+    [Theory]
+    [InlineData(100, 28)]
+    [InlineData(1900, 28)]
+    [InlineData(1900, 29)]
+    [InlineData(2000, 29)]
+    public void Months_ShouldFollowCalendar_WhenFebruaryOfJulianCenturyYearEnds(int year, int endDay)
+    {
+        var calendar = new JulianCalendar(); // AddMonths ends February of such a year a day early before .NET 12, https://github.com/dotnet/runtime/pull/138360; either result is valid here
+        var start = calendar.ToDateTime(year, 1, 31, 0, 0, 0, 0);
+        var end = calendar.ToDateTime(year, 2, endDay, 0, 0, 0, 0);
+
+        var sut = new DateSpan(start, end, calendar);
+
+        Assert.Equal(calendar.AddMonths(start, 1) <= end ? 1 : 0, sut.Months);
+        Assert.Equal((end - start).Ticks, sut.Ticks);
+    }
+
     public static IEnumerable<object[]> GetCalendars()
     {
         yield return new object[] { (Func<Calendar>)(() => new ChineseLunisolarCalendar()) };
@@ -938,7 +1128,7 @@ public class DateSpanTest : Test
         yield return new object[] { (Func<Calendar>)(() => new TaiwanLunisolarCalendar()) };
         yield return new object[] { (Func<Calendar>)(() => new GregorianCalendar()) };
         yield return new object[] { (Func<Calendar>)(() => new HebrewCalendar()) };
-        yield return new object[] { (Func<Calendar>)(() => new HijriCalendar()) };
+        yield return new object[] { (Func<Calendar>)(() => new HijriCalendar { HijriAdjustment = 0 }) }; // otherwise a setting of the operating system
         yield return new object[] { (Func<Calendar>)(() => new JapaneseCalendar()) };
         yield return new object[] { (Func<Calendar>)(() => new JulianCalendar()) };
         yield return new object[] { (Func<Calendar>)(() => new KoreanCalendar()) };
@@ -1025,6 +1215,11 @@ public class DateSpanTest : Test
         return 1461 * (date.Year + 4800 + a) / 4 + 367 * (date.Month - 2 - 12 * a) / 12 - 3 * ((date.Year + 4900 + a) / 100) / 4 + date.Day - 32075;
     }
 
+    private static DateTime ParseDate(string value)
+    {
+        return DateTime.ParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+    }
+
     private static Calendar CreateCalendar(string assemblyName)
     {
         var assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(assemblyName), AssemblyBuilderAccess.Run);
@@ -1043,6 +1238,48 @@ public class DateSpanTest : Test
         {
             return time.AddDays(years * 364);
         }
+    }
+
+    private sealed class FailingCalendar : GregorianCalendar
+    {
+        private readonly Func<int, bool> _fails;
+        private readonly Exception _exception;
+
+        public FailingCalendar(Func<int, bool> fails, Exception exception)
+        {
+            _fails = fails;
+            _exception = exception;
+        }
+
+        public override DateTime AddMonths(DateTime time, int months)
+        {
+            return _fails(months) ? throw _exception : base.AddMonths(time, months);
+        }
+    }
+
+    private sealed class ThirtyDayMonthCalendar : PersianCalendar // has months and years of its own
+    {
+        public override DateTime AddMonths(DateTime time, int months)
+        {
+            return time.AddDays(months * 30);
+        }
+
+        public override DateTime AddYears(DateTime time, int years)
+        {
+            return time.AddDays(years * 360);
+        }
+    }
+
+    private sealed class DerivedJapaneseCalendar : JapaneseCalendar
+    {
+    }
+
+    private sealed class DerivedTaiwanCalendar : TaiwanCalendar
+    {
+    }
+
+    private sealed class DerivedJulianCalendar : JulianCalendar
+    {
     }
 
     private sealed class SingleYearCalendar : GregorianCalendar // supports 2021 only

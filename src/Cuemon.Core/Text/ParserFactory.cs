@@ -362,8 +362,7 @@ public static class ParserFactory
                         case UriScheme.NetTcp:
                         case UriScheme.News:
                         case UriScheme.Nntp:
-                            var validUriScheme = StringFactory.CreateUriScheme(scheme);
-                            isValid = input.StartsWith(validUriScheme, StringComparison.OrdinalIgnoreCase);
+                            isValid = HasUriScheme(input, scheme);
                             break;
                         default:
                             throw new InvalidEnumArgumentException(nameof(setup), (int)scheme, typeof(UriScheme));
@@ -374,6 +373,14 @@ public static class ParserFactory
             if (!isValid || !Uri.TryCreate(input, options.Kind, out var result)) { throw new ArgumentException("The specified input is not a valid URI.", nameof(input)); }
             return result;
         });
+    }
+
+    private static bool HasUriScheme(string input, UriScheme scheme)
+    {
+        var validUriScheme = StringFactory.CreateUriScheme(scheme);
+        return input.Length > validUriScheme.Length
+               && input[validUriScheme.Length] == ':'
+               && input.StartsWith(validUriScheme, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

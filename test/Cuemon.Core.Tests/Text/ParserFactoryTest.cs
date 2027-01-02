@@ -243,4 +243,68 @@ public class ParserFactoryTest : Test
         Assert.Throws<ArgumentException>(() => ParserFactory.FromEnum().Parse<VerticalDirection>("Invalid"));
         Assert.Throws<OverflowException>(() => ParserFactory.FromEnum().Parse<VerticalDirection>($"{long.MaxValue}"));
     }
+
+    [Theory]
+    [InlineData("https://www.cuemon.net/", UriScheme.Http)]
+    [InlineData("http://www.cuemon.net/", UriScheme.Https)]
+    [InlineData("httpfoo://www.cuemon.net/", UriScheme.Http)]
+    [InlineData("ftps://ftp.cuemon.net/", UriScheme.Ftp)]
+    [InlineData("custom://www.cuemon.net/", UriScheme.Http)]
+    [InlineData("http://www.cuemon.net/", UriScheme.Undefined)]
+    public void FromUri_ShouldThrowArgumentException_WhenSchemeOnlyStartsWithSpecifiedScheme(string value, UriScheme scheme)
+    {
+        Assert.Throws<ArgumentException>(() => ParserFactory.FromUri().Parse(value, o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(scheme);
+        }));
+        Assert.False(ParserFactory.FromUri().TryParse(value, out _, o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(scheme);
+        }));
+    }
+
+    [Fact]
+    public void FromUri_ShouldPreserveDefaultsCasingCombinationsAndRelativeUris()
+    {
+        Assert.Equal(new Uri("http://www.cuemon.net/"), ParserFactory.FromUri().Parse("http://www.cuemon.net/"));
+        Assert.Equal(new Uri("https://www.cuemon.net/"), ParserFactory.FromUri().Parse("https://www.cuemon.net/"));
+        Assert.Equal(new Uri("http://www.cuemon.net/"), ParserFactory.FromUri().Parse("HTTP://www.cuemon.net/", o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(UriScheme.Http);
+        }));
+        Assert.Equal(new Uri("https://www.cuemon.net/"), ParserFactory.FromUri().Parse("Https://www.cuemon.net/", o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(UriScheme.Https);
+        }));
+        Assert.Equal(new Uri("mailto:someone@example.com"), ParserFactory.FromUri().Parse("mailto:someone@example.com", o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(UriScheme.Mailto);
+        }));
+        Assert.Equal(new Uri("file:///C:/temp/file.txt"), ParserFactory.FromUri().Parse("file:///C:/temp/file.txt", o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(UriScheme.File);
+        }));
+        Assert.Equal(new Uri("net.tcp://localhost/service"), ParserFactory.FromUri().Parse("net.tcp://localhost/service", o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(UriScheme.NetTcp);
+        }));
+        Assert.Equal(new Uri("https://www.cuemon.net/"), ParserFactory.FromUri().Parse("https://www.cuemon.net/", o =>
+        {
+            o.Schemes.Clear();
+            o.Schemes.Add(UriScheme.Http);
+            o.Schemes.Add(UriScheme.Https);
+        }));
+        Assert.Equal(new Uri("/relative/path", UriKind.Relative), ParserFactory.FromUri().Parse("/relative/path", o =>
+        {
+            o.Kind = UriKind.Relative;
+            o.Schemes.Clear();
+        }));
+    }
 }

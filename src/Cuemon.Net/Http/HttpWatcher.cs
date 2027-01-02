@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -70,6 +71,16 @@ public class HttpWatcher : Watcher
     /// Handles the signaling of this <see cref="HttpWatcher"/>.
     /// </summary>
     /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <exception cref="HttpRequestException">
+    /// The HTTP request failed or returned a non-success status code other than <see cref="HttpStatusCode.NotModified"/>.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// <see cref="ReadResponseBody"/> is <c>false</c> and a successful response contained neither a <c>Last-Modified</c> nor an <c>ETag</c> header.
+    /// </exception>
+    /// <remarks>
+    /// Responses with status code <see cref="HttpStatusCode.NotModified"/> (304) are treated as successful and unchanged without raising <see cref="Watcher.Changed"/> or altering the last known state.
+    /// <para>Any other non-success status code (including <see cref="HttpStatusCode.NotFound"/> and <see cref="HttpStatusCode.Gone"/>) throws an <see cref="HttpRequestException"/> before content or headers are inspected, leaving <see cref="Checksum"/>, <see cref="Watcher.UtcLastModified"/>, and the last known baseline intact.</para>
+    /// </remarks>
     protected override async Task HandleSignalingAsync()
     {
         await _asyncLocker.WaitAsync().ConfigureAwait(false);
@@ -99,6 +110,8 @@ public class HttpWatcher : Watcher
     {
         using (var response = await manager.HttpGetAsync(Location).ConfigureAwait(false))
         {
+            if (!ShouldProcessResponse(response)) { return; }
+
             var currentChecksum = HashFactory().ComputeHash(await response.Content.ReadAsStreamAsync().ConfigureAwait(false)).ToHexadecimalString();
 
             Checksum ??= currentChecksum;
@@ -115,7 +128,9 @@ public class HttpWatcher : Watcher
     {
         using (var response = await manager.HttpHeadAsync(Location).ConfigureAwait(false))
         {
-            var utcLastModified = response.Content.Headers.LastModified?.UtcDateTime;
+            if (!ShouldProcessResponse(response)) { return; }
+
+            var utcLastModified = response.Content?.Headers.LastModified?.UtcDateTime;
             var etag = response.Headers.ETag;
             var hasUtcLastModified = utcLastModified.HasValue;
             var hasEntityTag = !string.IsNullOrEmpty(etag?.Tag);
@@ -133,5 +148,12 @@ public class HttpWatcher : Watcher
             LastModified = hasChanged ? utcLastModified : utcLastModified ?? LastModified; // a header missing from a changed resource belongs to the previous version, and must not be compared again
             EntityTag = hasChanged ? currentEntityTag : currentEntityTag ?? EntityTag;
         }
+    }
+
+    private static bool ShouldProcessResponse(HttpResponseMessage response)
+    {
+        if (response.StatusCode == HttpStatusCode.NotModified) { return false; }
+        response.EnsureSuccessStatusCode();
+        return true;
     }
 }

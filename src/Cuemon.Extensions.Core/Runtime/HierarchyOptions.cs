@@ -54,7 +54,8 @@ public class HierarchyOptions : IParameterObject
         };
         SkipProperty = property =>
         {
-            return (property.PropertyType.GetTypeInfo().IsMarshalByRef ||
+            return (property.DeclaringType == typeof(Guid) || // Variant and Version as of .NET 9; a Guid is a single value
+                    property.PropertyType.GetTypeInfo().IsMarshalByRef ||
                     property.PropertyType.GetTypeInfo().IsSubclassOf(typeof(Delegate)) ||
                     property.Name.Equals("SyncRoot", StringComparison.Ordinal) ||
                     property.Name.Equals("IsReadOnly", StringComparison.Ordinal) ||
@@ -87,6 +88,7 @@ public class HierarchyOptions : IParameterObject
     /// Gets or sets the maximum amount of times an object is allowed to make circular calls. Default is 2.
     /// </summary>
     /// <value>The maximum amount of times an object is allowed to make circular calls.</value>
+    /// <remarks>Only an object that is referenced by one of its own descendants makes a circular call. An object that is shared by several properties is solely limited by <see cref="MaxDepth"/>.</remarks>
     public int MaxCircularCalls
     {
         get => _maxCircularCalls;

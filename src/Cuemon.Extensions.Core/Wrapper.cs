@@ -67,8 +67,21 @@ public static class Wrapper
                     case "URI":
                         return wrapper.InstanceAs<Uri>().OriginalString;
                     default:
-                        return wrapper.Instance.ToString();
+                        return wrapper.Instance is IFormattable formattable ? formattable.ToString(GetFormat(wrapper.InstanceType), CultureInfo.InvariantCulture) : wrapper.Instance.ToString();
                 }
+        }
+    }
+
+    private static string GetFormat(Type type)
+    {
+        switch (type.FullName)
+        {
+            case "System.DateTimeOffset":
+            case "System.DateOnly": // not part of .NET Standard 2.0, but can be used by a consumer of that assembly
+            case "System.TimeOnly":
+                return "O";
+            default:
+                return null;
         }
     }
 }

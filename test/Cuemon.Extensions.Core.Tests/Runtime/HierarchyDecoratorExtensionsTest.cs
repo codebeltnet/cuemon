@@ -23,8 +23,10 @@ public class HierarchyDecoratorExtensionsTest : Test
         var allNodes = Decorator.Enclose(childOne).FlattenAll().ToList();
 
         Assert.Same(root, Decorator.Enclose(grandchild).Root());
-        Assert.Equal(new[] { "root", "child-one" }, ancestors);
+        Assert.Equal(new[] { "root", "child-one", "grandchild" }, ancestors);
+        Assert.Equal(new[] { "root" }, Decorator.Enclose(root).AncestorsAndSelf().Select(h => h.Instance));
         Assert.Equal(4, descendants.Count);
+        Assert.Equal(new[] { "grandchild", "child-one", "child-two", "root" }, descendants.Select(h => h.Instance));
         Assert.Contains(root, descendants);
         Assert.Contains(childOne, descendants);
         Assert.Contains(grandchild, descendants);
@@ -128,6 +130,56 @@ public class HierarchyDecoratorExtensionsTest : Test
         Assert.Equal(guid, guidDictionary["id"]);
         Assert.Equal(timestamp, dateTimeDictionary["timestamp"]);
         Assert.Equal(0, unsupportedDictionary.Count);
+    }
+
+    [Fact]
+    public void UseCollection_ShouldConvertSimpleValues_WhenTypeIsNotPrimitive()
+    {
+        Assert.Equal(new[] { 1, 2 }, Decorator.Enclose(BuildItemHierarchy("1", "2")).UseCollection(typeof(int)).Cast<int>());
+        Assert.Equal(new int?[] { 1, null }, Decorator.Enclose(BuildItemHierarchy("1", "")).UseCollection(typeof(int?)).Cast<int?>());
+        Assert.Equal(new[] { DayOfWeek.Friday }, Decorator.Enclose(BuildItemHierarchy("Friday")).UseCollection(typeof(DayOfWeek)).Cast<DayOfWeek>());
+        Assert.Equal(new[] { TimeSpan.FromMinutes(90), TimeSpan.FromMinutes(90) }, Decorator.Enclose(BuildItemHierarchy("01:30:00", "PT1H30M")).UseCollection(typeof(TimeSpan)).Cast<TimeSpan>());
+        Assert.Equal(new[] { new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.FromHours(2)) }, Decorator.Enclose(BuildItemHierarchy("2024-01-02T03:04:05+02:00")).UseCollection(typeof(DateTimeOffset)).Cast<DateTimeOffset>());
+
+        var timestamp = Decorator.Enclose(BuildItemHierarchy("2024-01-02T03:04:05Z")).UseCollection(typeof(DateTime)).Cast<DateTime>().Single();
+        Assert.Equal(new DateTime(2024, 1, 2, 3, 4, 5), timestamp);
+        Assert.Equal(DateTimeKind.Utc, timestamp.Kind);
+    }
+
+    [Theory]
+    [InlineData(typeof(List<int>))]
+    [InlineData(typeof(KeyValuePair<string, int>))]
+    public void UseCollection_ShouldReturnEmptyCollection_WhenTypeCannotBeConvertedFromString(Type valueType)
+    {
+        Assert.Empty(Decorator.Enclose(BuildItemHierarchy("1")).UseCollection(valueType));
+    }
+
+    [Fact]
+    public void UseFormatters_ShouldNotDependOnCurrentCulture_WhenValueIsNotText()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("da-DK");
+
+            Assert.Equal(42.5m, Decorator.Enclose(BuildDataPairHierarchy(new DataPair("Amount", 42.5, typeof(double)))).UseDecimalFormatter());
+            Assert.Equal("42.5", Decorator.Enclose(BuildDataPairHierarchy(new DataPair("Text", 42.5, typeof(double)))).UseStringFormatter());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    private static IHierarchy<DataPair> BuildItemHierarchy(params string[] values)
+    {
+        var hierarchy = new Hierarchy<DataPair>();
+        hierarchy.Add(new DataPair("Items", null, typeof(string)));
+        foreach (var value in values)
+        {
+            hierarchy.Add(new DataPair("Item", value, typeof(string)));
+        }
+        return hierarchy;
     }
 
     private static Hierarchy<string> BuildStringHierarchy(out IHierarchy<string> childOne, out IHierarchy<string> grandchild, out IHierarchy<string> childTwo)

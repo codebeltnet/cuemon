@@ -51,6 +51,10 @@ public sealed class Hierarchy<T> : Wrapper<T>, IHierarchy<T>
 
     private IHierarchy<T> Parent { get; set; }
 
+    private Hierarchy<T> Origin { get; set; }
+
+    private int NodeCount { get; set; }
+
     /// <summary>
     /// Gets the node at the specified index.
     /// </summary>
@@ -135,6 +139,8 @@ public sealed class Hierarchy<T> : Wrapper<T>, IHierarchy<T>
             IsNew = false;
             Index = 0;
             MemberReference = member;
+            Origin = this;
+            NodeCount = 1;
             return this;
         }
 
@@ -144,19 +150,13 @@ public sealed class Hierarchy<T> : Wrapper<T>, IHierarchy<T>
             InstanceType = instanceType,
             Parent = this,
             Depth = Depth + 1,
-            Index = CalculateIndex(this),
+            Index = Origin.NodeCount++,
+            Origin = Origin,
             IsNew = false,
             MemberReference = member
         };
         Children.Add(Children.Count, child);
         return child;
-    }
-
-    private static int CalculateIndex(Hierarchy<T> newItem)
-    {
-        var rootItem = Decorator.Enclose(newItem).Root();
-        var allItems = Decorator.Enclose(rootItem).DescendantsAndSelf();
-        return allItems.Count();
     }
 
     /// <summary>
@@ -210,9 +210,6 @@ public sealed class Hierarchy<T> : Wrapper<T>, IHierarchy<T>
 /// </summary>
 public static class Hierarchy
 {
-    private const string CircularReferenceKey = "circularReference";
-    private const string IndexKey = "index";
-
     /// <summary>
     /// Retrieves all nodes that match the conditions defined by the function delegate <paramref name="match"/>.
     /// </summary>
@@ -220,10 +217,11 @@ public static class Hierarchy
     /// <param name="hierarchy">The <see cref="IHierarchy{T}"/> implementation to perform the operation upon.</param>
     /// <param name="match">The function delegate that defines the conditions of the nodes to search for.</param>
     /// <returns>An <see cref="IEnumerable{T}"/> sequence containing all nodes that match the conditions defined by the specified predicate, if found.</returns>
+    /// <remarks>The search includes <paramref name="hierarchy"/> and all of its descendants. Child nodes are returned before their parent; siblings are returned in the order they were added.</remarks>
     public static IEnumerable<IHierarchy<T>> Find<T>(IHierarchy<T> hierarchy, Func<IHierarchy<T>, bool> match)
     {
         Validator.ThrowIfNull(match);
-        return DescendantsAndSelf(hierarchy).Where(match);
+        return Decorator.Enclose(hierarchy).Find(match);
     }
 
     /// <summary>
@@ -235,70 +233,61 @@ public static class Hierarchy
     /// <exception cref="ArgumentNullException">
     /// <paramref name="source"/> is null.
     /// </exception>
+    /// <remarks>
+    /// Objects are identified by reference; value types are identified by equality.<br/>
+    /// An object that is shared by several properties is traversed every time it is referenced. Only an object that is referenced by one of its own descendants, including <paramref name="source"/>, is subject to <see cref="HierarchyOptions.MaxCircularCalls"/>.<br/>
+    /// Objects that are shared at many levels, or that refer to each other, can produce a hierarchy that is considerably larger than the number of objects; consider a lower <see cref="HierarchyOptions.MaxDepth"/> for such objects.
+    /// </remarks>
     public static IHierarchy<object> GetObjectHierarchy(object source, Action<HierarchyOptions> setup = null)
     {
         Validator.ThrowIfNull(source);
         var options = Patterns.Configure(setup);
-        IDictionary<int, int> referenceSafeguards = new Dictionary<int, int>();
-        var stack = new Stack<Wrapper<object>>();
-
-        var index = 0;
-        var maxCircularCalls = options.MaxCircularCalls;
-
-        var current = new Wrapper<object>(source);
-        current.Data.Add(IndexKey, index);
-        stack.Push(current);
+        var stack = new Stack<IHierarchy<object>>();
 
         var result = new Hierarchy<object>();
-        result.Add(source);
+        stack.Push(result.Add(source));
 
         while (stack.Count != 0)
         {
-            current = stack.Pop();
+            var current = stack.Pop();
             var currentType = current.Instance.GetType();
             if (options.SkipPropertyType(currentType))
             {
-                if (index == 0) { continue; }
-                index++;
-                result[(int)current.Data[IndexKey]].Add(current.Instance, current.MemberReference);
+                if (current.HasParent) { current.Add(current.Instance, (MemberInfo)null); }
                 continue;
             }
 
             foreach (var property in currentType.GetProperties(options.ReflectionRules))
             {
                 if (options.SkipProperty(property)) { continue; }
-                if (!property.CanRead) { continue; }
-                if (Decorator.Enclose(currentType).HasEnumerableImplementation())
-                {
-                    if (property.GetIndexParameters().Length > 0) { continue; }
-                    if (Decorator.Enclose(currentType).HasDictionaryImplementation() && (property.Name == "Keys" || property.Name == "Values")) { continue; }
-                }
+                if (!property.CanRead || property.GetIndexParameters().Length > 0) { continue; } // an indexer has no value of its own
+                if (Decorator.Enclose(currentType).HasDictionaryImplementation() && (property.Name == "Keys" || property.Name == "Values")) { continue; }
 
                 var propertyValue = options.ValueResolver(current.Instance, property);
                 if (propertyValue == null) { continue; }
-                index++;
-                result[(int)current.Data[IndexKey]].Add(propertyValue, property);
-                if (Decorator.Enclose(property.PropertyType).IsComplex())
+                var node = current.Add(propertyValue, property);
+                if (Decorator.Enclose(property.PropertyType).IsComplex() && node.Depth < options.MaxDepth && CountCircularCalls(node) <= options.MaxCircularCalls)
                 {
-                    var circularCalls = 0;
-                    if (current.Data.TryGetValue(CircularReferenceKey, out var circularCallsValue))
-                    {
-                        circularCalls = (int)circularCallsValue;
-                    }
-                    var safetyHashCode = propertyValue.GetHashCode();
-                    if (!referenceSafeguards.TryGetValue(safetyHashCode, out var calls)) { referenceSafeguards.Add(safetyHashCode, 0); }
-                    if (calls <= maxCircularCalls && result[index].Depth < options.MaxDepth)
-                    {
-                        referenceSafeguards[safetyHashCode]++;
-                        var wrapper = new Wrapper<object>(propertyValue);
-                        wrapper.Data.Add(IndexKey, index);
-                        wrapper.Data.Add(CircularReferenceKey, circularCalls + 1);
-                        stack.Push(wrapper);
-                    }
+                    stack.Push(node);
                 }
             }
         }
         return result;
+    }
+
+    private static int CountCircularCalls(IHierarchy<object> node)
+    {
+        var calls = 0;
+        for (var ancestor = node.GetParent(); ancestor != null; ancestor = ancestor.GetParent())
+        {
+            if (IsSameInstance(ancestor.Instance, node.Instance)) { calls++; }
+        }
+        return calls;
+    }
+
+    private static bool IsSameInstance(object x, object y)
+    {
+        return ReferenceEquals(x, y) || (x is ValueType && x.GetType() == y.GetType() && x.Equals(y)); // every read of a value type is boxed anew
     }
 
     /// <summary>

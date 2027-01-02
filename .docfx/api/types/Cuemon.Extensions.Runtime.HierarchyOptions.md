@@ -6,6 +6,10 @@ example:
 
 The following example demonstrates how to configure <see cref="Cuemon.Extensions.Runtime.HierarchyOptions"/> to control the depth of object hierarchy traversal and skip specific properties.
 
+`MaxDepth` (default 10) limits how deep every branch is traversed. `MaxCircularCalls` (default 0) limits how many times the content of an object is repeated when one of its own descendants refers back to it; this includes the source of the hierarchy, and it is counted for each branch. An object that several properties share, without referring back to itself, is included in full every time.
+
+Before version 11.1.0 the default of `MaxCircularCalls` was 2. Setting it to 2 is still supported, but does not restore the earlier result, because calls were then counted across the entire hierarchy and the source was not counted. Objects that refer to each other can produce a considerably larger hierarchy with a higher value, and neither option limits the total number of nodes.
+
 ```csharp
 // Program.cs
 using System;

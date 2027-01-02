@@ -4,7 +4,7 @@ example:
 - *content
 ---
 
-`HierarchyDecoratorExtensions` provides extension methods on `Decorator.Enclose` for navigating, replacing, and materializing hierarchy trees built from `Hierarchy<T>` nodes. This example builds a three-level string hierarchy (`root` → `child-one` → `grandchild`) and demonstrates root navigation, ancestor/descendant/sibling traversal, node replacement, and `DataPair` value extraction using typed formatters like `UseConvertibleFormatter`, `UseDateTimeFormatter`, and `UseGuidFormatter`. Key steps include using `Decorator.Enclose` to call methods such as `Root()`, `AncestorsAndSelf()`, `Replace()`, and `UseCollection()`. Console output confirms the root node name (`"root"`), ancestor chain (`"root > child-one"`), and typed values extracted from `DataPair` nodes.
+`HierarchyDecoratorExtensions` provides extension methods on `Decorator.Enclose` for navigating, replacing, and materializing hierarchy trees built from `Hierarchy<T>` nodes. This example builds a three-level string hierarchy (`root` → `child-one` → `grandchild`) and demonstrates root navigation, ancestor/descendant/sibling traversal, node replacement, and `DataPair` value extraction using typed formatters like `UseConvertibleFormatter`, `UseDateTimeFormatter`, and `UseGuidFormatter`. Key steps include using `Decorator.Enclose` to call methods such as `Root()`, `AncestorsAndSelf()`, `Replace()`, and `UseCollection()`. Console output confirms the root node name (`"root"`), ancestor chain (`"root > child-one > grandchild"`), and typed values extracted from `DataPair` nodes.
 
 ```csharp
 // Program.cs

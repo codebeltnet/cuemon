@@ -21,7 +21,7 @@ public class HierarchyOptionsTest : Test
         var capacityProperty = typeof(List<int>).GetProperty(nameof(List<int>.Capacity));
 
         Assert.Equal(10, sut.MaxDepth);
-        Assert.Equal(2, sut.MaxCircularCalls);
+        Assert.Equal(0, sut.MaxCircularCalls);
         Assert.NotNull(sut.ReflectionRules);
         Assert.NotNull(sut.SkipPropertyType);
         Assert.NotNull(sut.SkipProperty);

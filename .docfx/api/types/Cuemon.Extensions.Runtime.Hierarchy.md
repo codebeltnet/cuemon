@@ -6,6 +6,8 @@ example:
 
 The following example demonstrates how to build and traverse a hierarchical tree structure using `Hierarchy`. It shows adding nodes, printing paths, searching for nodes with `Find`, and generating an object hierarchy from an anonymous type.
 
+`GetObjectHierarchy` includes an object in full every time it is referenced, but by default does not repeat the content of an object that one of its own descendants refers back to. Objects that are shared at many levels, or that refer to each other, can therefore produce far more nodes than there are objects; use `HierarchyOptions.MaxDepth` to limit the depth of such graphs.
+
 ```csharp
 // Program.cs
 using System;

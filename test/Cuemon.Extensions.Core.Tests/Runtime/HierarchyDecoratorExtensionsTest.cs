@@ -23,8 +23,10 @@ public class HierarchyDecoratorExtensionsTest : Test
         var allNodes = Decorator.Enclose(childOne).FlattenAll().ToList();
 
         Assert.Same(root, Decorator.Enclose(grandchild).Root());
-        Assert.Equal(new[] { "root", "child-one" }, ancestors);
+        Assert.Equal(new[] { "root", "child-one", "grandchild" }, ancestors);
+        Assert.Equal(new[] { "root" }, Decorator.Enclose(root).AncestorsAndSelf().Select(h => h.Instance));
         Assert.Equal(4, descendants.Count);
+        Assert.Equal(new[] { "grandchild", "child-one", "child-two", "root" }, descendants.Select(h => h.Instance));
         Assert.Contains(root, descendants);
         Assert.Contains(childOne, descendants);
         Assert.Contains(grandchild, descendants);
@@ -130,6 +132,164 @@ public class HierarchyDecoratorExtensionsTest : Test
         Assert.Equal(0, unsupportedDictionary.Count);
     }
 
+    [Fact]
+    public void UseCollection_ShouldConvertSimpleValues_WhenTypeIsNotPrimitive()
+    {
+        Assert.Equal(new[] { 1, 2 }, Decorator.Enclose(BuildItemHierarchy("1", "2")).UseCollection(typeof(int)).Cast<int>());
+        Assert.Equal(new int?[] { 1, null }, Decorator.Enclose(BuildItemHierarchy("1", "")).UseCollection(typeof(int?)).Cast<int?>());
+        Assert.Equal(new[] { DayOfWeek.Friday }, Decorator.Enclose(BuildItemHierarchy("Friday")).UseCollection(typeof(DayOfWeek)).Cast<DayOfWeek>());
+        Assert.Equal(new[] { TimeSpan.FromMinutes(90), TimeSpan.FromMinutes(90) }, Decorator.Enclose(BuildItemHierarchy("01:30:00", "PT1H30M")).UseCollection(typeof(TimeSpan)).Cast<TimeSpan>());
+        Assert.Equal(new[] { new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.FromHours(2)) }, Decorator.Enclose(BuildItemHierarchy("2024-01-02T03:04:05+02:00")).UseCollection(typeof(DateTimeOffset)).Cast<DateTimeOffset>());
+
+        var timestamp = Decorator.Enclose(BuildItemHierarchy("2024-01-02T03:04:05Z")).UseCollection(typeof(DateTime)).Cast<DateTime>().Single();
+        Assert.Equal(new DateTime(2024, 1, 2, 3, 4, 5), timestamp);
+        Assert.Equal(DateTimeKind.Utc, timestamp.Kind);
+    }
+
+    [Fact]
+    public void UseCollection_ShouldPreserveTimestampPrecisionAndKind_WhenValuesAreTyped()
+    {
+        var utcTimestamp = new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc).AddTicks(1234567);
+        var offsetTimestamp = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.FromHours(2)).AddTicks(1234567);
+
+        var nullableDateTimes = Decorator.Enclose(BuildRawItemHierarchy(utcTimestamp, null)).UseCollection(typeof(DateTime?)).Cast<DateTime?>().ToArray();
+        Assert.Equal(2, nullableDateTimes.Length);
+        Assert.Equal(utcTimestamp, nullableDateTimes[0]);
+        Assert.Equal(DateTimeKind.Utc, nullableDateTimes[0].Value.Kind);
+        Assert.Null(nullableDateTimes[1]);
+
+        var typedOffsets = Decorator.Enclose(BuildRawItemHierarchy(offsetTimestamp)).UseCollection(typeof(DateTimeOffset)).Cast<DateTimeOffset>().ToArray();
+        Assert.Single(typedOffsets);
+        Assert.Equal(offsetTimestamp, typedOffsets[0]);
+        Assert.Equal(TimeSpan.FromHours(2), typedOffsets[0].Offset);
+
+        var nullableOffsets = Decorator.Enclose(BuildRawItemHierarchy(offsetTimestamp, null)).UseCollection(typeof(DateTimeOffset?)).Cast<DateTimeOffset?>().ToArray();
+        Assert.Equal(2, nullableOffsets.Length);
+        Assert.Equal(offsetTimestamp, nullableOffsets[0]);
+        Assert.Equal(TimeSpan.FromHours(2), nullableOffsets[0].Value.Offset);
+        Assert.Null(nullableOffsets[1]);
+
+        var utcDateTimeAsOffset = Decorator.Enclose(BuildRawItemHierarchy(utcTimestamp)).UseCollection(typeof(DateTimeOffset)).Cast<DateTimeOffset>().Single();
+        Assert.Equal(utcTimestamp, utcDateTimeAsOffset.UtcDateTime);
+        Assert.Equal(TimeSpan.Zero, utcDateTimeAsOffset.Offset);
+        Assert.Equal(utcTimestamp.Ticks, utcDateTimeAsOffset.UtcTicks);
+
+        var parsedOffset = Decorator.Enclose(BuildItemHierarchy("2024-01-02T03:04:05.1234567+02:00")).UseCollection(typeof(DateTimeOffset)).Cast<DateTimeOffset>().Single();
+        Assert.Equal(offsetTimestamp, parsedOffset);
+        Assert.Equal(TimeSpan.FromHours(2), parsedOffset.Offset);
+
+        var parsedDuration = Decorator.Enclose(BuildRawItemHierarchy(new DateTime(2024, 1, 2, 1, 30, 0, DateTimeKind.Unspecified))).UseCollection(typeof(TimeSpan)).Cast<TimeSpan>().Single();
+        Assert.Equal(TimeSpan.FromMinutes(90), parsedDuration);
+
+        var whitespaceDate = Decorator.Enclose(BuildItemHierarchy(" ")).UseCollection(typeof(DateTime)).Cast<DateTime>().Single();
+        Assert.Equal(DateTime.MinValue, whitespaceDate);
+#if NET
+        var parsedDateOnly = Decorator.Enclose(BuildRawItemHierarchy(new DateTime(2024, 1, 2, 0, 0, 0, DateTimeKind.Unspecified))).UseCollection(typeof(DateOnly)).Cast<DateOnly>().Single();
+        Assert.Equal(new DateOnly(2024, 1, 2), parsedDateOnly);
+
+        var parsedTimeOnly = Decorator.Enclose(BuildRawItemHierarchy(new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Unspecified).AddTicks(1234567))).UseCollection(typeof(TimeOnly)).Cast<TimeOnly>().Single();
+        Assert.Equal(new TimeOnly(3, 4, 5).Add(TimeSpan.FromTicks(1234567)), parsedTimeOnly);
+#endif
+    }
+
+    [Fact]
+    public void UseCollection_ShouldHandleNullStringRepresentationAndUnsupportedDateTimeTargets_WhenConvertingValues()
+    {
+        var nullTextHierarchy = BuildRawItemHierarchy(new NullToStringValue());
+        Assert.Equal(new TimeSpan?[] { null }, Decorator.Enclose(nullTextHierarchy).UseCollection(typeof(TimeSpan?)).Cast<TimeSpan?>().ToArray());
+        Assert.Throws<FormatException>(() => Decorator.Enclose(nullTextHierarchy).UseCollection(typeof(TimeSpan)).Cast<TimeSpan>().ToArray());
+
+        var timestampHierarchy = BuildRawItemHierarchy(new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        Assert.Throws<FormatException>(() => Decorator.Enclose(timestampHierarchy).UseCollection(typeof(Guid?)).Cast<Guid?>().ToArray());
+    }
+
+    [Fact]
+    public void UseCollection_ShouldPreserveDigitsAsCharacters_WhenValuesAreParsedAsBytes()
+    {
+        var chars = Decorator.Enclose(BuildRawItemHierarchy((byte)5, (byte)0, "a")).UseCollection(typeof(char)).Cast<char>().ToArray();
+        Assert.Equal(new[] { '5', '0', 'a' }, chars);
+
+        var nullableChars = Decorator.Enclose(BuildRawItemHierarchy((byte)5, (byte)0, null)).UseCollection(typeof(char?)).Cast<char?>().ToArray();
+        Assert.Equal(new char?[] { '5', '0', null }, nullableChars);
+    }
+
+    [Fact]
+    public void UseCollection_ShouldReadNestedConvertibleChildren_WhenTypeIsNullablePrimitive()
+    {
+        var intHierarchy = new Hierarchy<DataPair>();
+        intHierarchy.Add(new DataPair("Items", null, typeof(string)));
+        intHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Int32", (byte)42, typeof(byte)));
+        intHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Int32", "84", typeof(string)));
+        var attributedItem = intHierarchy.Add(new DataPair("Item", null, typeof(string)));
+        attributedItem.Add(new DataPair("Boolean", true, typeof(bool)));
+        attributedItem.Add(new DataPair("Int32", (byte)99, typeof(byte)));
+        intHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Boolean", true, typeof(bool)));
+        intHierarchy.Add(new DataPair("Item", null, typeof(string)));
+        intHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Int32", null, typeof(string)));
+        intHierarchy.Add(new DataPair("Item", "7", typeof(string)));
+
+        var intValues = Decorator.Enclose(intHierarchy).UseCollection(typeof(int?)).Cast<int?>().ToArray();
+        Assert.Equal(new int?[] { 42, 84, 99, null, null, null, 7 }, intValues);
+
+        var boolHierarchy = new Hierarchy<DataPair>();
+        boolHierarchy.Add(new DataPair("Items", null, typeof(string)));
+        boolHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Boolean", true, typeof(bool)));
+        boolHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Boolean", (byte)0, typeof(byte)));
+        boolHierarchy.Add(new DataPair("Item", null, typeof(string))).Add(new DataPair("Boolean", (byte)1, typeof(byte)));
+        boolHierarchy.Add(new DataPair("Item", (byte)0, typeof(byte)));
+        boolHierarchy.Add(new DataPair("Item", "", typeof(string)));
+
+        var boolValues = Decorator.Enclose(boolHierarchy).UseCollection(typeof(bool?)).Cast<bool?>().ToArray();
+        Assert.Equal(new bool?[] { true, false, true, false, null }, boolValues);
+    }
+
+    [Theory]
+    [InlineData(typeof(List<int>))]
+    [InlineData(typeof(KeyValuePair<string, int>))]
+    public void UseCollection_ShouldReturnEmptyCollection_WhenTypeCannotBeConvertedFromString(Type valueType)
+    {
+        Assert.Empty(Decorator.Enclose(BuildItemHierarchy("1")).UseCollection(valueType));
+    }
+
+    [Fact]
+    public void UseFormatters_ShouldNotDependOnCurrentCulture_WhenValueIsNotText()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("da-DK");
+
+            Assert.Equal(42.5m, Decorator.Enclose(BuildDataPairHierarchy(new DataPair("Amount", 42.5, typeof(double)))).UseDecimalFormatter());
+            Assert.Equal("42.5", Decorator.Enclose(BuildDataPairHierarchy(new DataPair("Text", 42.5, typeof(double)))).UseStringFormatter());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    private static IHierarchy<DataPair> BuildItemHierarchy(params string[] values)
+    {
+        var hierarchy = new Hierarchy<DataPair>();
+        hierarchy.Add(new DataPair("Items", null, typeof(string)));
+        foreach (var value in values)
+        {
+            hierarchy.Add(new DataPair("Item", value, typeof(string)));
+        }
+        return hierarchy;
+    }
+
+    private static IHierarchy<DataPair> BuildRawItemHierarchy(params object[] values)
+    {
+        var hierarchy = new Hierarchy<DataPair>();
+        hierarchy.Add(new DataPair("Items", null, typeof(string)));
+        foreach (var value in values)
+        {
+            hierarchy.Add(new DataPair("Item", value, value?.GetType() ?? typeof(string)));
+        }
+        return hierarchy;
+    }
+
     private static Hierarchy<string> BuildStringHierarchy(out IHierarchy<string> childOne, out IHierarchy<string> grandchild, out IHierarchy<string> childTwo)
     {
         var root = new Hierarchy<string>();
@@ -188,5 +348,13 @@ public class HierarchyDecoratorExtensionsTest : Test
         }
 
         return new DataPair("Value", value, value?.GetType() ?? typeof(object));
+    }
+
+    private sealed class NullToStringValue
+    {
+        public override string ToString()
+        {
+            return null;
+        }
     }
 }

@@ -2,8 +2,10 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Xml;
 using Cuemon.Collections.Generic;
 
 namespace Cuemon.Extensions.Runtime;
@@ -176,6 +178,7 @@ public static class HierarchyDecoratorExtensions
     /// <param name="decorator">The decorator that wraps the <see cref="IHierarchy{T}"/> to extend.</param>
     /// <param name="match">The function delegate that defines the conditions of the nodes to search for.</param>
     /// <returns>An <see cref="IEnumerable{T}"/> sequence containing all node instances that match the conditions defined by the specified predicate, if found.</returns>
+    /// <remarks>The instances of child nodes are returned before their parent; siblings are returned in the order they were added.</remarks>
     public static IEnumerable<T> FindInstance<T>(this IDecorator<IHierarchy<T>> decorator, Func<IHierarchy<T>, bool> match)
     {
         return decorator.Find(match).Select(h => h.Instance);
@@ -212,6 +215,7 @@ public static class HierarchyDecoratorExtensions
     /// <param name="decorator">The decorator that wraps the <see cref="IHierarchy{T}"/> to extend.</param>
     /// <param name="match">The function delegate that defines the conditions of the nodes to search for.</param>
     /// <returns>An <see cref="IEnumerable{T}"/> sequence containing all nodes that match the conditions defined by the specified predicate, if found.</returns>
+    /// <remarks>Child nodes are returned before their parent; siblings are returned in the order they were added.</remarks>
     public static IEnumerable<IHierarchy<T>> Find<T>(this IDecorator<IHierarchy<T>> decorator, Func<IHierarchy<T>, bool> match)
     {
         Validator.ThrowIfNull(decorator);
@@ -272,11 +276,11 @@ public static class HierarchyDecoratorExtensions
     /// <exception cref="ArgumentNullException">
     /// <paramref name="decorator"/> is null.
     /// </exception>
+    /// <remarks>The root node is returned first and the node of <paramref name="decorator"/> last.</remarks>
     public static IEnumerable<IHierarchy<T>> AncestorsAndSelf<T>(this IDecorator<IHierarchy<T>> decorator)
     {
         Validator.ThrowIfNull(decorator);
-        IList<IHierarchy<T>> result = new List<IHierarchy<T>>(Hierarchy.TraverseWhileNotNull(decorator.Inner, Hierarchy.AncestorsAndSelf));
-        return result.Count > 0 ? result.Reverse() : Arguments.Yield(decorator.Inner);
+        return Hierarchy.TraverseWhileNotNull(decorator.Inner, Hierarchy.AncestorsAndSelf).Reverse().Concat(Arguments.Yield(decorator.Inner));
     }
 
     /// <summary>
@@ -288,6 +292,7 @@ public static class HierarchyDecoratorExtensions
     /// <exception cref="ArgumentNullException">
     /// <paramref name="decorator"/> is null.
     /// </exception>
+    /// <remarks>Child nodes are returned before their parent; siblings are returned in the order they were added.</remarks>
     public static IEnumerable<IHierarchy<T>> DescendantsAndSelf<T>(this IDecorator<IHierarchy<T>> decorator)
     {
         Validator.ThrowIfNull(decorator);
@@ -369,6 +374,7 @@ public static class HierarchyDecoratorExtensions
     /// <exception cref="ArgumentNullException">
     /// <paramref name="decorator"/> is null.
     /// </exception>
+    /// <remarks>Child nodes are returned before their parent; siblings are returned in the order they were added.</remarks>
     public static IEnumerable<IHierarchy<T>> FlattenAll<T>(this IDecorator<IHierarchy<T>> decorator)
     {
         Validator.ThrowIfNull(decorator);
@@ -378,7 +384,80 @@ public static class HierarchyDecoratorExtensions
 
     private static T UseGenericConverter<T>(this IHierarchy<DataPair> hierarchy)
     {
-        return (T)TypeDescriptor.GetConverter(typeof(T)).ConvertFromInvariantString(hierarchy.Instance.Value.ToString());
+        return (T)TypeDescriptor.GetConverter(typeof(T)).ConvertFromInvariantString(Convert.ToString(hierarchy.Instance.Value, CultureInfo.InvariantCulture));
+    }
+
+    private static bool IsConvertibleNode(IHierarchy<DataPair> hierarchy)
+    {
+        return ConvertibleTypes.Any(pair => pair.Value == hierarchy.Instance.Name);
+    }
+
+    private static object ConvertValue(this IHierarchy<DataPair> hierarchy, Type valueType)
+    {
+        var underlyingType = Nullable.GetUnderlyingType(valueType);
+        var type = underlyingType ?? valueType;
+        var rawValue = ResolveRawValue(hierarchy, type);
+
+        if (rawValue == null && underlyingType != null) { return null; }
+        if (type.IsInstanceOfType(rawValue)) { return rawValue; }
+        if (rawValue is DateTime dateTime && TryConvertDateTime(dateTime, type, out var convertedDateTime)) { return convertedDateTime; }
+        if (IsConvertiblePrimitive(type, rawValue)) { return Convert.ChangeType(rawValue, type, CultureInfo.InvariantCulture); }
+
+        var text = Convert.ToString(rawValue, CultureInfo.InvariantCulture) ?? string.Empty;
+        if (underlyingType != null && string.IsNullOrEmpty(text)) { return null; }
+
+        return ConvertText(text, type);
+    }
+
+    private static object ConvertText(string text, Type type)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            if (type == typeof(DateTime)) { return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind); }
+            if (type == typeof(TimeSpan) && text.IndexOf('P') >= 0) { return XmlConvert.ToTimeSpan(text); } // ISO 8601 duration, as written by XmlWriter
+        }
+        return TypeDescriptor.GetConverter(type).ConvertFromInvariantString(text);
+    }
+
+    private static object ResolveRawValue(IHierarchy<DataPair> hierarchy, Type type)
+    {
+        var rawValue = hierarchy.Instance.Value;
+        if (hierarchy.HasChildren && type.GetTypeInfo().IsPrimitive && (rawValue == null || (rawValue is string s && s.Length == 0)))
+        {
+            return Decorator.Enclose(hierarchy).FindSingleInstance(h => h.Instance.Name == type.Name)?.Value ?? rawValue;
+        }
+        return rawValue;
+    }
+
+    private static bool TryConvertDateTime(DateTime dateTime, Type targetType, out object result)
+    {
+        if (targetType == typeof(DateTimeOffset))
+        {
+            result = new DateTimeOffset(dateTime);
+            return true;
+        }
+        if (targetType == typeof(TimeSpan))
+        {
+            result = dateTime.TimeOfDay;
+            return true;
+        }
+        if (targetType.FullName == "System.DateOnly")
+        {
+            result = TypeDescriptor.GetConverter(targetType).ConvertFromInvariantString(dateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            return true;
+        }
+        if (targetType.FullName == "System.TimeOnly")
+        {
+            result = TypeDescriptor.GetConverter(targetType).ConvertFromInvariantString(dateTime.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture));
+            return true;
+        }
+        result = null;
+        return false;
+    }
+
+    private static bool IsConvertiblePrimitive(Type type, object rawValue)
+    {
+        return type.GetTypeInfo().IsPrimitive && rawValue is IConvertible && rawValue is not string && type != typeof(char);
     }
 
     private static IEnumerable<object> ParseCollectionItem(this IEnumerable<IHierarchy<DataPair>> items, Type valueType)
@@ -386,7 +465,7 @@ public static class HierarchyDecoratorExtensions
         var valueTypeInfo = valueType.GetTypeInfo();
         if (valueTypeInfo.IsPrimitive)
         {
-            return items.Select(i => Decorator.Enclose(i).UseConvertibleFormatter());
+            return items.Select(i => Decorator.Enclose(i).Find(IsConvertibleNode).Any() ? Decorator.Enclose(i).UseConvertibleFormatter() : i.ConvertValue(valueType));
         }
 
         if (valueType == typeof(Uri))
@@ -411,7 +490,12 @@ public static class HierarchyDecoratorExtensions
 
         if (valueType == typeof(DateTime))
         {
-            return items.Select(i => Decorator.Enclose(i).UseDateTimeFormatter()).Cast<object>();
+            return items.Select(i => i.Instance.Type == typeof(DateTime) ? Decorator.Enclose(i).UseDateTimeFormatter() : i.ConvertValue(valueType));
+        }
+
+        if (!Decorator.Enclose(valueType).IsComplex() && TypeDescriptor.GetConverter(Nullable.GetUnderlyingType(valueType) ?? valueType).CanConvertFrom(typeof(string)))
+        {
+            return items.Select(i => i.ConvertValue(valueType));
         }
 
         return new List<object>();

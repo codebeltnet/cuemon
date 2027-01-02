@@ -58,7 +58,7 @@ public class DateTimeConverterTest : Test
     [InlineData("de-DE", "dd/MM/yyyy", 2021, 4, 3, "\"03.04.2021\"")]
     public void Read_ShouldHonorConfiguredFormat_AcrossCultures(string cultureName, string format, int year, int month, int day, string expectedJson)
     {
-        var culture = new CultureInfo(cultureName);
+        var culture = CultureInfo.GetCultureInfo(cultureName);
         var sut = new JsonSerializerOptions();
         sut.Converters.Add(new DateTimeConverter(format, culture));
         var expected = new DateTime(year, month, day);
@@ -73,7 +73,7 @@ public class DateTimeConverterTest : Test
     [Fact]
     public void Read_ShouldHonorLocalizedMonthNameFormat()
     {
-        var culture = new CultureInfo("fr-FR");
+        var culture = CultureInfo.GetCultureInfo("fr-FR");
         var sut = new JsonSerializerOptions();
         sut.Converters.Add(new DateTimeConverter("dd MMM yyyy", culture));
         var expected = new DateTime(2021, 4, 3);
@@ -90,7 +90,7 @@ public class DateTimeConverterTest : Test
         var originalCulture = CultureInfo.CurrentCulture;
         try
         {
-            CultureInfo.CurrentCulture = new CultureInfo("en-US");
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
             var sut = new JsonSerializerOptions();
             sut.Converters.Add(new DateTimeConverter("dd/MM/yyyy"));
             var expected = new DateTime(2021, 4, 3);
@@ -147,6 +147,8 @@ public class DateTimeConverterTest : Test
     [Theory]
     [InlineData("u")]
     [InlineData("R")]
+    [InlineData("r")]
+    [InlineData("U")]
     public void Read_ShouldPreserveUtcKind_ForUniversalStandardFormats(string format)
     {
         var sut = new JsonSerializerOptions();
@@ -158,6 +160,33 @@ public class DateTimeConverterTest : Test
 
         var actual = JsonSerializer.Deserialize<DateTime>(json, sut);
         Assert.Equal(expected, actual);
+        Assert.Equal(DateTimeKind.Utc, actual.Kind);
+    }
+
+    [Theory]
+    [InlineData("R", "\"Sat, 03 apr 2021 10:20:30 GMT\"")]
+    [InlineData("r", "\"Sat, 03 apr 2021 10:20:30 gmt\"")]
+    [InlineData("u", "\"2021-04-03 10:20:30z\"")]
+    public void Read_ShouldPreserveUtcKind_ForCaseVariedUniversalStandardFormats(string format, string json)
+    {
+        var sut = new JsonSerializerOptions();
+        sut.Converters.Add(new DateTimeConverter(format, CultureInfo.InvariantCulture));
+        var expected = new DateTime(2021, 4, 3, 10, 20, 30, DateTimeKind.Utc);
+
+        var actual = JsonSerializer.Deserialize<DateTime>(json, sut);
+        Assert.Equal(expected, actual);
+        Assert.Equal(DateTimeKind.Utc, actual.Kind);
+    }
+
+    [Fact]
+    public void Read_ShouldFallbackCleanly_WhenParsedDateIsOutsideConfiguredCalendarRange()
+    {
+        var sut = new JsonSerializerOptions();
+        sut.Converters.Add(new DateTimeConverter("dd/MM/yyyy", CultureInfo.GetCultureInfo("ar-SA")));
+
+        var actual = JsonSerializer.Deserialize<DateTime>("\"1800-04-03T10:20:30Z\"", sut);
+
+        Assert.Equal(new DateTime(1800, 4, 3, 10, 20, 30, DateTimeKind.Utc), actual);
         Assert.Equal(DateTimeKind.Utc, actual.Kind);
     }
 

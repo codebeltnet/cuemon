@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -257,6 +259,352 @@ public class HttpWatcherTest : Test
         }
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData(HttpStatusCode.InternalServerError, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.Gone, false)]
+    [InlineData(HttpStatusCode.Gone, true)]
+    [InlineData(HttpStatusCode.Found, false)]
+    [InlineData(HttpStatusCode.Found, true)]
+    public async Task HttpWatcher_ShouldThrowAndKeepBaseline_WhenResponseStatusIsNotSuccess(HttpStatusCode statusCode, bool readResponseBody)
+    {
+        var hashInvocations = 0;
+        var errorContent1 = new DisposableContent("error page 1");
+        var errorContent2 = new DisposableContent("error page 2");
+        Func<HttpRequestMessage, HttpResponseMessage> first = _ => readResponseBody ? ResponseWithBody("first") : ParseResponse("1/a").Invoke(null);
+        Func<HttpRequestMessage, HttpResponseMessage> second = _ => readResponseBody ? ResponseWithBody("second") : ParseResponse("2/b").Invoke(null);
+        Func<HttpRequestMessage, HttpResponseMessage> error1 = _ => ResponseWithStatus(statusCode, errorContent1, "\"err1\"", new DateTimeOffset(2024, 1, 1, 0, 5, 0, TimeSpan.Zero));
+        Func<HttpRequestMessage, HttpResponseMessage> error2 = _ => ResponseWithStatus(statusCode, errorContent2, "\"err2\"", new DateTimeOffset(2024, 1, 1, 0, 6, 0, TimeSpan.Zero));
+
+        using (var watcher = CreateWatcher(new SequenceHttpMessageHandler(first, error1, first, error2, second, second), o =>
+        {
+            o.ReadResponseBody = readResponseBody;
+            var defaultFactory = o.HashFactory;
+            o.HashFactory = () =>
+            {
+                hashInvocations++;
+                return defaultFactory();
+            };
+        }))
+        {
+            var changed = 0;
+            watcher.Changed += (_, _) => changed++;
+
+            await watcher.SignalAsync();
+            var baselineChecksum = watcher.Checksum;
+            var baselineModified = watcher.UtcLastModified;
+            var hashCountAfterBaseline = hashInvocations;
+
+            var firstError = await Assert.ThrowsAsync<HttpRequestException>(() => watcher.SignalAsync());
+            AssertStatusCode(firstError, statusCode);
+            Assert.True(errorContent1.IsDisposed);
+            Assert.Equal(baselineChecksum, watcher.Checksum);
+            Assert.Equal(baselineModified, watcher.UtcLastModified);
+            Assert.Equal(hashCountAfterBaseline, hashInvocations);
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            Assert.Equal(0, changed);
+            Assert.Equal(baselineChecksum, watcher.Checksum);
+            Assert.Equal(baselineModified, watcher.UtcLastModified);
+
+            var secondError = await Assert.ThrowsAsync<HttpRequestException>(() => watcher.SignalAsync());
+            AssertStatusCode(secondError, statusCode);
+            Assert.True(errorContent2.IsDisposed);
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            await watcher.SignalAsync();
+            Assert.Equal(1, changed);
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.Gone, false)]
+    [InlineData(HttpStatusCode.Gone, true)]
+    public async Task HttpWatcher_ShouldEstablishSilentBaselineAfterInitialErrorResponse(HttpStatusCode statusCode, bool readResponseBody)
+    {
+        var errorContent = new DisposableContent("initial error");
+        Func<HttpRequestMessage, HttpResponseMessage> error = _ => ResponseWithStatus(statusCode, errorContent, "\"err\"", new DateTimeOffset(2024, 1, 1, 0, 5, 0, TimeSpan.Zero));
+        Func<HttpRequestMessage, HttpResponseMessage> first = _ => readResponseBody ? ResponseWithBody("first") : ParseResponse("1/a").Invoke(null);
+        Func<HttpRequestMessage, HttpResponseMessage> second = _ => readResponseBody ? ResponseWithBody("second") : ParseResponse("2/b").Invoke(null);
+
+        using (var watcher = CreateWatcher(new SequenceHttpMessageHandler(error, first, first, second), o => o.ReadResponseBody = readResponseBody))
+        {
+            var changed = 0;
+            watcher.Changed += (_, _) => changed++;
+            var initialModified = watcher.UtcLastModified;
+
+            var ex = await Assert.ThrowsAsync<HttpRequestException>(() => watcher.SignalAsync());
+            AssertStatusCode(ex, statusCode);
+            Assert.True(errorContent.IsDisposed);
+            Assert.Null(watcher.Checksum);
+            Assert.Equal(initialModified, watcher.UtcLastModified);
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            await watcher.SignalAsync();
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            Assert.Equal(1, changed);
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Gone)]
+    public async Task HttpWatcher_ShouldThrowHttpRequestExceptionInsteadOfInvalidOperationException_WhenHeadErrorHasNoValidators(HttpStatusCode statusCode)
+    {
+        var errorContent = new DisposableContent();
+        using (var watcher = CreateWatcher(new SequenceHttpMessageHandler(
+            ParseResponse("1/a"),
+            _ => new HttpResponseMessage(statusCode) { Content = errorContent },
+            ParseResponse("1/a"),
+            ParseResponse("2/a"))))
+        {
+            var changed = 0;
+            watcher.Changed += (_, _) => changed++;
+
+            await watcher.SignalAsync();
+            var baselineModified = watcher.UtcLastModified;
+
+            var ex = await Assert.ThrowsAsync<HttpRequestException>(() => watcher.SignalAsync());
+            AssertStatusCode(ex, statusCode);
+            Assert.True(errorContent.IsDisposed);
+            Assert.Equal(baselineModified, watcher.UtcLastModified);
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            Assert.Equal(1, changed);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HttpWatcher_ShouldTreatNotModifiedAsUnchangedAndKeepBaseline(bool readResponseBody)
+    {
+        var hashInvocations = 0;
+        var notModifiedEmptyContent = new DisposableContent();
+        var notModifiedWithPayload = new DisposableContent("unexpected body");
+        Func<HttpRequestMessage, HttpResponseMessage> first = _ => readResponseBody ? ResponseWithBody("first") : ParseResponse("1/a").Invoke(null);
+        Func<HttpRequestMessage, HttpResponseMessage> second = _ => readResponseBody ? ResponseWithBody("second") : ParseResponse("2/b").Invoke(null);
+
+        using (var watcher = CreateWatcher(new SequenceHttpMessageHandler(
+            first,
+            _ => new HttpResponseMessage(HttpStatusCode.NotModified),
+            _ => new HttpResponseMessage(HttpStatusCode.NotModified) { Content = notModifiedEmptyContent },
+            _ => ResponseWithStatus(HttpStatusCode.NotModified, notModifiedWithPayload, "\"other\"", new DateTimeOffset(2024, 1, 1, 0, 9, 0, TimeSpan.Zero)),
+            first,
+            second,
+            second), o =>
+        {
+            o.ReadResponseBody = readResponseBody;
+            var defaultFactory = o.HashFactory;
+            o.HashFactory = () =>
+            {
+                hashInvocations++;
+                return defaultFactory();
+            };
+        }))
+        {
+            var changed = 0;
+            watcher.Changed += (_, _) => changed++;
+
+            await watcher.SignalAsync();
+            var baselineChecksum = watcher.Checksum;
+            var baselineModified = watcher.UtcLastModified;
+            var hashCountAfterBaseline = hashInvocations;
+
+            await watcher.SignalAsync();
+            await watcher.SignalAsync();
+            await watcher.SignalAsync();
+
+            Assert.True(notModifiedEmptyContent.IsDisposed);
+            Assert.True(notModifiedWithPayload.IsDisposed);
+            Assert.Equal(baselineChecksum, watcher.Checksum);
+            Assert.Equal(baselineModified, watcher.UtcLastModified);
+            Assert.Equal(hashCountAfterBaseline, hashInvocations);
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            await watcher.SignalAsync();
+            Assert.Equal(1, changed);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HttpWatcher_ShouldIgnoreInitialNotModifiedWithoutThrowing(bool readResponseBody)
+    {
+        Func<HttpRequestMessage, HttpResponseMessage> first = _ => readResponseBody ? ResponseWithBody("first") : ParseResponse("1/a").Invoke(null);
+        Func<HttpRequestMessage, HttpResponseMessage> second = _ => readResponseBody ? ResponseWithBody("second") : ParseResponse("2/b").Invoke(null);
+
+        using (var watcher = CreateWatcher(new SequenceHttpMessageHandler(
+            _ => new HttpResponseMessage(HttpStatusCode.NotModified),
+            first,
+            first,
+            second), o => o.ReadResponseBody = readResponseBody))
+        {
+            var changed = 0;
+            watcher.Changed += (_, _) => changed++;
+            var initialModified = watcher.UtcLastModified;
+
+            await watcher.SignalAsync();
+            Assert.Null(watcher.Checksum);
+            Assert.Equal(initialModified, watcher.UtcLastModified);
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            await watcher.SignalAsync();
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            Assert.Equal(1, changed);
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NonAuthoritativeInformation, false)]
+    [InlineData(HttpStatusCode.NonAuthoritativeInformation, true)]
+    [InlineData(HttpStatusCode.PartialContent, false)]
+    [InlineData(HttpStatusCode.PartialContent, true)]
+    public async Task HttpWatcher_ShouldInspectOtherSuccessStatusCodes(HttpStatusCode statusCode, bool readResponseBody)
+    {
+        Func<HttpRequestMessage, HttpResponseMessage> first = _ => readResponseBody
+            ? ResponseWithStatus(statusCode, new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("first")), null, null)
+            : ResponseWithStatus(statusCode, new ByteArrayContent(System.Array.Empty<byte>()), "\"a\"", new DateTimeOffset(2024, 1, 1, 0, 1, 0, TimeSpan.Zero));
+        Func<HttpRequestMessage, HttpResponseMessage> second = _ => readResponseBody
+            ? ResponseWithStatus(statusCode, new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("second")), null, null)
+            : ResponseWithStatus(statusCode, new ByteArrayContent(System.Array.Empty<byte>()), "\"b\"", new DateTimeOffset(2024, 1, 1, 0, 2, 0, TimeSpan.Zero));
+
+        using (var watcher = CreateWatcher(new SequenceHttpMessageHandler(first, first, second), o => o.ReadResponseBody = readResponseBody))
+        {
+            var changed = 0;
+            watcher.Changed += (_, _) => changed++;
+
+            await watcher.SignalAsync();
+            await watcher.SignalAsync();
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            Assert.Equal(1, changed);
+        }
+    }
+
+    [Fact]
+    public async Task HttpWatcher_ShouldHandleHeadSuccessResponseWithoutContent()
+    {
+        using (var watcher = CreateWatcher(new SequenceHttpMessageHandler(
+            _ => new HttpResponseMessage(HttpStatusCode.OK) { Headers = { ETag = new EntityTagHeaderValue("\"a\"") } },
+            _ => new HttpResponseMessage(HttpStatusCode.OK) { Headers = { ETag = new EntityTagHeaderValue("\"a\"") } },
+            _ => new HttpResponseMessage(HttpStatusCode.OK) { Headers = { ETag = new EntityTagHeaderValue("\"b\"") } })))
+        {
+            var changed = 0;
+            watcher.Changed += (_, _) => changed++;
+
+            await watcher.SignalAsync();
+            await watcher.SignalAsync();
+            Assert.Equal(0, changed);
+
+            await watcher.SignalAsync();
+            Assert.Equal(1, changed);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HttpWatcher_ShouldPreserveHttpDependencyAcrossTransientErrorResponses_WhenMonitoredByTimer(bool readResponseBody)
+    {
+        var reachedFinalChange = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowFinalChange = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dependencyChanged = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dependencyChanges = 0;
+
+        Func<HttpRequestMessage, HttpResponseMessage> first = _ => readResponseBody ? ResponseWithBody("first") : ParseResponse("1/a").Invoke(null);
+        Func<HttpRequestMessage, HttpResponseMessage> second = _ => readResponseBody ? ResponseWithBody("second") : ParseResponse("2/b").Invoke(null);
+        Func<HttpRequestMessage, HttpResponseMessage> unavailable = _ => ResponseWithStatus(HttpStatusCode.ServiceUnavailable, new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("outage")), "\"err\"", new DateTimeOffset(2024, 1, 1, 0, 5, 0, TimeSpan.Zero));
+        Func<HttpRequestMessage, HttpResponseMessage> notFound = _ => ResponseWithStatus(HttpStatusCode.NotFound, new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("missing")), "\"missing\"", new DateTimeOffset(2024, 1, 1, 0, 6, 0, TimeSpan.Zero));
+        Func<HttpRequestMessage, HttpResponseMessage> gone = _ => ResponseWithStatus(HttpStatusCode.Gone, new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("gone")), "\"gone\"", new DateTimeOffset(2024, 1, 1, 0, 7, 0, TimeSpan.Zero));
+        Func<HttpRequestMessage, HttpResponseMessage> notModified = _ => new HttpResponseMessage(HttpStatusCode.NotModified);
+
+        var handler = new SequenceHttpMessageHandler(first, unavailable, notFound, gone, notModified, first, second)
+        {
+            BeforeSendAsync = async requestNumber =>
+            {
+                if (requestNumber == 7)
+                {
+                    reachedFinalChange.TrySetResult(true);
+                    await allowFinalChange.Task.ConfigureAwait(false);
+                }
+            }
+        };
+
+        using (var failures = new FailureListener(typeof(TimerTestHttpWatcher)))
+        using (var watcher = new TimerTestHttpWatcher(new Uri("https://example.com/head"), o =>
+        {
+            o.ClientFactory = () => new HttpClient(handler, false);
+            o.ReadResponseBody = readResponseBody;
+            o.DueTime = TimeSpan.Zero;
+            o.Period = TimeSpan.FromMilliseconds(10);
+        }))
+        {
+            var dependency = new HttpDependency(new Lazy<HttpWatcher>(() => watcher), true);
+            dependency.DependencyChanged += (_, _) =>
+            {
+                Interlocked.Increment(ref dependencyChanges);
+                dependencyChanged.TrySetResult(true);
+            };
+
+            try
+            {
+                await dependency.StartAsync();
+
+                var winner = await Task.WhenAny(reachedFinalChange.Task, dependencyChanged.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+                Assert.Same(reachedFinalChange.Task, winner);
+                Assert.False(dependency.HasChanged);
+                Assert.False(watcher.Disposed);
+                Assert.Equal(0, dependencyChanges);
+
+                var reported = failures.Exceptions.ToArray();
+                Assert.Equal(3, reported.Length);
+                AssertStatusCode(Assert.IsType<HttpRequestException>(reported[0]), HttpStatusCode.ServiceUnavailable);
+                AssertStatusCode(Assert.IsType<HttpRequestException>(reported[1]), HttpStatusCode.NotFound);
+                AssertStatusCode(Assert.IsType<HttpRequestException>(reported[2]), HttpStatusCode.Gone);
+
+                allowFinalChange.TrySetResult(true);
+                var changedWinner = await Task.WhenAny(dependencyChanged.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+                Assert.Same(dependencyChanged.Task, changedWinner);
+                Assert.True(dependency.HasChanged);
+                Assert.True(watcher.Disposed);
+                Assert.Equal(1, dependencyChanges);
+                Assert.Equal(3, failures.Exceptions.Count);
+            }
+            finally
+            {
+                allowFinalChange.TrySetResult(true);
+            }
+        }
+    }
+
     private static TestHttpWatcher CreateWatcher(HttpMessageHandler handler, Action<HttpWatcherOptions> setup = null)
     {
         return new TestHttpWatcher(new Uri("https://example.com/head"), o =>
@@ -299,6 +647,25 @@ public class HttpWatcherTest : Test
         return response;
     }
 
+    private static HttpResponseMessage ResponseWithStatus(HttpStatusCode statusCode, HttpContent content, string entityTag, DateTimeOffset? lastModified)
+    {
+        var response = new HttpResponseMessage(statusCode)
+        {
+            Content = content
+        };
+        if (entityTag != null) { response.Headers.ETag = new EntityTagHeaderValue(entityTag); }
+        if (lastModified.HasValue && content != null) { response.Content.Headers.LastModified = lastModified; }
+        return response;
+    }
+
+    private static void AssertStatusCode(HttpRequestException exception, HttpStatusCode expected)
+    {
+        Assert.Contains(((int)expected).ToString(System.Globalization.CultureInfo.InvariantCulture), exception.Message);
+#if NET5_0_OR_GREATER
+        Assert.Equal(expected, exception.StatusCode);
+#endif
+    }
+
     private sealed class SequenceHttpMessageHandler : HttpMessageHandler
     {
         private readonly Queue<Func<HttpRequestMessage, HttpResponseMessage>> _responses;
@@ -314,9 +681,15 @@ public class HttpWatcherTest : Test
 
         public Task Gate { get; set; } = Task.CompletedTask;
 
+        public Func<int, Task> BeforeSendAsync { get; set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add(request);
+            if (BeforeSendAsync != null)
+            {
+                await BeforeSendAsync(Requests.Count).ConfigureAwait(false);
+            }
             await Gate.ConfigureAwait(false);
             return _responses.Dequeue().Invoke(request);
         }
@@ -325,6 +698,10 @@ public class HttpWatcherTest : Test
     private sealed class DisposableContent : ByteArrayContent
     {
         public DisposableContent() : base(System.Array.Empty<byte>())
+        {
+        }
+
+        public DisposableContent(string body) : base(System.Text.Encoding.UTF8.GetBytes(body))
         {
         }
 
@@ -359,6 +736,49 @@ public class HttpWatcherTest : Test
         public Task SignalAsync()
         {
             return HandleSignalingAsync();
+        }
+    }
+
+    private sealed class TimerTestHttpWatcher : HttpWatcher
+    {
+        public TimerTestHttpWatcher(Uri location, Action<HttpWatcherOptions> setup = null) : base(location, setup)
+        {
+        }
+    }
+
+    private sealed class FailureListener : TraceListener
+    {
+        private readonly string _typeName;
+
+        public FailureListener(Type watcherType)
+        {
+            _typeName = watcherType.FullName;
+            Trace.Listeners.Add(this);
+        }
+
+        public ConcurrentQueue<Exception> Exceptions { get; } = new ConcurrentQueue<Exception>();
+
+        public override void TraceEvent(TraceEventCache eventCache, string source, TraceEventType eventType, int id, string format, params object[] args)
+        {
+            if (eventType != TraceEventType.Error || args == null || args.Length < 3 || !string.Equals(args[0] as string, _typeName, StringComparison.Ordinal)) { return; }
+            if (args[2] is Exception exception)
+            {
+                Exceptions.Enqueue(exception);
+            }
+        }
+
+        public override void Write(string message)
+        {
+        }
+
+        public override void WriteLine(string message)
+        {
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            Trace.Listeners.Remove(this);
+            base.Dispose(disposing);
         }
     }
 }

@@ -177,6 +177,29 @@ public class HierarchyDecoratorExtensionsTest : Test
         var parsedOffset = Decorator.Enclose(BuildItemHierarchy("2024-01-02T03:04:05.1234567+02:00")).UseCollection(typeof(DateTimeOffset)).Cast<DateTimeOffset>().Single();
         Assert.Equal(offsetTimestamp, parsedOffset);
         Assert.Equal(TimeSpan.FromHours(2), parsedOffset.Offset);
+
+        var parsedDuration = Decorator.Enclose(BuildRawItemHierarchy(new DateTime(2024, 1, 2, 1, 30, 0, DateTimeKind.Unspecified))).UseCollection(typeof(TimeSpan)).Cast<TimeSpan>().Single();
+        Assert.Equal(TimeSpan.FromMinutes(90), parsedDuration);
+
+        var whitespaceDate = Decorator.Enclose(BuildItemHierarchy(" ")).UseCollection(typeof(DateTime)).Cast<DateTime>().Single();
+        Assert.Equal(DateTime.MinValue, whitespaceDate);
+#if NET
+        var parsedDateOnly = Decorator.Enclose(BuildRawItemHierarchy(new DateTime(2024, 1, 2, 0, 0, 0, DateTimeKind.Unspecified))).UseCollection(typeof(DateOnly)).Cast<DateOnly>().Single();
+        Assert.Equal(new DateOnly(2024, 1, 2), parsedDateOnly);
+
+        var parsedTimeOnly = Decorator.Enclose(BuildRawItemHierarchy(new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Unspecified).AddTicks(1234567))).UseCollection(typeof(TimeOnly)).Cast<TimeOnly>().Single();
+        Assert.Equal(new TimeOnly(3, 4, 5).Add(TimeSpan.FromTicks(1234567)), parsedTimeOnly);
+#endif
+    }
+
+    [Fact]
+    public void UseCollection_ShouldPreserveDigitsAsCharacters_WhenValuesAreParsedAsBytes()
+    {
+        var chars = Decorator.Enclose(BuildRawItemHierarchy((byte)5, (byte)0, "a")).UseCollection(typeof(char)).Cast<char>().ToArray();
+        Assert.Equal(new[] { '5', '0', 'a' }, chars);
+
+        var nullableChars = Decorator.Enclose(BuildRawItemHierarchy((byte)5, (byte)0, null)).UseCollection(typeof(char?)).Cast<char?>().ToArray();
+        Assert.Equal(new char?[] { '5', '0', null }, nullableChars);
     }
 
     [Fact]

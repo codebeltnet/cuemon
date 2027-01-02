@@ -404,13 +404,19 @@ public static class HierarchyDecoratorExtensions
 
         if (rawValue == null && underlyingType != null) { return null; }
         if (type.IsInstanceOfType(rawValue)) { return rawValue; }
-        if (type == typeof(DateTimeOffset) && rawValue is DateTime dateTime) { return new DateTimeOffset(dateTime); }
-        if (type.GetTypeInfo().IsPrimitive && rawValue is IConvertible && rawValue is not string) { return Convert.ChangeType(rawValue, type, CultureInfo.InvariantCulture); }
+        if (rawValue is DateTime dateTime)
+        {
+            if (type == typeof(DateTimeOffset)) { return new DateTimeOffset(dateTime); }
+            if (type == typeof(TimeSpan)) { return dateTime.TimeOfDay; }
+            if (type.FullName == "System.DateOnly") { return TypeDescriptor.GetConverter(type).ConvertFromInvariantString(dateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)); }
+            if (type.FullName == "System.TimeOnly") { return TypeDescriptor.GetConverter(type).ConvertFromInvariantString(dateTime.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture)); }
+        }
+        if (type.GetTypeInfo().IsPrimitive && rawValue is IConvertible && rawValue is not string && type != typeof(char)) { return Convert.ChangeType(rawValue, type, CultureInfo.InvariantCulture); }
 
         var text = Convert.ToString(rawValue, CultureInfo.InvariantCulture);
         if (underlyingType != null && string.IsNullOrEmpty(text)) { return null; }
 
-        if (type == typeof(DateTime) && text.Length > 0) { return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind); }
+        if (type == typeof(DateTime) && !string.IsNullOrWhiteSpace(text)) { return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind); }
         if (type == typeof(TimeSpan) && text.IndexOf('P') >= 0) { return XmlConvert.ToTimeSpan(text); } // ISO 8601 duration, as written by XmlWriter
         return TypeDescriptor.GetConverter(type).ConvertFromInvariantString(text);
     }

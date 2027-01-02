@@ -396,29 +396,60 @@ public static class HierarchyDecoratorExtensions
     {
         var underlyingType = Nullable.GetUnderlyingType(valueType);
         var type = underlyingType ?? valueType;
-        var rawValue = hierarchy.Instance.Value;
-        if (hierarchy.HasChildren && type.GetTypeInfo().IsPrimitive && (rawValue == null || (rawValue is string s && s.Length == 0)))
-        {
-            rawValue = Decorator.Enclose(hierarchy).FindSingleInstance(h => h.Instance.Name == type.Name)?.Value ?? rawValue;
-        }
+        var rawValue = ResolveRawValue(hierarchy, type);
 
         if (rawValue == null && underlyingType != null) { return null; }
         if (type.IsInstanceOfType(rawValue)) { return rawValue; }
-        if (rawValue is DateTime dateTime)
-        {
-            if (type == typeof(DateTimeOffset)) { return new DateTimeOffset(dateTime); }
-            if (type == typeof(TimeSpan)) { return dateTime.TimeOfDay; }
-            if (type.FullName == "System.DateOnly") { return TypeDescriptor.GetConverter(type).ConvertFromInvariantString(dateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)); }
-            if (type.FullName == "System.TimeOnly") { return TypeDescriptor.GetConverter(type).ConvertFromInvariantString(dateTime.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture)); }
-        }
-        if (type.GetTypeInfo().IsPrimitive && rawValue is IConvertible && rawValue is not string && type != typeof(char)) { return Convert.ChangeType(rawValue, type, CultureInfo.InvariantCulture); }
+        if (rawValue is DateTime dateTime && TryConvertDateTime(dateTime, type, out var convertedDateTime)) { return convertedDateTime; }
+        if (IsConvertiblePrimitive(type, rawValue)) { return Convert.ChangeType(rawValue, type, CultureInfo.InvariantCulture); }
 
-        var text = Convert.ToString(rawValue, CultureInfo.InvariantCulture);
+        var text = Convert.ToString(rawValue, CultureInfo.InvariantCulture) ?? string.Empty;
         if (underlyingType != null && string.IsNullOrEmpty(text)) { return null; }
 
         if (type == typeof(DateTime) && !string.IsNullOrWhiteSpace(text)) { return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind); }
         if (type == typeof(TimeSpan) && text.IndexOf('P') >= 0) { return XmlConvert.ToTimeSpan(text); } // ISO 8601 duration, as written by XmlWriter
         return TypeDescriptor.GetConverter(type).ConvertFromInvariantString(text);
+    }
+
+    private static object ResolveRawValue(IHierarchy<DataPair> hierarchy, Type type)
+    {
+        var rawValue = hierarchy.Instance.Value;
+        if (hierarchy.HasChildren && type.GetTypeInfo().IsPrimitive && (rawValue == null || (rawValue is string s && s.Length == 0)))
+        {
+            return Decorator.Enclose(hierarchy).FindSingleInstance(h => h.Instance.Name == type.Name)?.Value ?? rawValue;
+        }
+        return rawValue;
+    }
+
+    private static bool TryConvertDateTime(DateTime dateTime, Type targetType, out object result)
+    {
+        if (targetType == typeof(DateTimeOffset))
+        {
+            result = new DateTimeOffset(dateTime);
+            return true;
+        }
+        if (targetType == typeof(TimeSpan))
+        {
+            result = dateTime.TimeOfDay;
+            return true;
+        }
+        if (targetType.FullName == "System.DateOnly")
+        {
+            result = TypeDescriptor.GetConverter(targetType).ConvertFromInvariantString(dateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            return true;
+        }
+        if (targetType.FullName == "System.TimeOnly")
+        {
+            result = TypeDescriptor.GetConverter(targetType).ConvertFromInvariantString(dateTime.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture));
+            return true;
+        }
+        result = null;
+        return false;
+    }
+
+    private static bool IsConvertiblePrimitive(Type type, object rawValue)
+    {
+        return type.GetTypeInfo().IsPrimitive && rawValue is IConvertible && rawValue is not string && type != typeof(char);
     }
 
     private static IEnumerable<object> ParseCollectionItem(this IEnumerable<IHierarchy<DataPair>> items, Type valueType)

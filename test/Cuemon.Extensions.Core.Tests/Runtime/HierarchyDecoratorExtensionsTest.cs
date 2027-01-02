@@ -193,6 +193,17 @@ public class HierarchyDecoratorExtensionsTest : Test
     }
 
     [Fact]
+    public void UseCollection_ShouldHandleNullStringRepresentationAndUnsupportedDateTimeTargets_WhenConvertingValues()
+    {
+        var nullTextHierarchy = BuildRawItemHierarchy(new NullToStringValue());
+        Assert.Equal(new TimeSpan?[] { null }, Decorator.Enclose(nullTextHierarchy).UseCollection(typeof(TimeSpan?)).Cast<TimeSpan?>().ToArray());
+        Assert.Throws<FormatException>(() => Decorator.Enclose(nullTextHierarchy).UseCollection(typeof(TimeSpan)).Cast<TimeSpan>().ToArray());
+
+        var timestampHierarchy = BuildRawItemHierarchy(new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        Assert.Throws<FormatException>(() => Decorator.Enclose(timestampHierarchy).UseCollection(typeof(Guid?)).Cast<Guid?>().ToArray());
+    }
+
+    [Fact]
     public void UseCollection_ShouldPreserveDigitsAsCharacters_WhenValuesAreParsedAsBytes()
     {
         var chars = Decorator.Enclose(BuildRawItemHierarchy((byte)5, (byte)0, "a")).UseCollection(typeof(char)).Cast<char>().ToArray();
@@ -337,5 +348,13 @@ public class HierarchyDecoratorExtensionsTest : Test
         }
 
         return new DataPair("Value", value, value?.GetType() ?? typeof(object));
+    }
+
+    private sealed class NullToStringValue
+    {
+        public override string ToString()
+        {
+            return null;
+        }
     }
 }

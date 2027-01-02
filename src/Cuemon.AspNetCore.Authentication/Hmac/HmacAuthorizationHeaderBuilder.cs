@@ -5,11 +5,11 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
-using System.Web;
 using Cuemon.Collections.Generic;
 using Cuemon.Net;
 using Cuemon.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
 
@@ -52,13 +52,13 @@ public class HmacAuthorizationHeaderBuilder : HmacAuthorizationHeaderBuilder<Hma
     /// <returns>A reference to this instance so that additional calls can be chained.</returns>
     public HmacAuthorizationHeaderBuilder AddFromRequest(HttpRequestMessage request)
     {
-        var queryNvc = HttpUtility.ParseQueryString(request.RequestUri?.Query ?? "");
+        var query = QueryHelpers.ParseQuery(request.RequestUri?.Query ?? "");
         return AddOrUpdate(HmacFields.HttpMethod, request.Method.Method)
             .AddOrUpdate(HmacFields.UriPath, request.RequestUri!.AbsolutePath)
-            .AddOrUpdate(HmacFields.UriQuery, string.Concat(queryNvc.Cast<string>().Select((s, i) => new KeyValuePair<string, StringValues>(s, queryNvc[i]?.Split(','))).OrderBy(pair => pair.Key).Select(pair => $"{Decorator.Enclose(pair.Key).UrlEncode()}={Decorator.Enclose(pair.Value.ToString()).UrlEncode()}")))
+            .AddOrUpdate(HmacFields.UriQuery, FormatQuery(query))
             .AddOrUpdate(HmacFields.HttpHeaders, !request.Headers.Any() ? null : string.Concat(request.Headers.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key.ToLowerInvariant()}:{DelimitedString.Create(pair.Value, o => o.StringConverter = s => $"{s.Trim()}{Alphanumeric.Linefeed}")}")))
             .AddOrUpdate(HmacFields.Payload, UnkeyedHashFactory.CreateCrypto(Algorithm).ComputeHash(request.Content?.ReadAsStream() ?? new MemoryStream()).ToHexadecimalString())
-            .AddOrUpdate(HmacFields.ServerDateTime, request.Headers.Date?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+            .AddOrUpdate(HmacFields.ServerDateTime, ToWholeSeconds(request.Headers.Date)?.ToString("O", CultureInfo.InvariantCulture));
     }
 
     /// <summary>
@@ -71,7 +71,7 @@ public class HmacAuthorizationHeaderBuilder : HmacAuthorizationHeaderBuilder<Hma
         Validator.ThrowIfNull(request);
         return AddOrUpdate(HmacFields.HttpMethod, request.Method)
             .AddOrUpdate(HmacFields.UriPath, request.Path.ToUriComponent())
-            .AddOrUpdate(HmacFields.UriQuery, string.Concat(request.Query.OrderBy(pair => pair.Key).Select(pair => $"{Decorator.Enclose(pair.Key).UrlEncode()}={Decorator.Enclose(pair.Value.ToString()).UrlEncode()}")))
+            .AddOrUpdate(HmacFields.UriQuery, FormatQuery(request.Query))
             .AddOrUpdate(HmacFields.HttpHeaders, request.Headers.Count == 0 ? null : string.Concat(request.Headers.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key.ToLowerInvariant()}:{DelimitedString.Create(pair.Value, o => o.StringConverter = s => $"{s.Trim()}{Alphanumeric.Linefeed}")}")))
             .AddOrUpdate(HmacFields.Payload, UnkeyedHashFactory.CreateCrypto(Algorithm).ComputeHash(request.Body).ToHexadecimalString())
             .AddOrUpdate(HmacFields.ServerDateTime, DateTime.Parse(request.Headers[HeaderNames.Date].ToString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToString("O"));
@@ -151,6 +151,18 @@ public class HmacAuthorizationHeaderBuilder : HmacAuthorizationHeaderBuilder<Hma
         ValidateData(HmacFields.ClientId, HmacFields.ServerDateTime, HmacFields.ClientSecret, HmacFields.UriPath, HmacFields.UriQuery, HmacFields.HttpHeaders, HmacFields.Payload);
         EnsureSignedHeaders(out var signedHeaders);
         return new HmacAuthorizationHeader(Data[HmacFields.ClientId], Decorator.Enclose(Data).GetValueOrDefault(HmacFields.CredentialScope), signedHeaders, ComputeSignature(), AuthenticationScheme);
+    }
+
+    private static string FormatQuery(IEnumerable<KeyValuePair<string, StringValues>> query)
+    {
+        return string.Concat(query.OrderBy(pair => pair.Key).Select(pair => $"{Decorator.Enclose(pair.Key).UrlEncode()}={Decorator.Enclose(pair.Value.ToString()).UrlEncode()}"));
+    }
+
+    private static DateTime? ToWholeSeconds(DateTimeOffset? date) // the header that is sent has no fractions of a second
+    {
+        if (!date.HasValue) { return null; }
+        var utc = date.Value.UtcDateTime;
+        return utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerSecond));
     }
 
     private void EnsureSignedHeaders(out string signedHeaders)

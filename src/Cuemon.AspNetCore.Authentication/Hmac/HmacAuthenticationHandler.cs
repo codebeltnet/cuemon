@@ -29,18 +29,18 @@ public class HmacAuthenticationHandler : AuthenticationHandler<HmacAuthenticatio
     /// Handle authenticate as an asynchronous operation.
     /// </summary>
     /// <returns>A <see cref="Task{TResult}"/> representing the asynchronous operation.</returns>
-    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        Context.Items[nameof(HmacAuthenticationOptions)] = Options;
-
-        if (!Authenticator.TryAuthenticate(Context, Options.RequireSecureConnection, HmacAuthenticationMiddleware.AuthorizationHeaderParser, HmacAuthenticationMiddleware.TryAuthenticate, out var principal))
+        var options = Options;
+        var principal = await HmacAuthenticationMiddleware.TryAuthenticateAsync(Context, options).ConfigureAwait(false);
+        if (!principal.Succeeded)
         {
-            var unathorized = new UnauthorizedException(Options.UnauthorizedMessage, principal.Failure);
-            return Task.FromResult(AuthenticateResult.Fail(unathorized));
+            var unathorized = new UnauthorizedException(options.UnauthorizedMessage, principal.Failure);
+            return AuthenticateResult.Fail(unathorized);
         }
 
-        var ticket = new AuthenticationTicket(principal.Result, Options.AuthenticationScheme);
-        return Task.FromResult(AuthenticateResult.Success(ticket));
+        var ticket = new AuthenticationTicket(principal.Result, options.AuthenticationScheme);
+        return AuthenticateResult.Success(ticket);
     }
 
     /// <summary>

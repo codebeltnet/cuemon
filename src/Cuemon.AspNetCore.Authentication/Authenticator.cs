@@ -1,6 +1,7 @@
 using System;
 using System.Security;
 using System.Security.Claims;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
 
@@ -50,23 +51,63 @@ public static class Authenticator
     /// </exception>
     public static ConditionalValue<ClaimsPrincipal> Authenticate<T>(HttpContext context, bool requireSecureConnection, Func<HttpContext, string, T> authorizationParser, TesterFunc<HttpContext, T, ConditionalValue<ClaimsPrincipal>, bool> principalParser)
     {
+        if (!TryParseCredentials(context, requireSecureConnection, authorizationParser, out var credentials, out var failure))
+        {
+            return failure;
+        }
+
+        principalParser(context, credentials, out var principal);
+        return principal; // can be either successful or unsuccessful
+    }
+
+    internal static async Task<ConditionalValue<ClaimsPrincipal>> TryAuthenticateAsync<T>(HttpContext context, bool requireSecureConnection, Func<HttpContext, string, T> authorizationParser, Func<HttpContext, T, Task<ConditionalValue<ClaimsPrincipal>>> principalParser)
+    {
+        try
+        {
+            if (!TryParseCredentials(context, requireSecureConnection, authorizationParser, out var credentials, out var failure))
+            {
+                return failure;
+            }
+
+            return await principalParser(context, credentials).ConfigureAwait(false);
+        }
+        catch (BadHttpRequestException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new UnsuccessfulValue<ClaimsPrincipal>(ex);
+        }
+    }
+
+    private static bool TryParseCredentials<T>(HttpContext context, bool requireSecureConnection, Func<HttpContext, string, T> authorizationParser, out T credentials, out ConditionalValue<ClaimsPrincipal> failure)
+    {
         Validator.ThrowIfNull(context);
 
-        if (requireSecureConnection && !context.Request.IsHttps) { return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException("An SSL connection is required for the request.")); }
+        if (requireSecureConnection && !context.Request.IsHttps)
+        {
+            credentials = default;
+            failure = new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException("An SSL connection is required for the request."));
+            return false;
+        }
 
         string authorizationHeader = context.Request.Headers[HeaderNames.Authorization];
         if (string.IsNullOrEmpty(authorizationHeader))
         {
-            return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{HeaderNames.Authorization} header missing."));
+            credentials = default;
+            failure = new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException($"{HeaderNames.Authorization} header missing."));
+            return false;
         }
 
-        var credentials = authorizationParser(context, authorizationHeader);
-        if (credentials != null)
+        credentials = authorizationParser(context, authorizationHeader);
+        if (credentials is null)
         {
-            principalParser(context, credentials, out var principal);
-            return principal; // can be either successful or unsuccessful
+            failure = new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException("Invalid credentials."));
+            return false;
         }
 
-        return new UnsuccessfulValue<ClaimsPrincipal>(new SecurityException("Invalid credentials."));
+        failure = null;
+        return true;
     }
 }

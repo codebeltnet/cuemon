@@ -11,6 +11,8 @@ internal sealed class FuncTransientWorker<TResult> : TransientWorker
 
     public TResult ResilientFunc(Func<TResult> operation)
     {
+        if (!Options.EnableRecovery) { return operation(); }
+
         var result = default(TResult);
         for (var attempts = 0; ;)
         {

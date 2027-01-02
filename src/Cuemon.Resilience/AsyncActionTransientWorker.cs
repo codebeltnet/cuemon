@@ -12,14 +12,25 @@ internal sealed class AsyncActionTransientWorker : AsyncTransientWorker
 
     public async Task ResilientActionAsync(Func<CancellationToken, Task> operation)
     {
+        if (!Options.EnableRecovery)
+        {
+            await operation(Options.CancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         for (var attempts = 0; ;)
         {
+            Options.CancellationToken.ThrowIfCancellationRequested();
             var waitTime = Options.RetryStrategy(attempts);
             try
             {
                 ResilientTry();
                 await operation(Options.CancellationToken).ConfigureAwait(false);
                 break;
+            }
+            catch (OperationCanceledException) when (Options.CancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

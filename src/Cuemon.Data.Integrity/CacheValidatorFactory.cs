@@ -19,6 +19,10 @@ public static class CacheValidatorFactory
     /// <exception cref="ArgumentNullException">
     /// <paramref name="file"/> cannot be null.
     /// </exception>
+    /// <remarks>
+    /// When <see cref="Cuemon.IO.FileInfoOptions.BytesToRead"/> is greater than zero and the <paramref name="file"/> has content, the validator is <see cref="EntityDataIntegrityValidation.Strong"/>; otherwise it is <see cref="EntityDataIntegrityValidation.Weak"/>.
+    /// A validator that uses <see cref="EntityDataIntegrityMethod.Timestamp"/> is always <see cref="EntityDataIntegrityValidation.Weak"/>, as it does not represent the content.
+    /// </remarks>
     public static CacheValidator CreateValidator(FileInfo file, Func<Hash> hashFactory = null, Action<FileChecksumOptions> setup = null)
     {
         Validator.ThrowIfNull(file);
@@ -31,7 +35,8 @@ public static class CacheValidatorFactory
             {
                 if (checksumBytes.Length > 0)
                 {
-                    return new CacheValidator(new EntityInfo(fi.CreationTimeUtc, fi.LastWriteTimeUtc, checksumBytes, EntityDataIntegrityValidation.Strong), hashFactory);
+                    var validation = options.Method == EntityDataIntegrityMethod.Timestamp ? EntityDataIntegrityValidation.Weak : EntityDataIntegrityValidation.Strong; // timestamps alone do not reveal that the content has changed
+                    return new CacheValidator(new EntityInfo(fi.CreationTimeUtc, fi.LastWriteTimeUtc, checksumBytes, validation), hashFactory, options.Method);
                 }
                 var fileNameHashCode64 = Generate.HashCode64(file.FullName);
                 return new CacheValidator(new EntityInfo(fi.CreationTimeUtc, fi.LastWriteTimeUtc, Convertible.GetBytes(fileNameHashCode64)), hashFactory, options.Method);
@@ -55,8 +60,8 @@ public static class CacheValidatorFactory
         var options = Patterns.Configure(setup);
         hashFactory ??= DefaultFactoryProvider(options.BytesToRead);
         var assemblyHashCode64 = Generate.HashCode64(assembly.FullName);
-        var assemblyLocation = assembly.Location;
-        return assembly.IsDynamic
+        var assemblyLocation = assembly.IsDynamic ? null : assembly.Location; // .NET Framework does not support the location of a dynamic assembly
+        return string.IsNullOrEmpty(assemblyLocation) // a dynamic assembly, or an assembly loaded from memory, has no file
             ? new CacheValidator(new EntityInfo(DateTime.MinValue, DateTime.MaxValue, Convertible.GetBytes(assemblyHashCode64)), hashFactory, options.Method)
             : CreateValidator(new FileInfo(assemblyLocation), hashFactory, setup);
     }

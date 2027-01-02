@@ -24,7 +24,7 @@ public class DateTimeExtensionsTest : Test
     public void GetCacheValidator_UseTimestampMethod_ShouldHaveUnspecifiedIntegrityValidation()
     {
         var dt = 0d.FromUnixEpochTime().GetCacheValidator(0d.FromUnixEpochTime().AddDays(7), method: EntityDataIntegrityMethod.Timestamp);
-        var expected = "1192c6957365995ad3a62bff3cf1b3ad";
+        var expected = "e5dc093f66783fd13bf87b98fdea5771"; // FNV-1a of both timestamps, kept apart
         Assert.Equal(expected, dt.ToString());
         Assert.Equal(EntityDataIntegrityValidation.Unspecified, dt.Validation);
         TestOutput.WriteLine(dt.ToString());

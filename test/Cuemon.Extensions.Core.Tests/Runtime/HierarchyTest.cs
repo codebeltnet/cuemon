@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Codebelt.Extensions.Xunit;
 using Xunit;
 
@@ -135,7 +137,31 @@ public class HierarchyTest : Test
             o.MaxDepth = 100;
         })).FlattenAll().ToList();
 
-        Assert.Equal((maxCircularCalls + 1) * 2 + 1, flattened.Count(h => h.MemberReference?.Name == nameof(Circular.Name))); // the source itself is not counted as a call
+        Assert.Equal((maxCircularCalls + 1) * 2, flattened.Count(h => h.MemberReference?.Name == nameof(Circular.Name)));
+    }
+
+    [Theory]
+    [InlineData(0, "self(self)")]
+    [InlineData(1, "self(self(self))")]
+    [InlineData(2, "self(self(self(self)))")]
+    public void GetObjectHierarchy_ShouldLimitCircularCallsEqually_WhenSelfReferenceIsRootOrProperty(int maxCircularCalls, string expected)
+    {
+        var self = CreateSelfReference("self");
+        var root = Hierarchy.GetObjectHierarchy(self, o => o.MaxCircularCalls = maxCircularCalls);
+        var property = Hierarchy.GetObjectHierarchy(new { Value = self }, o => o.MaxCircularCalls = maxCircularCalls).GetChildren().Single();
+
+        Assert.Equal(expected, Describe(root));
+        Assert.Equal(expected, Describe(property));
+    }
+
+    [Fact]
+    public void GetObjectHierarchy_ShouldNotRepeatCircularObject_WhenUsingDefaultOptions()
+    {
+        var first = new Circular { Name = "first" };
+        first.Next = new Circular { Name = "second", Next = first };
+
+        Assert.Equal("first(second(first))", Describe(Hierarchy.GetObjectHierarchy(first)));
+        Assert.Equal("second(first(second))", Describe(Hierarchy.GetObjectHierarchy(new { Value = first.Next }).GetChildren().Single()));
     }
 
     [Fact]
@@ -166,37 +192,114 @@ public class HierarchyTest : Test
         });
     }
 
-    [Fact]
-    public void GetObjectHierarchy_ShouldOnlyOmitContentOfAncestors_WhenObjectIsBothSharedAndCircular()
+    [Theory]
+    [InlineData(0, "shared(shared)")]
+    [InlineData(1, "shared(shared(shared))")]
+    [InlineData(2, "shared(shared(shared(shared)))")]
+    public void GetObjectHierarchy_ShouldTraverseSiblingsIndependently_WhenObjectIsBothSharedAndCircular(int maxCircularCalls, string expected)
     {
-        var shared = new Circular { Name = "shared" };
-        shared.Next = shared;
+        var shared = CreateSelfReference("shared");
         var source = new { A = shared, B = shared, C = shared, D = shared, E = shared };
-        var hierarchy = Hierarchy.GetObjectHierarchy(source);
-        var flattened = Decorator.Enclose(hierarchy).FlattenAll().ToList();
+        var hierarchy = Hierarchy.GetObjectHierarchy(source, o => o.MaxCircularCalls = maxCircularCalls);
 
-        Assert.All(hierarchy.GetChildren(), h => Assert.True(h.HasChildren));
-        Assert.All(flattened.Where(h => h.Instance is Circular && !h.HasChildren), h => Assert.Same(h.Instance, h.GetParent().Instance));
-        Assert.True(flattened.Count < 32, $"Expected circular calls to be limited, but there were {flattened.Count} nodes.");
+        Assert.Equal(Enumerable.Repeat(expected, 5), hierarchy.GetChildren().Select(Describe));
+    }
+
+    [Theory]
+    [InlineData(0, "first(second(first))", "second(first(second))")]
+    [InlineData(1, "first(second(first(second(first))))", "second(first(second(first(second))))")]
+    [InlineData(2, "first(second(first(second(first(second(first))))))", "second(first(second(first(second(first(second))))))")]
+    public void GetObjectHierarchy_ShouldNotDependOnOrderOfSiblings_WhenSiblingsShareCircularReference(int maxCircularCalls, string expectedFirst, string expectedSecond)
+    {
+        var first = new Circular { Name = "first" };
+        var second = new Circular { Name = "second", Next = first };
+        first.Next = second;
+        var ascending = Hierarchy.GetObjectHierarchy(new { First = first, Second = second }, o => o.MaxCircularCalls = maxCircularCalls).GetChildren().ToList();
+        var descending = Hierarchy.GetObjectHierarchy(new { Second = second, First = first }, o => o.MaxCircularCalls = maxCircularCalls).GetChildren().ToList();
+
+        Assert.Equal(new[] { "First", "Second" }, ascending.Select(h => h.MemberReference.Name));
+        Assert.Equal(new[] { "Second", "First" }, descending.Select(h => h.MemberReference.Name));
+        Assert.Equal(new[] { expectedFirst, expectedSecond }, ascending.Select(Describe));
+        Assert.Equal(new[] { expectedSecond, expectedFirst }, descending.Select(Describe));
     }
 
     [Fact]
-    public void GetObjectHierarchy_ShouldNotUseEqualityOfReferenceTypes_WhenReferenceIsCircular()
+    public void GetObjectHierarchy_ShouldTraverseEveryObject_WhenAncestorsAreEqualButNotSame()
+    {
+        var source = new EqualNode { Next = new EqualNode { Next = new EqualNode { Next = new EqualNode() } } };
+        var flattened = Decorator.Enclose(Hierarchy.GetObjectHierarchy(source)).FlattenAll().ToList();
+
+        Assert.Equal(source, source.Next);
+        Assert.Equal(4, flattened.Count);
+        Assert.Equal(4, flattened.Select(h => h.Instance).Distinct(new ReferenceComparer()).Count());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void GetObjectHierarchy_ShouldNotUseEqualityOfReferenceTypes_WhenReferenceIsCircular(int maxCircularCalls)
     {
         var source = new UnsupportedEquality();
         source.Self = source;
-        var flattened = Decorator.Enclose(Hierarchy.GetObjectHierarchy(source)).FlattenAll().ToList();
+        var flattened = Decorator.Enclose(Hierarchy.GetObjectHierarchy(source, o => o.MaxCircularCalls = maxCircularCalls)).FlattenAll().ToList();
 
-        Assert.Equal(5, flattened.Count);
+        Assert.Equal(maxCircularCalls + 2, flattened.Count); // every traversed occurrence, and the one that is not traversed
         Assert.All(flattened, h => Assert.Same(source, h.Instance));
     }
 
-    [Fact]
-    public void GetObjectHierarchy_ShouldLimitTraversal_WhenValueTypeRefersToItself()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void GetObjectHierarchy_ShouldLimitTraversal_WhenValueTypeRefersToItself(int maxCircularCalls)
     {
-        var flattened = Decorator.Enclose(Hierarchy.GetObjectHierarchy(new SelfReferringValue(), o => o.MaxDepth = 100)).FlattenAll().ToList();
+        var flattened = Decorator.Enclose(Hierarchy.GetObjectHierarchy(new SelfReferringValue(), o =>
+        {
+            o.MaxCircularCalls = maxCircularCalls;
+            o.MaxDepth = 100;
+        })).FlattenAll().ToList();
 
-        Assert.Equal(5, flattened.Count); // every read of the property is boxed anew
+        Assert.Equal(maxCircularCalls + 2, flattened.Count); // every read of the property is boxed anew
+    }
+
+    [Fact]
+    public void GetObjectHierarchy_ShouldTraverseEveryValue_WhenValueTypesOfSameTypeAreNotEqual()
+    {
+        var flattened = Decorator.Enclose(Hierarchy.GetObjectHierarchy(new Countdown(3))).FlattenAll().ToList();
+
+        Assert.Equal(new[] { 0, 1, 2, 3 }, flattened.Where(h => h.Instance is Countdown).Select(h => ((Countdown)h.Instance).Number).OrderBy(number => number));
+        Assert.Equal(new[] { 0, 1, 2, 3 }, flattened.Where(h => h.MemberReference?.Name == nameof(Countdown.Number)).Select(h => (int)h.Instance).OrderBy(number => number));
+    }
+
+    [Fact]
+    public void GetObjectHierarchy_ShouldOnlyCompareValueTypeWithSameType_WhenValueTypeIsAncestor()
+    {
+        var hierarchy = Hierarchy.GetObjectHierarchy(new StrictValue(new Circular { Name = "alpha" }));
+
+        Assert.Equal("alpha()", Describe(hierarchy.GetChildren().Single()));
+    }
+
+    [Fact]
+    public void GetObjectHierarchy_ShouldTraverseEveryInnerException_WhenExceptionsAreOfSameType()
+    {
+        var messages = new[] { "1", "2", "3", "4", "5", "6" };
+        var source = Enumerable.Reverse(messages).Aggregate((InvalidOperationException)null, (inner, message) => new InvalidOperationException(message, inner));
+        var flattened = Decorator.Enclose(Hierarchy.GetObjectHierarchy(source)).FlattenAll().ToList();
+
+        Assert.Equal(messages, flattened.Where(h => h.MemberReference?.Name == nameof(Exception.Message)).Select(h => (string)h.Instance).OrderBy(message => message));
+    }
+
+    [Fact]
+    public void GetObjectHierarchy_ShouldTraverseExceptionOnce_WhenInnerExceptionRefersBackToOuterException()
+    {
+        var inner = new RelatedException("inner");
+        var outer = new RelatedException("outer", inner);
+        inner.Related = outer;
+        var flattened = Decorator.Enclose(Hierarchy.GetObjectHierarchy(outer)).FlattenAll().ToList();
+
+        Assert.Equal(new[] { "inner", "outer" }, flattened.Where(h => h.MemberReference?.Name == nameof(Exception.Message)).Select(h => (string)h.Instance).OrderBy(message => message));
+        Assert.Same(outer, flattened.Single(h => h.MemberReference?.Name == nameof(RelatedException.Related)).Instance);
     }
 
     [Fact]
@@ -282,6 +385,19 @@ public class HierarchyTest : Test
         return new Hierarchy<object>().Add(instance);
     }
 
+    private static Circular CreateSelfReference(string name)
+    {
+        var self = new Circular { Name = name };
+        self.Next = self;
+        return self;
+    }
+
+    private static string Describe(IHierarchy<object> node)
+    {
+        var name = ((Circular)node.Instance).Name;
+        return node.HasChildren ? $"{name}({string.Concat(node.GetChildren().Where(h => h.Instance is Circular).Select(Describe))})" : name;
+    }
+
     private sealed class Shared
     {
         public Shared Left { get; set; }
@@ -319,6 +435,75 @@ public class HierarchyTest : Test
         {
             throw new NotSupportedException();
         }
+    }
+
+    private sealed class EqualNode
+    {
+        public EqualNode Next { get; set; }
+
+        public override bool Equals(object obj)
+        {
+            return obj is EqualNode;
+        }
+
+        public override int GetHashCode()
+        {
+            return 42;
+        }
+    }
+
+    private sealed class ReferenceComparer : IEqualityComparer<object>
+    {
+        bool IEqualityComparer<object>.Equals(object x, object y)
+        {
+            return ReferenceEquals(x, y);
+        }
+
+        int IEqualityComparer<object>.GetHashCode(object obj)
+        {
+            return RuntimeHelpers.GetHashCode(obj);
+        }
+    }
+
+    private readonly struct Countdown
+    {
+        public Countdown(int number)
+        {
+            Number = number;
+        }
+
+        public int Number { get; }
+
+        public object Next => Number == 0 ? null : new Countdown(Number - 1);
+    }
+
+    private readonly struct StrictValue
+    {
+        public StrictValue(Circular value)
+        {
+            Value = value;
+        }
+
+        public Circular Value { get; }
+
+        public override bool Equals(object obj)
+        {
+            return ReferenceEquals(Value, ((StrictValue)obj).Value);
+        }
+
+        public override int GetHashCode()
+        {
+            return 42;
+        }
+    }
+
+    private sealed class RelatedException : Exception
+    {
+        public RelatedException(string message, Exception innerException = null) : base(message, innerException)
+        {
+        }
+
+        public RelatedException Related { get; set; }
     }
 
     private sealed class Siblings

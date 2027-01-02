@@ -25,7 +25,7 @@ public class HierarchyOptions : IParameterObject
     public HierarchyOptions()
     {
         MaxDepth = 10;
-        MaxCircularCalls = 2;
+        MaxCircularCalls = 0;
         ReflectionRules = new MemberReflection(true, true);
         SkipPropertyType = source =>
         {
@@ -85,10 +85,15 @@ public class HierarchyOptions : IParameterObject
     }
 
     /// <summary>
-    /// Gets or sets the maximum amount of times an object is allowed to make circular calls. Default is 2.
+    /// Gets or sets the maximum amount of times an object is allowed to make circular calls. Default is 0.
     /// </summary>
     /// <value>The maximum amount of times an object is allowed to make circular calls.</value>
-    /// <remarks>Only an object that is referenced by one of its own descendants makes a circular call. An object that is shared by several properties is solely limited by <see cref="MaxDepth"/>.</remarks>
+    /// <remarks>
+    /// Only an object that is referenced by one of its own descendants makes a circular call; the source of the hierarchy is no exception. With the default value, the content of such an object is not repeated.<br/>
+    /// Circular calls are counted for each branch of the hierarchy, so that one branch never affects another. An object that is shared by several properties is solely limited by <see cref="MaxDepth"/>.<br/>
+    /// A higher value can increase the size of the hierarchy considerably when objects refer to each other.<br/>
+    /// Before version 11.1.0 the default was 2, calls were counted across the entire hierarchy and the source was not counted; specifying 2 does not restore that result.
+    /// </remarks>
     public int MaxCircularCalls
     {
         get => _maxCircularCalls;

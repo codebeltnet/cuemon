@@ -2,9 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text;
-using Cuemon.Collections.Generic;
 
 namespace Cuemon.Extensions.Runtime;
 /// <summary>
@@ -212,8 +210,6 @@ public sealed class Hierarchy<T> : Wrapper<T>, IHierarchy<T>
 /// </summary>
 public static class Hierarchy
 {
-    private static readonly IEqualityComparer<object> InstanceComparer = DynamicEqualityComparer.Create<object>(o => o is ValueType ? o.GetHashCode() : RuntimeHelpers.GetHashCode(o), (x, y) => ReferenceEquals(x, y) || (x is ValueType && x.Equals(y))); // every read of a value type is boxed anew
-
     /// <summary>
     /// Retrieves all nodes that match the conditions defined by the function delegate <paramref name="match"/>.
     /// </summary>
@@ -239,13 +235,13 @@ public static class Hierarchy
     /// </exception>
     /// <remarks>
     /// Objects are identified by reference; value types are identified by equality.<br/>
-    /// An object that is shared by several properties is traversed every time it is referenced. Only an object that is referenced by one of its own descendants is subject to <see cref="HierarchyOptions.MaxCircularCalls"/>.
+    /// An object that is shared by several properties is traversed every time it is referenced. Only an object that is referenced by one of its own descendants, including <paramref name="source"/>, is subject to <see cref="HierarchyOptions.MaxCircularCalls"/>.<br/>
+    /// Objects that are shared at many levels, or that refer to each other, can produce a hierarchy that is considerably larger than the number of objects; consider a lower <see cref="HierarchyOptions.MaxDepth"/> for such objects.
     /// </remarks>
     public static IHierarchy<object> GetObjectHierarchy(object source, Action<HierarchyOptions> setup = null)
     {
         Validator.ThrowIfNull(source);
         var options = Patterns.Configure(setup);
-        var expansions = new Dictionary<object, int>(InstanceComparer);
         var stack = new Stack<IHierarchy<object>>();
 
         var result = new Hierarchy<object>();
@@ -270,23 +266,28 @@ public static class Hierarchy
                 var propertyValue = options.ValueResolver(current.Instance, property);
                 if (propertyValue == null) { continue; }
                 var node = current.Add(propertyValue, property);
-                if (Decorator.Enclose(property.PropertyType).IsComplex() && node.Depth < options.MaxDepth)
+                if (Decorator.Enclose(property.PropertyType).IsComplex() && node.Depth < options.MaxDepth && CountCircularCalls(node) <= options.MaxCircularCalls)
                 {
-                    expansions.TryGetValue(propertyValue, out var calls);
-                    if (calls <= options.MaxCircularCalls || !IsCircular(node))
-                    {
-                        expansions[propertyValue] = calls + 1;
-                        stack.Push(node);
-                    }
+                    stack.Push(node);
                 }
             }
         }
         return result;
     }
 
-    private static bool IsCircular(IHierarchy<object> node)
+    private static int CountCircularCalls(IHierarchy<object> node)
     {
-        return TraverseWhileNotNull(node, AncestorsAndSelf).Any(ancestor => InstanceComparer.Equals(ancestor.Instance, node.Instance));
+        var calls = 0;
+        for (var ancestor = node.GetParent(); ancestor != null; ancestor = ancestor.GetParent())
+        {
+            if (IsSameInstance(ancestor.Instance, node.Instance)) { calls++; }
+        }
+        return calls;
+    }
+
+    private static bool IsSameInstance(object x, object y)
+    {
+        return ReferenceEquals(x, y) || (x is ValueType && x.GetType() == y.GetType() && x.Equals(y)); // every read of a value type is boxed anew
     }
 
     /// <summary>
